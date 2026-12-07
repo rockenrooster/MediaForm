@@ -48,3 +48,17 @@ MediaForm's own composition swap chain); no fallback rung was needed.
 **DEC-008 — Spike code kept.** The M0.3 spike was written as the start of the real `MediaForm.exe` (window
 plumbing, composition, render thread, engine start-up) rather than thrown away; M2 replaces its overlay with
 the interface.
+
+**DEC-009 — Corpus source and oracle details.** The test picture has a small white square moving along the top
+edge (an `overlay` of a 16×16 source), away from the colour sample points: Theora drops identical frames and the
+fully static picture produced a 3-frame file. Every video row is encoded with a keyframe each second (`-g 25`).
+The seek helper waits for the engine's seek event before its restart event, so a restart left from loading is
+not mistaken for the seek's. The end oracle's no-error rule covers the final play-through only, as written in
+plans/04-quality.md §3.3. Hardware expectations (`hw`) were recorded from the first hardware run.
+
+**DEC-010 — Seeking in containers without an index.** MPEG-TS and MPEG-PS demuxers land on the keyframe after
+the target, so an exact seek could not decode back to it. `mf_core::player::seek_offset_for` sets the engine's
+`hr-seek-demuxer-offset` to 1 s for those containers only (other containers keep fast exact seeks); the app and
+the oracle apply it after `FILE_LOADED`. ASF's index has one entry per second, so a keyframe seek to 1.5 s can
+land 1.46 s early; the `wmv2-wmv` row records a 2 s keyframe tolerance with that reason. Exact seeks in ASF
+are precise.

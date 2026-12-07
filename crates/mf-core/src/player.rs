@@ -219,4 +219,23 @@ impl Player {
     pub fn observes(&self, p: Prop) -> bool {
         ALL.contains(&p)
     }
+
+    /// Per-container settings applied once a file has loaded (`file-format` known).
+    pub fn apply_format_quirks(&mut self, file_format: &str) {
+        let offset = seek_offset_for(file_format);
+        self.set("hr-seek-demuxer-offset", Node::Double(offset));
+    }
+}
+
+/// MPEG transport and program streams have no index: their demuxers land on the keyframe *after*
+/// the target, so an exact seek could not decode back to it. Asking them for a point one second
+/// earlier fixes that (G1.1 corpus rows `h264-ts`, `mpeg1-mpg`, `mpeg2-mpg`); other containers seek
+/// precisely and keep exact seeks fast.
+pub fn seek_offset_for(file_format: &str) -> f64 {
+    let f = file_format.to_ascii_lowercase();
+    if f == "mpegts" || f == "mpeg" || f.starts_with("mpegts,") || f == "mpegps" || f == "vob" {
+        1.0
+    } else {
+        0.0
+    }
 }

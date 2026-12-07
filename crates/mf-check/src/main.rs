@@ -1,10 +1,11 @@
 //! `mfcheck`: headless checks for MediaForm (plans/04-quality.md §5.1).
 
+mod corpus;
 mod doctor;
-#[allow(dead_code)] // capture is used by the corpus oracles (M0.4)
 mod offscreen;
 mod play;
 mod util;
+mod wav;
 
 fn flag_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter()
@@ -18,7 +19,9 @@ use std::path::PathBuf;
 const USAGE: &str = "usage: mfcheck <command> [options]
 
 commands:
-  doctor [--json <file>]      engine and graphics facts, FFI layout check, start-up timing";
+  doctor [--json <file>]      engine and graphics facts, FFI layout check, start-up timing
+  play <file> [--seconds N] [--sw]   real-time offscreen playback, frame counters
+  corpus [--hw] [--filter id] [--json <file>]   every corpus row through the oracles";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -37,6 +40,12 @@ fn main() {
     }
     let code = match rest.first().map(String::as_str) {
         Some("doctor") => doctor::run(json.as_deref()),
+        Some("corpus") => {
+            let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
+            let filter = flag_value(&rest, "--filter");
+            let hw = rest.iter().any(|a| a == "--hw");
+            corpus::run(&dir, filter, hw, json.as_deref())
+        }
         Some("play") if rest.len() >= 2 => {
             let seconds = flag_value(&rest, "--seconds")
                 .and_then(|v| v.parse().ok())
