@@ -10,10 +10,13 @@ pub mod options;
 pub mod paths;
 pub mod player;
 pub mod props;
+pub mod resume;
+pub mod settings;
 pub mod state;
 
 pub use options::{EngineConfig, OptionSpec, StartError, Started, start_core, startup_options};
 pub use paths::{Paths, dev_instance};
 pub use player::{OpenMode, Player};
 pub use props::Prop;
+pub use settings::Settings;
 pub use state::{Effect, LoopMode, MediaKind, Phase, PlayerState, Track, reduce};

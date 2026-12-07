@@ -276,20 +276,20 @@ Reference machine, release build, warm start unless stated, medians. *Provisiona
 
 | # | Budget | Target |
 |---|---|---|
-| B1 | Process start → window visible | ≤ 60 ms *provisional* |
-| B2 | Process start → first video frame (1080p H.264, warm shader cache) | ≤ floor + 40 ms *provisional*, **and** ≤ 0.5 × the Windows 11 Media Player's time |
-| B3 | The same with an empty shader cache | reported; ≤ floor's first-run figure + 60 ms *provisional* |
-| B4 | Second launch handing over a file: forwarding process lifetime; hand-over → first frame of the new file | ≤ 30 ms; ≤ 250 ms *provisional* |
-| B5 | CPU while playing 1080p30 with GPU decoding, bars hidden | ≤ floor + 1.0 ms per second *provisional* |
+| B1 | Process start → window visible | ≤ 100 ms (set 2026-12-07 from M0.5; the spike measured 149 ms, DEC-014) |
+| B2 | Process start → first video frame (1080p H.264, warm shader cache) | ≤ the floor's median **and** ≤ 0.5 × the opponent's (VLC stands in until the Windows 11 Media Player can be installed, DEC-013). M0.5: floor 365 ms, VLC 636 ms, so ≤ 318 ms |
+| B3 | The same with an empty shader cache | reported; ≤ the floor's first-run figure + 60 ms |
+| B4 | Second launch handing over a file: forwarding process lifetime; hand-over → first frame of the new file | ≤ 30 ms; ≤ 250 ms |
+| B5 | CPU while playing 1080p30 with GPU decoding, bars hidden | ≤ floor + 1.0 ms per second (M0.5: floor 51.6 ms/s) |
 | B6 | CPU while paused, bars hidden | ≤ 0.5 ms per second |
 | B7 | CPU while idle (nothing loaded, window visible) | ≤ 0.2 ms per second |
-| B8 | Private working set: idle; playing 1080p30 | ≤ 40 MB *provisional*; ≤ floor + 20 MB *provisional* and ≤ 0.6 × the Windows 11 Media Player's |
+| B8 | Private working set: idle; playing 1080p30 | ≤ floor + 5 MB; ≤ floor + 20 MB (M0.5: the floor itself idles at 55.5 MB and plays at 81.7 MB, so the planned 40 MB idle figure is below the engine's own floor, DEC-014) |
 | B9 | Frames dropped by the output over 60 s: 1080p60 H.264 and 2160p60 HEVC 10-bit | 0 |
 | B10 | UI thread: worst `flush()`; time from input to commit for hover and drag | ≤ 4 ms; ≤ 8 ms |
 | B11 | Interface surface memory at 2560×1440 with everything open | ≤ 16 MB |
 | B12 | Soak: growth in private bytes; handles, GDI and USER objects | ≤ 5 MB after warm-up; flat (±8) |
 | B13 | Thumbnails on a local 1080p file: hover → picture; extra memory while active | median ≤ 150 ms, 95th percentile ≤ 400 ms; ≤ 60 MB |
-| B14 | `MediaForm.exe` size | ≤ 1.5 MB *provisional* |
+| B14 | `MediaForm.exe` size | ≤ 1.5 MB |
 | B15 | Engine DLL size: prebuilt (reported); own build | about 103 MB as measured; ≤ 45 MB *provisional* |
 | B16 | Formats | 100% of the corpus lock's `play` rows; the proxy's count reported beside it |
 

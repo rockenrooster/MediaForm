@@ -7,6 +7,7 @@
 //! queue after the borrow ends.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -14,6 +15,32 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+
+/// Development instances can run entirely off-screen (`MEDIAFORM_DEV_OFFSCREEN=1`): the window sits beyond
+/// every monitor, has no taskbar button and is never activated, so tests never appear on the desktop.
+static OFFSCREEN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_offscreen(on: bool) {
+    OFFSCREEN.store(on, Ordering::SeqCst);
+}
+
+pub fn offscreen() -> bool {
+    OFFSCREEN.load(Ordering::SeqCst)
+}
+
+/// Top-left corner of the off-screen area: to the right of the whole virtual screen.
+pub fn offscreen_origin() -> (i32, i32) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    };
+    // SAFETY: plain metrics queries.
+    unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 400,
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+        )
+    }
+}
 
 thread_local! {
     static DEFERRED: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
@@ -50,8 +77,22 @@ pub fn client_size(hwnd: HWND) -> (u32, u32) {
     ((r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32)
 }
 
-/// The monitor rectangle (full and work area) nearest the window.
+/// The monitor rectangle (full and work area) nearest the window. Off-screen instances get a
+/// monitor-sized rectangle in the off-screen area, so fullscreen and mini player stay invisible.
 pub fn monitor_rects(hwnd: HWND) -> (RECT, RECT) {
+    if offscreen() {
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+        let (x, y) = offscreen_origin();
+        // SAFETY: plain metrics queries.
+        let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+        let r = RECT {
+            left: x,
+            top: y,
+            right: x + w,
+            bottom: y + h,
+        };
+        return (r, r);
+    }
     let mut mi = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()

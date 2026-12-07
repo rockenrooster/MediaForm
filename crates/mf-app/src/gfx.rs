@@ -550,6 +550,15 @@ impl Painter<'_> {
         }
     }
 
+    /// Runs `f` with drawing clipped to `r`.
+    pub fn dc_clip(&self, r: Rect, f: impl FnOnce()) {
+        // SAFETY: a push/pop pair inside BeginDraw/EndDraw.
+        unsafe { self.dc.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED) };
+        f();
+        // SAFETY: matches the push above.
+        unsafe { self.dc.PopAxisAlignedClip() };
+    }
+
     pub fn origin(&self) -> (f32, f32) {
         self.origin
     }

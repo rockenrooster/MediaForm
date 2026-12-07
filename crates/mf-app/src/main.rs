@@ -1,5 +1,8 @@
 //! MediaForm: a fast, light media player for Windows.
 #![windows_subsystem = "windows"]
+// ponytail: the spike's window code is being replaced by the interface (M2); parts it does not use yet are
+// kept until then. Remove this allow when M2.2 lands.
+#![allow(dead_code)]
 
 mod app;
 mod dev;

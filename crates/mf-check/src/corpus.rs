@@ -126,10 +126,10 @@ pub fn run(corpus: &Path, filter: Option<&str>, hw: bool, json_out: Option<&Path
     let mut results = Vec::new();
     let (mut pass, mut fail, mut uncovered) = (0, 0, 0);
     for row in &spec.rows {
-        if let Some(f) = filter {
-            if !row.id.contains(f) {
-                continue;
-            }
+        if let Some(f) = filter
+            && !row.id.contains(f)
+        {
+            continue;
         }
         let entry = &lock["rows"][&row.id];
         let t0 = Instant::now();
@@ -243,10 +243,10 @@ fn wait_event<T>(
         h,
         Duration::from_secs_f64(secs),
         |ev| {
-            if let Event::LogMessage { level, text, prefix } = ev {
-                if level == "error" || level == "fatal" {
-                    errors.push(format!("[{prefix}] {}", text.trim()));
-                }
+            if let Event::LogMessage { level, text, prefix } = ev
+                && (level == "error" || level == "fatal")
+            {
+                errors.push(format!("[{prefix}] {}", text.trim()));
             }
         },
         |ev| f(ev),

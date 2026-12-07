@@ -20,6 +20,7 @@ Add-Type -Path (Join-Path $PSScriptRoot "WinProbe.cs") -ReferencedAssemblies Sys
 
 $name = "spike"
 $env:MEDIAFORM_DEV = $name
+$env:MEDIAFORM_DEV_OFFSCREEN = "1"
 $env:MEDIAFORM_ENGINE_DIR = Join-Path $root "engine\bin"
 $data = Join-Path $env:APPDATA "MediaForm.$name"
 Remove-Item (Join-Path $data "state.json") -ErrorAction SilentlyContinue
@@ -29,11 +30,9 @@ try {
     $h = [IntPtr]::Zero
     for ($i = 0; $i -lt 100 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100; $h = [WinProbe]::Find("MediaForm ($name)") }
     if ($h -eq [IntPtr]::Zero) { throw "window not found" }
-    [WinProbe]::Resize($h, 100, 100, 1280, 760)
-    [WinProbe]::SetForegroundWindow($h) | Out-Null
+    [WinProbe]::Resize($h, [WinProbe]::OffscreenX(), [WinProbe]::OffscreenY(), 1280, 760)
     Start-Sleep -Seconds 3
     $a = [WinProbe]::CapturePrint($h); $a.Save((Join-Path $OutDir "print.png")); "PrintWindow:  " + [WinProbe]::Stats($a)
-    $b = [WinProbe]::CaptureScreen($h); $b.Save((Join-Path $OutDir "screen.png")); "Screen copy:  " + [WinProbe]::Stats($b)
 
     $deadline = (Get-Date).AddSeconds($Seconds - 3)
     while ((Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
@@ -45,14 +44,12 @@ try {
         $before = $state.counters.'frame-drop-count'
         for ($i = 0; $i -lt 50; $i++) {
             $w = 640 + (($i * 97) % 1100); $hh = 360 + (($i * 53) % 600)
-            [WinProbe]::Resize($h, 80 + ($i % 7) * 10, 80, $w, $hh); Start-Sleep -Milliseconds 60
+            [WinProbe]::Resize($h, [WinProbe]::OffscreenX() + ($i % 7) * 10, [WinProbe]::OffscreenY(), $w, $hh); Start-Sleep -Milliseconds 60
         }
-        [WinProbe]::Resize($h, 100, 100, 1280, 760); Start-Sleep -Milliseconds 500
+        [WinProbe]::Resize($h, [WinProbe]::OffscreenX(), [WinProbe]::OffscreenY(), 1280, 760); Start-Sleep -Milliseconds 500
         for ($i = 0; $i -lt 20; $i++) { [WinProbe]::Key($h, 0x7A); Start-Sleep -Milliseconds 400 }
         Start-Sleep -Seconds 1
-        [WinProbe]::SetForegroundWindow($h) | Out-Null
-        Start-Sleep -Milliseconds 500
-        $c = [WinProbe]::CaptureScreen($h); $c.Save((Join-Path $OutDir "after-storm.png")); "After storm:  " + [WinProbe]::Stats($c)
+        $c = [WinProbe]::CapturePrint($h); $c.Save((Join-Path $OutDir "after-storm.png")); "After storm:  " + [WinProbe]::Stats($c)
         [WinProbe]::Dump($h) | Out-Null
         $state = Get-Content (Join-Path $data "state.json") -Raw | ConvertFrom-Json
         "after storm: frames presented={0} fullscreen={1} client={2} counters={3}" -f $state.video_frames_presented, $state.fullscreen, ($state.client -join 'x'), ($state.counters | ConvertTo-Json -Compress)

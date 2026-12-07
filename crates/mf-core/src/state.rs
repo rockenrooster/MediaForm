@@ -1,7 +1,5 @@
 //! `PlayerState` and the pure reducer that rebuilds it from engine events (plans/01-engine.md §6).
 
-use std::path::PathBuf;
-
 use mf_engine::{EndReason, Event, Node};
 
 use crate::props::Prop;
@@ -374,10 +372,10 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             error,
         } => {
             if *error >= 0 {
-                if name == "time-pos" {
-                    if let Some(p) = value.as_f64() {
-                        s.position = p.max(0.0);
-                    }
+                if name == "time-pos"
+                    && let Some(p) = value.as_f64()
+                {
+                    s.position = p.max(0.0);
                 }
                 fx.push(Effect::PropertyReply {
                     reply: *reply,
@@ -428,12 +426,11 @@ fn apply_property(s: &mut PlayerState, prop: Prop, v: &Node, fx: &mut Vec<Effect
         Prop::Metadata => {
             let get = |keys: &[&str]| {
                 for (k, val) in v.as_map() {
-                    if keys.iter().any(|want| k.eq_ignore_ascii_case(want)) {
-                        if let Some(t) = val.as_str() {
-                            if !t.trim().is_empty() {
-                                return t.trim().to_string();
-                            }
-                        }
+                    if keys.iter().any(|want| k.eq_ignore_ascii_case(want))
+                        && let Some(t) = val.as_str()
+                        && !t.trim().is_empty()
+                    {
+                        return t.trim().to_string();
                     }
                 }
                 String::new()
@@ -520,13 +517,6 @@ fn apply_property(s: &mut PlayerState, prop: Prop, v: &Node, fx: &mut Vec<Effect
         }
         Prop::CoreIdle => {}
     }
-}
-
-/// A path as shown to people: the file name.
-pub fn display_name(path: &PathBuf) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

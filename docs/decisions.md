@@ -62,3 +62,25 @@ the target, so an exact seek could not decode back to it. `mf_core::player::seek
 the oracle apply it after `FILE_LOADED`. ASF's index has one entry per second, so a keyframe seek to 1.5 s can
 land 1.46 s early; the `wmv2-wmv` row records a 2 s keyframe tolerance with that reason. Exact seeks in ASF
 are precise.
+
+**DEC-011 — Testing runs off-screen (owner request, 2026-12-07).** Tests must not appear on the desktop.
+`MEDIAFORM_DEV_OFFSCREEN=1` (development instances only) creates the window beyond every monitor, with no taskbar
+button, never activated; fullscreen and the mini player use an off-screen monitor-sized rectangle. Tests drive
+the window with posted messages and capture it with `PrintWindow`. `mfcheck firstframe` now reads the player's
+own window, not the screen, so start-up is "first frame in the window", the same for every player. Comparison
+players run as isolated copies under `tools/floor/` (portable VLC, mpv with `portable_config`) so no test can
+touch the owner's own player settings.
+
+**DEC-012 — Incident: earlier test runs touched the owner's VLC recents.** Before DEC-011, two first-frame
+runs of the installed VLC added the test clip to VLC's recent list (`%APPDATA%\vlc\vlc-qt-interface.ini`) and
+an empty `%APPDATA%\mpv` folder was created by `mpv --version`. Both were reverted (the entry removed from
+the list and its matching position entry; the empty folder deleted). If VLC's list was full at 30, its oldest
+entry was pushed out and cannot be restored. Reported to the owner.
+
+**DEC-013 — The Windows 11 Media Player app cannot be installed here.** `winget install 9WZDNCRFJ3PT` fails
+with 0x80073CF6: registering its `windows.fileTypeAssociation` extension gets Access denied (AppX event 404),
+so some file-association registry keys on this PC are locked. Fixing that would change permissions other
+players rely on, so it is left to the owner. Meanwhile the baselines are VLC and the mpv floor, plus the
+Windows-codec proxy (`mfcheck mfdecode`).
+
+**DEC-014 — Budgets confirmed from the M0.5 measurements** (G0.6; the owner delegated decisions, DEC-001). Measured`nentirely off-screen on 2026-12-07 (`scoreboard/2026-12-07-M0`): first frame MediaForm 258 ms, mpv floor 365 ms, VLC`n636 ms; playing 1080p30 CPU 43.8 / 51.6 / 32.7 ms/s, private working set 94 / 82 / 71 MB; idle working set 58 / 56 /`n7 MB; disk 98 / 119 / 188 MB. B1 becomes 100 ms (the spike window takes 149 ms; M2 optimises the path). B2 compares`nwith the floor and with VLC until the Windows 11 Media Player can be installed. B8 is set relative to the floor:`nthe engine alone idles at 55.5 MB, so 40 MB was never reachable with this engine. B15 (own engine build) stays`nprovisional until M6.

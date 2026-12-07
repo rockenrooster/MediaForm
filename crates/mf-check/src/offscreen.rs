@@ -79,10 +79,6 @@ impl OffscreenRenderer {
         *self.first_frame.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn reset_first_frame(&self) {
-        *self.first_frame.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-
     /// Renders the current frame again and returns its pixels (BGRA, `width * height * 4`).
     pub fn capture(&self) -> Result<Vec<u8>, String> {
         let (tx, rx) = mpsc::channel();

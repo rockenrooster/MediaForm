@@ -545,9 +545,10 @@ impl App {
                     if let Some(p) = self.player.as_mut() {
                         p.set_volume(v);
                     }
-                } else if vk == VK_F11.0 || vk == b'F' as u16 {
-                    self.toggle_fullscreen();
-                } else if vk == VK_ESCAPE.0 && self.fullscreen.is_some() {
+                } else if vk == VK_F11.0
+                    || vk == b'F' as u16
+                    || (vk == VK_ESCAPE.0 && self.fullscreen.is_some())
+                {
                     self.toggle_fullscreen();
                 } else if ctrl && (vk == b'W' as u16 || vk == b'Q' as u16) {
                     let hwnd = self.hwnd;
@@ -584,12 +585,12 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_TIMER => {
-                if wp.0 == msg::TIMER_POSITION {
-                    if let Some(p) = self.player.as_mut() {
-                        p.request_position();
-                        p.request("frame-drop-count");
-                        p.request("decoder-frame-drop-count");
-                    }
+                if wp.0 == msg::TIMER_POSITION
+                    && let Some(p) = self.player.as_mut()
+                {
+                    p.request_position();
+                    p.request("frame-drop-count");
+                    p.request("decoder-frame-drop-count");
                 }
                 Some(LRESULT(0))
             }
@@ -683,6 +684,18 @@ pub fn run(args: Args) -> i32 {
     let slot: engine::Slot = Arc::new(Mutex::new(None));
     let hwnd_slot = Arc::new(AtomicIsize::new(0));
     let has_file = !args.files.is_empty();
+    let offscreen = paths.dev.is_some() && std::env::var("MEDIAFORM_DEV_OFFSCREEN").as_deref() == Ok("1");
+    win::set_offscreen(offscreen);
+    let (x, y) = if offscreen {
+        win::offscreen_origin()
+    } else {
+        (CW_USEDEFAULT, CW_USEDEFAULT)
+    };
+    let ex_style = if offscreen {
+        WS_EX_NOREDIRECTIONBITMAP | WS_EX_ACCEPTFILES | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+    } else {
+        WS_EX_NOREDIRECTIONBITMAP | WS_EX_ACCEPTFILES
+    };
     engine::spawn(
         cfg,
         args.files.clone(),
@@ -710,12 +723,12 @@ pub fn run(args: Args) -> i32 {
             None => mf_win::to_wide("MediaForm"),
         };
         match CreateWindowExW(
-            WS_EX_NOREDIRECTIONBITMAP | WS_EX_ACCEPTFILES,
+            ex_style,
             w!("MediaForm.Main"),
             PCWSTR(title.as_ptr()),
             WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
+            x,
+            y,
             1280,
             720,
             None,
@@ -800,7 +813,14 @@ pub fn run(args: Args) -> i32 {
     APP.with(|c| *c.borrow_mut() = Some(app));
     // SAFETY: showing our own window; the app state is not borrowed.
     unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        let _ = ShowWindow(
+            hwnd,
+            if offscreen {
+                SW_SHOWNOACTIVATE
+            } else {
+                SW_SHOWNORMAL
+            },
+        );
     }
     APP.with(|c| {
         if let Some(app) = c.borrow_mut().as_mut() {

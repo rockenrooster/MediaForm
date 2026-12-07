@@ -2,6 +2,8 @@
 
 mod corpus;
 mod doctor;
+mod firstframe;
+mod mfdecode;
 mod offscreen;
 mod play;
 mod util;
@@ -40,6 +42,11 @@ fn main() {
     }
     let code = match rest.first().map(String::as_str) {
         Some("doctor") => doctor::run(json.as_deref()),
+        Some("firstframe") => firstframe::run(&args[1..]),
+        Some("mfdecode") => {
+            let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
+            mfdecode::run(&dir, json.as_deref())
+        }
         Some("corpus") => {
             let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
             let filter = flag_value(&rest, "--filter");

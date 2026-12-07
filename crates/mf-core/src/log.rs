@@ -51,10 +51,10 @@ pub fn write(level: &str, text: &str) {
     if sink.written + line.len() as u64 > MAX_BYTES {
         rotate(sink);
     }
-    if let Some(f) = sink.file.as_mut() {
-        if f.write_all(line.as_bytes()).is_ok() {
-            sink.written += line.len() as u64;
-        }
+    if let Some(f) = sink.file.as_mut()
+        && f.write_all(line.as_bytes()).is_ok()
+    {
+        sink.written += line.len() as u64;
     }
 }
 

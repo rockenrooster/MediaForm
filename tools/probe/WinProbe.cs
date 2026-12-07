@@ -28,6 +28,30 @@ public static class WinProbe
 
     public static IntPtr Find(string title) { return FindWindowW("MediaForm.Main", title); }
 
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+
+    // Off-screen area: to the right of the whole virtual screen.
+    public static int OffscreenX() { return GetSystemMetrics(76) + GetSystemMetrics(78) + 400; } // SM_XVIRTUALSCREEN + SM_CXVIRTUALSCREEN
+    public static int OffscreenY() { return GetSystemMetrics(77); }                                  // SM_YVIRTUALSCREEN
+
+    // Moves every visible top-level window of a process off-screen without activating it.
+    public static int MoveProcessOffscreen(uint pid)
+    {
+        int moved = 0;
+        int right = GetSystemMetrics(76) + GetSystemMetrics(78);
+        EnumWindows((h, l) => {
+            uint owner; GetWindowThreadProcessId(h, out owner);
+            if (owner == pid && IsWindowVisible(h)) {
+                RECT r; GetWindowRect(h, out r);
+                if (r.Left < right) { SetWindowPos(h, IntPtr.Zero, OffscreenX(), OffscreenY(), 0, 0, 0x0001 | 0x0004 | 0x0010); moved++; }
+            }
+            return true;
+        }, IntPtr.Zero);
+        return moved;
+    }
+
     public static uint Dump(IntPtr h)
     {
         uint m = RegisterWindowMessageW("MediaForm.Dump");
