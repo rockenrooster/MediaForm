@@ -123,6 +123,8 @@ impl Player {
         let several = paths.len() > 1;
         match mode {
             OpenMode::Replace => {
+                // A file the user opens plays, also from pause (DEC-019).
+                self.set("pause", Node::Flag(false));
                 if several {
                     self.command(&["loadfile", first, "replace", "-1", "autocreate-playlist=no"]);
                 } else {

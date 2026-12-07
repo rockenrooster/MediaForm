@@ -34,3 +34,5 @@ pub const TIMER_UPDATE: usize = 8;
 pub const TIMER_MISC: usize = 9;
 /// One-shot: start-up work that may wait (accent colour, exact folders) when no first frame triggers it.
 pub const TIMER_POST_START: usize = 10;
+/// A visual that is fading out is detached once its animation has ended.
+pub const TIMER_LEAVE: usize = 12;

@@ -208,6 +208,11 @@ pub enum Effect {
         name: String,
         value: Node,
     },
+    /// A command finished with a result (for example `screenshot-raw`).
+    CommandResult {
+        reply: u64,
+        value: Node,
+    },
 }
 
 impl PlayerState {
@@ -365,6 +370,12 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             reply: *reply,
             error: *error,
         }),
+        Event::CommandReply { reply, result, .. } if !matches!(result, Node::None) => {
+            fx.push(Effect::CommandResult {
+                reply: *reply,
+                value: result.clone(),
+            })
+        }
         Event::GetPropertyReply {
             reply,
             name,

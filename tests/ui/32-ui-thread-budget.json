@@ -1,0 +1,12 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "size": [1280, 720] }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "sleep": 1500 },
+  { "move": [200, 200] }, { "move": [900, 400] }, { "move": "seek", "at": [0.3, 0.5] }, { "move": "seek", "at": [0.6, 0.5] },
+  { "move": "playpause" }, { "move": "volume" }, { "move": "more" }, { "move": [640, 300] },
+  { "drag": "seek", "from": 0.2, "to": 0.7 }, { "drag": "volume", "from": 0.8, "to": 0.3 },
+  { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main" } }, { "move": "flyrow1" }, { "move": "flyrow2" }, { "key": "Esc" },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "move": "sheetrow0" }, { "key": "Esc" },
+  { "sleep": 500 },
+  { "print": ["flush_count", "flush_worst_ms", "input_worst_ms"] },
+  { "expect": { "input_worst_ms": { "max": 8 } } }
+] }

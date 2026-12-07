@@ -1,9 +1,11 @@
 { "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "size": [1280, 720] }, "steps": [
   { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
   { "key": "Space" }, { "wait": { "paused": true } },
-  { "size": [640, 400] }, { "wait": { "client.0": 640 } }, { "move": [320, 200] }, { "shot": "w640" },
-  { "size": [540, 400] }, { "wait": { "client.0": 540 } }, { "move": [270, 200] }, { "shot": "w540" },
-  { "size": [480, 360] }, { "wait": { "client.0": 480 } }, { "move": [240, 180] }, { "shot": "w480" },
+  { "move": [640, 360] }, { "no-overlap": true },
+  { "size": [760, 420] }, { "wait": { "client.0": 760 } }, { "move": [380, 210] }, { "no-overlap": true }, { "shot": "w760" },
+  { "size": [640, 400] }, { "wait": { "client.0": 640 } }, { "move": [320, 200] }, { "no-overlap": true }, { "shot": "w640" },
+  { "size": [540, 400] }, { "wait": { "client.0": 540 } }, { "move": [270, 200] }, { "no-overlap": true }, { "shot": "w540" },
+  { "size": [480, 360] }, { "wait": { "client.0": 480 } }, { "move": [240, 180] }, { "no-overlap": true }, { "shot": "w480" },
   { "size": [420, 320] }, { "sleep": 300 }, { "expect": { "client.0": 480, "client.1": { "min": 270 } } },
   { "expect": { "controls.playpause.visible": true } }
 ] }

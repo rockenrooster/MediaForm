@@ -424,6 +424,7 @@ const OPS: &[&str] = &[
     "pixel",
     "click-row",
     "remember",
+    "no-overlap",
 ];
 
 fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -> Result<(), String> {
@@ -456,6 +457,47 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                     return Err(failed.join("; "));
                 }
                 std::thread::sleep(Duration::from_millis(40));
+            }
+        }
+        "no-overlap" => {
+            // plans/02-ui.md §11 item 5: hit areas at least 40×40 (scaled), neighbours never overlapping.
+            let d = s.dump(env)?;
+            let scale = d["dpi"].as_f64().unwrap_or(96.0) / 96.0;
+            let ctl: Vec<&Value> = d["controls"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|c| c["visible"] == true)
+                .collect();
+            let r = |c: &Value| {
+                let f = |k: &str| c[k].as_f64().unwrap_or(0.0);
+                (f("x"), f("y"), f("x") + f("w"), f("y") + f("h"))
+            };
+            let mut problems = Vec::new();
+            for (i, a) in ctl.iter().enumerate() {
+                let ra = r(a);
+                let big = |k: &str| a[k].as_f64().unwrap_or(0.0) >= 40.0 * scale - 0.5;
+                let small_ok = matches!(a["name"].as_str(), Some("seek" | "volume" | "timeright"))
+                    || a["layer"] != "Bottom";
+                let large_enough = big("w") && big("h");
+                if !(small_ok || large_enough) {
+                    problems.push(format!("{} is {}×{}", a["name"], a["w"], a["h"]));
+                }
+                for b in ctl.iter().skip(i + 1).filter(|b| b["layer"] == a["layer"]) {
+                    let rb = r(b);
+                    let nested = matches!((a["name"].as_str(), b["name"].as_str()), (Some(x), Some(y)) if x.starts_with("sheetrow") && y.starts_with("sheetremove"));
+                    if !nested
+                        && ra.0 < rb.2 - 0.5
+                        && rb.0 < ra.2 - 0.5
+                        && ra.1 < rb.3 - 0.5
+                        && rb.1 < ra.3 - 0.5
+                    {
+                        problems.push(format!("{} overlaps {}", a["name"], b["name"]));
+                    }
+                }
+            }
+            if !problems.is_empty() {
+                return Err(problems.join("; "));
             }
         }
         "remember" => {

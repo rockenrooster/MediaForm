@@ -15,6 +15,7 @@ mod smtc;
 mod taskbar;
 mod thumbs;
 mod ui;
+mod updates;
 mod video;
 mod views;
 mod win;

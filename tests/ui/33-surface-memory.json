@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "size": [2560, 1440] }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "client.0": 2560 }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "move": "seek", "at": [0.4, 0.5] }, { "wait": { "thumb_time": { "not": null } }, "timeout": 3000 },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } },
+  { "click": "more" }, { "wait": { "flyout": "More/Main" } },
+  { "key": "Ctrl+T" },
+  { "print": ["surface_bytes", "sheet", "flyout", "toast", "tooltip"] },
+  { "expect": { "surface_bytes": { "max": 16777216 } } }
+] }

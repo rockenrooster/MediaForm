@@ -50,6 +50,8 @@ pub struct Args {
 
 const Z_BG: u32 = 0;
 const Z_VIDEO: u32 = 10;
+const Z_ART_BG: u32 = 12;
+const Z_ART: u32 = 14;
 const Z_EMPTY: u32 = 20;
 const Z_CHROME: u32 = 30;
 const Z_MINI: u32 = 35;
@@ -66,6 +68,8 @@ const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 struct Layers {
     bg: Layer,
     video: IDCompositionVisual2,
+    art_bg: Layer,
+    art: Layer,
     empty: Layer,
     chrome: IDCompositionVisual2,
     top: Layer,
@@ -122,6 +126,7 @@ enum Cmd {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reply {
+    Cover,
     ResumeCheck,
     FileFormat,
 }
@@ -156,6 +161,8 @@ pub struct App {
     failed: Option<String>,
     update_dot: bool,
     mini_hover: bool,
+    cover: Option<views::Cover>,
+    cover_asked: bool,
     pending_replies: Vec<(u64, Reply)>,
     position_timer: bool,
     hide_timer: bool,
@@ -178,6 +185,14 @@ pub struct App {
     burst_started: Option<Instant>,
     burst_last: Option<Instant>,
     smtc: Option<crate::smtc::Smtc>,
+    entering: Vec<IDCompositionVisual2>,
+    updater: Option<Arc<mf_core::update::UpdateService>>,
+    update_result: Arc<Mutex<Option<Result<std::path::PathBuf, String>>>>,
+    pending_continue: Option<crate::updates::Continue>,
+    flush_count: u64,
+    flush_worst_ms: f64,
+    input_worst_ms: f64,
+    leaving: Vec<(IDCompositionVisual2, Instant)>,
     taskbar: Option<crate::taskbar::Taskbar>,
     taskbar_ready: bool,
     thumbs: Option<crate::thumbs::Thumbs>,
@@ -218,6 +233,7 @@ macro_rules! ctx {
                 $s.failed.is_some(),
             ),
             update_dot: $s.update_dot,
+            cover: $s.cover.as_ref(),
         }
     };
 }
@@ -383,8 +399,26 @@ impl App {
 
     // ───────────────────────── layout and drawing ─────────────────────────
 
+    /// The audio view's block follows the window and whether there is a cover.
+    fn place_art(&mut self) {
+        let art = {
+            let c = ctx!(self);
+            views::art_layout(&c).rect
+        };
+        let (w, h) = (
+            (art.right - art.left).max(1.0) as u32,
+            (art.bottom - art.top).max(1.0) as u32,
+        );
+        if (w, h) != (self.layers.art.w, self.layers.art.h) {
+            let _ = self.layers.art.set_size(&self.gfx, w, h);
+        }
+        self.layers.art.set_offset(art.left, art.top);
+        self.layers.art.dirty = true;
+    }
+
     fn relayout(&mut self) {
         self.settings_rows = self.build_settings_rows();
+        self.place_art();
         if let Some(f) = self.ix.flyout.take() {
             let c = ctx!(self);
             let r = views::place_flyout(&c, f.anchor, f.rows.len(), !f.title.is_empty());
@@ -422,6 +456,20 @@ impl App {
             let _ = self.layers.drop.visual.SetTransform2(&m);
             let _ = self.layers.drop.visual.SetBitmapInterpolationMode(nearest);
         }
+        // The audio view: a quarter-size blurred backdrop scaled up by the compositor, and the cover block.
+        let _ = self
+            .layers
+            .art_bg
+            .set_size(&self.gfx, w.div_ceil(4).max(1), h.div_ceil(4).max(1));
+        // SAFETY: composition call on the UI thread.
+        unsafe {
+            let _ = self
+                .layers
+                .art_bg
+                .visual
+                .SetTransform2(&windows::Foundation::Numerics::Matrix3x2::scale(4.0, 4.0));
+        }
+        self.place_art();
         let top_h = (self.px(views::TOP_SCRIM) as u32).min(h);
         let _ = self.layers.top.set_size(&self.gfx, w, top_h);
         self.layers.top.set_offset(0.0, 0.0);
@@ -501,11 +549,107 @@ impl App {
 
     fn set_attached(&mut self, which: &IDCompositionVisual2, on: bool, z: u32) {
         let root = self.gfx.root.clone();
-        self.stack.set(&root, which, z, on);
+        let present = self.stack.is_attached(which);
+        let leaving = self.leaving.iter().position(|(v, _)| v == which);
+        if on {
+            if !present || leaving.is_some() {
+                if let Some(i) = leaving {
+                    self.leaving.remove(i);
+                }
+                self.stack.set(&root, which, z, true);
+                // Animated at the end of this flush, once its position is set.
+                self.entering.push(which.clone());
+            }
+            return;
+        }
+        if !present {
+            return;
+        }
+        match leaving {
+            // Still fading out: detached when the timer says so.
+            Some(i) if Instant::now() < self.leaving[i].1 => {}
+            Some(i) => {
+                self.leaving.remove(i);
+                self.stack.set(&root, which, z, false);
+                self.forget_offset_of(which);
+            }
+            None => match self.animate_out(which) {
+                Some(ms) => {
+                    self.leaving
+                        .push((which.clone(), Instant::now() + Duration::from_millis(ms as u64)));
+                    // SAFETY: a timer on our own window.
+                    unsafe { SetTimer(Some(self.hwnd), msg::TIMER_LEAVE, ms + 15, None) };
+                }
+                None => self.stack.set(&root, which, z, false),
+            },
+        }
     }
 
-    /// Redraws what changed and commits once.
+    fn forget_offset_of(&mut self, v: &IDCompositionVisual2) {
+        for l in [
+            &mut self.layers.flyout,
+            &mut self.layers.sheet,
+            &mut self.layers.toast,
+        ] {
+            if &l.visual == v {
+                l.forget_offset();
+            }
+        }
+    }
+
+    /// Entrances (plans/02-ui.md §3.4): flyouts fade in and rise 8, the sheet slides in from the right, toasts fade.
+    fn animate_in(&mut self, v: &IDCompositionVisual2) {
+        if !animations_enabled() {
+            self.gfx.set_opacity(v, 1.0);
+            return;
+        }
+        let rise = self.px(8.0);
+        if v == &self.layers.flyout.visual {
+            let (_, y) = self.layers.flyout.offset();
+            self.gfx.fade(v, 0.0, 1.0, 120);
+            self.gfx.slide(v, false, y + rise, y, 120);
+        } else if v == &self.layers.sheet.visual {
+            let (x, _) = self.layers.sheet.offset();
+            self.gfx.fade(v, 0.0, 1.0, 200);
+            self.gfx.slide(v, true, x + self.layers.sheet.w as f32, x, 200);
+        } else if v == &self.layers.toast.visual {
+            self.gfx.fade(v, 0.0, 1.0, 120);
+        }
+    }
+
+    /// Exits: how long the visual stays attached while it leaves, or None to detach at once.
+    fn animate_out(&mut self, v: &IDCompositionVisual2) -> Option<u32> {
+        if !animations_enabled() {
+            return None;
+        }
+        if v == &self.layers.flyout.visual {
+            self.gfx.fade(v, 1.0, 0.0, 80);
+            Some(80)
+        } else if v == &self.layers.sheet.visual {
+            let (x, _) = self.layers.sheet.offset();
+            self.gfx.fade(v, 1.0, 0.0, 150);
+            self.gfx.slide(v, true, x, x + self.layers.sheet.w as f32, 150);
+            Some(150)
+        } else if v == &self.layers.toast.visual {
+            self.gfx.fade(v, 1.0, 0.0, 200);
+            Some(200)
+        } else {
+            None
+        }
+    }
+
+    /// Redraws what changed and commits once (timed for budget B10).
     fn flush(&mut self) {
+        let t0 = Instant::now();
+        self.flush_inner();
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        self.flush_count += 1;
+        if ms > self.flush_worst_ms {
+            self.flush_worst_ms = ms;
+        }
+    }
+
+    fn flush_inner(&mut self) {
         let has_media = self.has_media();
         let picture = self.picture_shown();
         let mini = self.mode == Mode::Mini;
@@ -523,8 +667,25 @@ impl App {
             ),
             (
                 self.layers.video.clone(),
-                self.swapchain_attached && has_media,
+                // Not for sound without a picture: the surface would still hold the last file's frame.
+                self.swapchain_attached
+                    && has_media
+                    && self.cover.is_none()
+                    && (self.state.kind != MediaKind::Audio || self.state.albumart),
                 Z_VIDEO,
+            ),
+            (
+                self.layers.art_bg.visual.clone(),
+                has_media && self.cover.is_some() && !mini,
+                Z_ART_BG,
+            ),
+            (
+                self.layers.art.visual.clone(),
+                has_media
+                    && self.state.kind == MediaKind::Audio
+                    && !mini
+                    && (self.cover.is_some() || !self.state.albumart),
+                Z_ART,
             ),
             (self.layers.empty.visual.clone(), !has_media && !mini, Z_EMPTY),
             (self.layers.chrome.clone(), chrome_on, Z_CHROME),
@@ -575,6 +736,17 @@ impl App {
                 .draw(|p| p.fill(rect(0.0, 0.0, 8.0, 8.0), Color::black(0.55)));
         }
         let c = ctx!(self);
+        if self.cover.is_some() && (all || self.layers.art_bg.dirty) {
+            let (bw, bh) = (self.layers.art_bg.w as f32, self.layers.art_bg.h as f32);
+            let _ = self
+                .layers
+                .art_bg
+                .draw(|p| views::draw_art_backdrop(p, &c, bw, bh));
+        }
+        if has_media && self.state.kind == MediaKind::Audio && (all || self.layers.art.dirty) {
+            let l = views::art_layout(&c);
+            let _ = self.layers.art.draw(|p| views::draw_art(p, &c, &l));
+        }
         if chrome_on && (all || self.layers.top.dirty) {
             let _ = self.layers.top.draw(|p| views::draw_top(p, &c));
         }
@@ -707,6 +879,10 @@ impl App {
                 );
             });
         }
+        // Entrances start now that every layer has its position.
+        for v in std::mem::take(&mut self.entering) {
+            self.animate_in(&v);
+        }
         self.gfx.commit();
     }
 
@@ -789,6 +965,26 @@ impl App {
             self.ix.bars_visible = show;
             let reduced = !animations_enabled();
             let chrome = self.layers.chrome.clone();
+            // The bars also move 8 on their axis (plans/02-ui.md §3.4).
+            let d = self.px(8.0);
+            let base = self.size.1.saturating_sub(self.layers.bottom.h) as f32;
+            let (top, bottom) = (self.layers.top.visual.clone(), self.layers.bottom.visual.clone());
+            let ms = if reduced {
+                0
+            } else if show {
+                tokens::BARS_IN
+            } else {
+                tokens::BARS_OUT
+            };
+            if show {
+                self.gfx.slide(&top, false, -d, 0.0, ms);
+                self.gfx.slide(&bottom, false, base + d, base, ms);
+            } else {
+                self.gfx.slide(&top, false, 0.0, -d, ms);
+                self.gfx.slide(&bottom, false, base, base + d, ms);
+            }
+            self.layers.top.forget_offset();
+            self.layers.bottom.forget_offset();
             if show {
                 self.gfx
                     .fade(&chrome, 0.0, 1.0, if reduced { 0 } else { tokens::BARS_IN });
@@ -869,6 +1065,16 @@ impl App {
         let cv = self.layers.center.visual.clone();
         self.gfx
             .fade(&cv, 1.0, 0.0, if animations_enabled() { 350 } else { 0 });
+        // Grows from 0.8 to 1.0 while it fades (plans/02-ui.md §3.4).
+        let half = self.layers.center.w as f32 / 2.0;
+        self.gfx.scale(
+            &cv,
+            half,
+            half,
+            0.8,
+            1.0,
+            if animations_enabled() { 350 } else { 0 },
+        );
         // SAFETY: a timer on our own window.
         unsafe { SetTimer(Some(self.hwnd), msg::TIMER_MISC, 360, None) };
     }
@@ -973,12 +1179,24 @@ impl App {
             match fx {
                 Effect::FileStarted => {
                     self.drop_thumbs();
+                    if self.cover.take().is_some() {
+                        self.video.set_hidden(false);
+                    }
+                    self.cover_asked = false;
                     self.video.expect_first_frame();
                     self.failed = None;
                     self.set_spinner(true);
                     relayout = true;
                 }
                 Effect::FileLoaded => {
+                    if let Some(c) = self.pending_continue.take() {
+                        if let Some(p) = self.player.as_mut() {
+                            p.seek_absolute(c.position, true);
+                            if c.paused {
+                                p.set("pause", Node::Flag(true));
+                            }
+                        }
+                    }
                     // Media keys and the overlay, made on the first loaded file. Off-screen test instances
                     // leave the owner's overlay alone unless MEDIAFORM_DEV_SMTC=1 (the smtc-probe gate).
                     if self.smtc.is_none()
@@ -1050,10 +1268,21 @@ impl App {
                                     );
                                 }
                             }
+                            // Answered as a command result, never as a property.
+                            Reply::Cover => {}
                         }
                     }
                     if name == "time-pos" {
                         self.mark_bottom();
+                    }
+                }
+                Effect::CommandResult { reply, value } => {
+                    if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
+                        let (_, what) = self.pending_replies.remove(i);
+                        if matches!(what, Reply::Cover) {
+                            self.take_cover(&value);
+                            relayout = true;
+                        }
                     }
                 }
                 Effect::Changed => changed = true,
@@ -1129,6 +1358,14 @@ impl App {
                     ));
                 }
                 VideoEvent::FirstFrame { at } => {
+                    // Audio with a cover: take the picture once and draw the view ourselves (M5.3).
+                    if self.state.kind == MediaKind::Audio && self.state.albumart && !self.cover_asked {
+                        self.cover_asked = true;
+                        if let Some(p) = self.player.as_mut() {
+                            let id = p.command(&["screenshot-raw", "video", "bgra"]);
+                            self.pending_replies.push((id, Reply::Cover));
+                        }
+                    }
                     if let Some(t) = self.handover_at.take() {
                         if self.paths.dev.is_some() {
                             dev::timing_line(
@@ -1763,7 +2000,6 @@ impl App {
                 rows
             }
             (FlyoutKind::More, _) => {
-                let narrow = (self.size.0 as f32) < self.px(540.0);
                 let mut rows = vec![
                     Row::item("Open file…", Action::OpenFile).detail("Ctrl+O"),
                     Row::item("Open folder…", Action::OpenFolder),
@@ -1785,16 +2021,20 @@ impl App {
                         .enabled(!st.path.is_empty() && !st.path.contains("://")),
                     Row::item("Settings", Action::Settings).detail("Ctrl+,"),
                 ];
-                if narrow {
+                // What the narrow transport bar left out is offered here (plans/02-ui.md §6.2).
+                let shown = |id: Id| self.controls.iter().any(|c| c.id == id);
+                if !shown(Id::Speed) {
                     rows.insert(
                         2,
                         Row::item("Speed", Action::Page(Page::Speed))
                             .chevron()
                             .detail(mf_core::format::speed(st.speed)),
                     );
-                    rows.insert(3, Row::item("Mini player", Action::Mini).detail("Ctrl+M"));
                 }
-                if (self.size.0 as f32) < self.px(420.0) {
+                if !shown(Id::Mini) {
+                    rows.insert(2, Row::item("Mini player", Action::Mini).detail("Ctrl+M"));
+                }
+                if !shown(Id::Queue) {
                     rows.insert(2, Row::item("Queue", Action::Queue).detail("Q"));
                 }
                 rows
@@ -1954,6 +2194,9 @@ impl App {
             SettingRow::Text {
                 text: format!("MediaForm {}", env!("APP_VERSION")),
             },
+        ];
+        rows.extend(self.update_rows());
+        rows.extend([
             SettingRow::Toggle {
                 label: "Check for updates automatically",
                 key: SettingKey::AutoCheck,
@@ -1973,7 +2216,7 @@ impl App {
                 key: SettingKey::OpenLogs,
                 primary: false,
             },
-        ];
+        ]);
         if let Some(n) = &self.paths.dev {
             rows.push(SettingRow::Text {
                 text: format!("Development instance “{n}”"),
@@ -1982,8 +2225,115 @@ impl App {
         rows
     }
 
+    /// The update rows of Settings (plans/03-platform-release.md §8).
+    fn update_rows(&self) -> Vec<SettingRow> {
+        let Some(u) = &self.updater else {
+            return vec![SettingRow::Text {
+                text: "Updates are not checked in a development instance.".into(),
+            }];
+        };
+        let mut rows = Vec::new();
+        if u.is_checking() {
+            rows.push(SettingRow::Text {
+                text: "Checking for updates…".into(),
+            });
+        } else if u.is_downloading() {
+            rows.push(SettingRow::Text {
+                text: format!("Downloading the update… {:.0}%", u.progress() * 100.0),
+            });
+        } else if let Some(r) = u.last() {
+            if r.can_download {
+                rows.push(SettingRow::Button {
+                    label: format!(
+                        "Download and install {}",
+                        r.latest_version.map(|v| v.to_string()).unwrap_or_default()
+                    ),
+                    key: SettingKey::UpdateNow,
+                    primary: true,
+                });
+            } else if r.can_install && !crate::updates::is_installed() {
+                rows.push(SettingRow::Button {
+                    label: "Install MediaForm".into(),
+                    key: SettingKey::UpdateNow,
+                    primary: true,
+                });
+            }
+            rows.push(SettingRow::Text {
+                text: r.message.clone(),
+            });
+        }
+        if !u.is_checking() && !u.is_downloading() {
+            rows.push(SettingRow::Button {
+                label: "Check now".into(),
+                key: SettingKey::CheckNow,
+                primary: false,
+            });
+        }
+        rows
+    }
+
+    /// The updater, made the first time it is needed. A development instance stands down unless
+    /// `MEDIAFORM_DEV_UPDATE_URL` points it at a drill (with `MEDIAFORM_DEV_UPDATE_KEY`, a public key file).
+    fn ensure_updater(&mut self) {
+        if self.updater.is_some() {
+            return;
+        }
+        let (url, key) = match &self.paths.dev {
+            Some(_) => match std::env::var("MEDIAFORM_DEV_UPDATE_URL") {
+                Ok(u) => (
+                    u,
+                    std::env::var("MEDIAFORM_DEV_UPDATE_KEY")
+                        .ok()
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .unwrap_or_default(),
+                ),
+                Err(_) => return,
+            },
+            None => (
+                mf_core::update::latest_release_api(),
+                mf_core::update::PUBLIC_KEY_PEM.to_string(),
+            ),
+        };
+        let current = mf_core::update::Version::parse(env!("APP_VERSION")).unwrap_or_default();
+        self.updater = Some(Arc::new(mf_core::update::UpdateService::new(
+            Arc::new(crate::updates::WinPlatform::new()),
+            url,
+            key,
+            current,
+            self.paths.updates(),
+        )));
+    }
+
+    /// Checks off the UI thread; the answer comes back as `TASK_DONE` 3.
+    fn start_update_check(&mut self) {
+        self.ensure_updater();
+        let Some(u) = self.updater.clone() else { return };
+        let h = self.hwnd.0 as isize;
+        std::thread::spawn(move || {
+            u.check();
+            // SAFETY: posting to our own window.
+            let _ = unsafe { PostMessageW(Some(HWND(h as *mut _)), msg::TASK_DONE, WPARAM(3), LPARAM(0)) };
+        });
+        self.relayout();
+    }
+
+    /// Downloads and verifies the installer off the UI thread; `TASK_DONE` 4 then installs it.
+    fn start_update_install(&mut self) {
+        let Some(u) = self.updater.clone() else { return };
+        let (h, slot) = (self.hwnd.0 as isize, self.update_result.clone());
+        std::thread::spawn(move || {
+            let r = u.download();
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+            // SAFETY: posting to our own window.
+            let _ = unsafe { PostMessageW(Some(HWND(h as *mut _)), msg::TASK_DONE, WPARAM(4), LPARAM(0)) };
+        });
+        self.relayout();
+    }
+
     fn setting_action(&mut self, key: SettingKey) {
         match key {
+            SettingKey::CheckNow => self.start_update_check(),
+            SettingKey::UpdateNow => self.start_update_install(),
             SettingKey::Hwdec => {
                 self.settings.hwdec = !self.settings.hwdec;
                 let on = self.settings.hwdec;
@@ -2474,6 +2824,38 @@ impl App {
         self.layers.tooltip.dirty = true;
         self.mark_bottom();
         self.request_thumb(t);
+    }
+
+    /// Keeps the cover the engine returned (a map with `w`, `h`, `stride` and `data`) and hides the engine's picture.
+    fn take_cover(&mut self, value: &Node) {
+        let Node::Map(entries) = value else { return };
+        let get = |k: &str| entries.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+        let num = |k: &str| match get(k) {
+            Some(Node::Int64(i)) => *i as usize,
+            _ => 0,
+        };
+        let (w, h, stride) = (num("w"), num("h"), num("stride"));
+        let Some(Node::ByteArray(data)) = get("data") else {
+            return;
+        };
+        if w == 0 || h == 0 || stride < w * 4 || data.len() < stride * h {
+            return;
+        }
+        let mut bgra = Vec::with_capacity(w * h * 4);
+        for row in 0..h {
+            bgra.extend_from_slice(&data[row * stride..row * stride + w * 4]);
+        }
+        for a in bgra.iter_mut().skip(3).step_by(4) {
+            *a = 255;
+        }
+        self.cover = Some(views::Cover {
+            w: w as u32,
+            h: h as u32,
+            bgra,
+        });
+        self.video.set_hidden(true);
+        self.layers.art_bg.dirty = true;
+        self.layers.art.dirty = true;
     }
 
     /// Asks the thumbnail worker for `t` (plans/02-ui.md §10): local, seekable video only, not in the mini player.
@@ -3091,6 +3473,18 @@ impl App {
                 }
                 None
             }
+            WM_MOUSEMOVE if self.paths.dev.is_some() => {
+                // Development instances time input to commit (budget B10).
+                let t0 = Instant::now();
+                let (x, y) = win::point_from_lparam(lp.0);
+                self.on_mouse_move(x as f32, y as f32);
+                self.flush();
+                let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                if ms > self.input_worst_ms {
+                    self.input_worst_ms = ms;
+                }
+                Some(LRESULT(0))
+            }
             WM_MOUSEMOVE => {
                 let (x, y) = win::point_from_lparam(lp.0);
                 self.on_mouse_move(x as f32, y as f32);
@@ -3266,10 +3660,64 @@ impl App {
                 Some(LRESULT(0))
             }
             msg::TASK_DONE => {
+                if wp.0 == 3 {
+                    // An update check finished.
+                    if let Some(r) = self.updater.as_ref().and_then(|u| u.last()) {
+                        self.update_dot = r.can_download;
+                        self.settings.last_update_check = unix_now();
+                        self.settings_dirty = true;
+                    }
+                    self.relayout();
+                }
+                if wp.0 == 4 {
+                    // The installer was downloaded and verified (or not).
+                    let r = self
+                        .update_result
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take();
+                    match r {
+                        Some(Ok(setup)) => {
+                            if !self.state.path.is_empty() {
+                                crate::updates::write_continue(
+                                    &self.paths.updates(),
+                                    &crate::updates::Continue {
+                                        path: self.state.path.clone(),
+                                        position: self.state.position,
+                                        paused: self.state.paused,
+                                    },
+                                );
+                            }
+                            match self.updater.as_ref().map(|u| u.install(&setup)) {
+                                Some(Ok(())) => {
+                                    // SAFETY: posting to our own window: the installer replaces the program.
+                                    let _ = unsafe {
+                                        PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0))
+                                    };
+                                }
+                                Some(Err(e)) => self.toast(e),
+                                None => {}
+                            }
+                        }
+                        Some(Err(e)) => self.toast(e),
+                        None => {}
+                    }
+                    self.relayout();
+                }
                 if wp.0 == 1 && !self.post_started {
                     self.post_started = true;
                     self.ensure_renderer();
                     self.make_taskbar();
+                    // One lazy update check, at most once a day, never on the start-up path (plans/03 §8).
+                    if self.settings.check_updates
+                        && unix_now().saturating_sub(self.settings.last_update_check) >= 86_400
+                    {
+                        self.ensure_updater();
+                        if self.updater.is_some() {
+                            // SAFETY: a one-shot timer on our own window.
+                            unsafe { SetTimer(Some(self.hwnd), msg::TIMER_UPDATE, 5000, None) };
+                        }
+                    }
                     // The exact Pictures folder (it may be redirected) is only known after the shell loads.
                     if let (Some(dir), Some(p)) =
                         (crate::platform::pictures_dir_exact(), self.player.as_mut())
@@ -3373,6 +3821,22 @@ impl App {
                 if self.ix.seek_hover.is_none() {
                     self.drop_thumbs();
                 }
+            }
+            msg::TIMER_LEAVE => {
+                // SAFETY: stopping our own timer; the next flush detaches what has finished leaving.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_LEAVE) };
+                if let Some(next) = self.leaving.iter().map(|(_, t)| *t).min() {
+                    let left = next.saturating_duration_since(Instant::now()).as_millis() as u32;
+                    if left > 0 {
+                        // SAFETY: a timer on our own window.
+                        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_LEAVE, left + 15, None) };
+                    }
+                }
+            }
+            msg::TIMER_UPDATE => {
+                // SAFETY: stopping our own one-shot timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_UPDATE) };
+                self.start_update_check();
             }
             msg::TIMER_COALESCE => {
                 // SAFETY: stopping our own timer.
@@ -3512,6 +3976,31 @@ impl App {
         });
     }
 
+    /// Bytes of every interface surface that exists now (budget B11).
+    fn surface_bytes(&self) -> u64 {
+        let l = &self.layers;
+        [
+            &l.bg,
+            &l.art_bg,
+            &l.art,
+            &l.empty,
+            &l.top,
+            &l.bottom,
+            &l.mini,
+            &l.center,
+            &l.toast,
+            &l.sheet,
+            &l.flyout,
+            &l.tooltip,
+            &l.drop,
+            &l.drop_text,
+        ]
+        .iter()
+        .filter(|x| x.has_surface())
+        .map(|x| x.w as u64 * x.h as u64 * 4)
+        .sum()
+    }
+
     /// What `sheetrow{i}` means for the open sheet, by index (for mfcheck ui).
     fn sheet_row_labels(&self) -> Vec<String> {
         match self.ix.sheet.as_ref().map(|s| s.kind) {
@@ -3587,6 +4076,7 @@ impl App {
                     "enabled": c.enabled,
                     "focused": self.ix.focus == Some(c.id),
                     "visible": !matches!(c.layer, LayerId::Top | LayerId::Bottom) || bars,
+                    "layer": format!("{:?}", c.layer),
                 })
             })
             .collect();
@@ -3621,6 +4111,11 @@ impl App {
             "settings": serde_json::to_value(&self.settings).unwrap_or_default(),
             "sub_pos": self.sub_pos,
             "thumbs_active": self.thumbs.is_some(),
+            "flush_count": self.flush_count,
+            "flush_worst_ms": self.flush_worst_ms,
+            "input_worst_ms": self.input_worst_ms,
+            "surface_bytes": self.surface_bytes(),
+            "cover": self.cover.as_ref().map(|c| [c.w, c.h]),
             "high_contrast": crate::gfx::contrast().is_some(),
             "private_kb": dev::process_now().2,
             "thumb_time": self.thumb_img.as_ref().map(|t| t.time),
@@ -3647,6 +4142,13 @@ impl App {
             serde_json::to_string_pretty(&body).unwrap_or_default(),
         );
     }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn engine_version() -> String {
@@ -3770,6 +4272,16 @@ pub fn run(args: Args) -> i32 {
     let video = VideoOutput::spawn((1280, 720), handle_rx, ctx_tx);
     let slot: engine::Slot = Arc::new(Mutex::new(None));
     let hwnd_slot = Arc::new(AtomicIsize::new(0));
+    // After an update the installer starts MediaForm again; it continues where playback was (plans/03 §8).
+    let cont = if args.0.is_empty() {
+        crate::updates::take_continue(&paths.updates())
+    } else {
+        None
+    };
+    let args = match &cont {
+        Some(c) => (vec![c.path.clone()], false),
+        None => args,
+    };
     let has_file = !args.0.is_empty();
     let first_files = if args.1 { Vec::new() } else { args.0.clone() };
     engine::spawn(
@@ -3893,6 +4405,8 @@ pub fn run(args: Args) -> i32 {
         Ok(Layers {
             bg: Layer::new(&gfx)?,
             video: gfx.visual()?,
+            art_bg: Layer::new(&gfx)?,
+            art: Layer::new(&gfx)?,
             empty: Layer::new(&gfx)?,
             chrome: gfx.visual()?,
             top: Layer::new(&gfx)?,
@@ -3949,6 +4463,8 @@ pub fn run(args: Args) -> i32 {
         failed: None,
         update_dot: false,
         mini_hover: false,
+        cover: None,
+        cover_asked: false,
         pending_replies: Vec::new(),
         position_timer: false,
         hide_timer: false,
@@ -3971,6 +4487,14 @@ pub fn run(args: Args) -> i32 {
         burst_started: None,
         burst_last: None,
         smtc: None,
+        entering: Vec::new(),
+        updater: None,
+        update_result: Arc::new(Mutex::new(None)),
+        pending_continue: None,
+        flush_count: 0,
+        flush_worst_ms: 0.0,
+        input_worst_ms: 0.0,
+        leaving: Vec::new(),
         taskbar: None,
         taskbar_ready: false,
         thumbs: None,
@@ -3984,6 +4508,7 @@ pub fn run(args: Args) -> i32 {
         renderer_requested: false,
         renderer_slot: Arc::new(Mutex::new(None)),
     };
+    app.pending_continue = cont;
     if has_file && !args.1 {
         app.loadfile_at = Some(Instant::now());
         app.own_files = args.0.clone();

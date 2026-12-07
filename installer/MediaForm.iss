@@ -62,6 +62,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; AppUserModelID: 
 [Run]
 Filename: "{app}\{#ExeName}"; Parameters: "--register"; Flags: runhidden waituntilterminated; Tasks: filetypes; StatusMsg: "Registering file types..."
 Filename: "{app}\{#ExeName}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
+; After a silent install (the updater) MediaForm starts again and continues where playback was.
+Filename: "{app}\{#ExeName}"; Flags: nowait skipifnotsilent
 
 [UninstallRun]
 Filename: "{app}\{#ExeName}"; Parameters: "--unregister"; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterFileTypes"

@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/tracks/cover.mp3"], "size": [1280, 720], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "kind": "Audio", "cover": { "not": null } }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "shot": "cover-wide" },
+  { "size": [640, 640] }, { "wait": { "client.0": 640 } }, { "shot": "cover-narrow" },
+  { "size": [1280, 720] },
+  { "drop": ["{corpus}/audio/stereo.flac"] }, { "wait": { "phase": "Playing", "cover": null, "kind": "Audio" } },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "shot": "no-cover" }
+] }

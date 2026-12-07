@@ -16,6 +16,7 @@ pub mod props;
 pub mod resume;
 pub mod settings;
 pub mod state;
+pub mod update;
 
 pub use options::{EngineConfig, OptionSpec, StartError, Started, start_core, startup_options};
 pub use paths::{Paths, dev_instance};

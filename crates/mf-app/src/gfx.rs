@@ -305,6 +305,71 @@ impl Gfx {
         }
     }
 
+    /// An ease-out cubic animation from `from` to `to` over `ms`, or None when `ms` is 0.
+    fn ease_out(
+        &self,
+        from: f32,
+        to: f32,
+        ms: u32,
+    ) -> Option<windows::Win32::Graphics::DirectComposition::IDCompositionAnimation> {
+        if ms == 0 {
+            return None;
+        }
+        // SAFETY: composition calls on the UI thread.
+        unsafe {
+            let anim = self.dcomp.CreateAnimation().ok()?;
+            let d = ms as f32 / 1000.0;
+            let dv = to - from;
+            let _ = anim.AddCubic(0.0, from, 3.0 * dv / d, -3.0 * dv / (d * d), dv / (d * d * d));
+            let _ = anim.End(d as f64, to);
+            Some(anim)
+        }
+    }
+
+    /// Moves `visual` along one axis from `from` to `to` (plans/02-ui.md §3.4). `ms == 0` sets it at once.
+    pub fn slide(&self, visual: &IDCompositionVisual2, x_axis: bool, from: f32, to: f32, ms: u32) {
+        // SAFETY: composition calls on the UI thread.
+        unsafe {
+            match (self.ease_out(from, to, ms), x_axis) {
+                (Some(a), true) => {
+                    let _ = visual.SetOffsetX(&a);
+                }
+                (Some(a), false) => {
+                    let _ = visual.SetOffsetY(&a);
+                }
+                (None, true) => {
+                    let _ = visual.SetOffsetX2(to);
+                }
+                (None, false) => {
+                    let _ = visual.SetOffsetY2(to);
+                }
+            }
+        }
+    }
+
+    /// Scales `visual` about (`cx`, `cy`) from `from` to `to`.
+    pub fn scale(&self, visual: &IDCompositionVisual2, cx: f32, cy: f32, from: f32, to: f32, ms: u32) {
+        // SAFETY: composition calls on the UI thread.
+        unsafe {
+            let Ok(t) = self.dcomp.CreateScaleTransform() else {
+                return;
+            };
+            let _ = t.SetCenterX2(cx);
+            let _ = t.SetCenterY2(cy);
+            match self.ease_out(from, to, ms) {
+                Some(a) => {
+                    let _ = t.SetScaleX(&a);
+                    let _ = t.SetScaleY(&a);
+                }
+                None => {
+                    let _ = t.SetScaleX2(to);
+                    let _ = t.SetScaleY2(to);
+                }
+            }
+            let _ = visual.SetTransform(&t);
+        }
+    }
+
     pub fn set_opacity(&self, visual: &IDCompositionVisual2, v: f32) {
         self.fade(visual, v, v, 0);
     }
@@ -416,6 +481,8 @@ pub struct Layer {
     pub w: u32,
     pub h: u32,
     pub dirty: bool,
+    /// The last static offset given, so that an unchanged one does not cut a running slide short.
+    offset: Option<(f32, f32)>,
 }
 
 impl Layer {
@@ -426,6 +493,7 @@ impl Layer {
             w: 0,
             h: 0,
             dirty: true,
+            offset: None,
         })
     }
 
@@ -455,12 +523,30 @@ impl Layer {
         Ok(())
     }
 
-    pub fn set_offset(&self, x: f32, y: f32) {
+    pub fn set_offset(&mut self, x: f32, y: f32) {
+        if self.offset == Some((x, y)) {
+            return;
+        }
+        self.offset = Some((x, y));
         // SAFETY: COM calls on the UI thread.
         unsafe {
             let _ = self.visual.SetOffsetX2(x);
             let _ = self.visual.SetOffsetY2(y);
         }
+    }
+
+    pub fn has_surface(&self) -> bool {
+        self.surface.is_some()
+    }
+
+    /// The static offset last given (where slides end).
+    pub fn offset(&self) -> (f32, f32) {
+        self.offset.unwrap_or((0.0, 0.0))
+    }
+
+    /// Forgets the static offset after an animation left the visual elsewhere.
+    pub fn forget_offset(&mut self) {
+        self.offset = None;
     }
 
     /// Redraws the whole surface: clears it to transparent, then calls `f` with a context whose
@@ -718,6 +804,86 @@ impl Painter<'_> {
                 };
                 self.dc.FillRoundedRectangle(&rr, &brush);
             }
+        }
+    }
+
+    /// Fills `dest` with the picture scaled to cover it (cropped), Gaussian-blurred with a standard deviation
+    /// of `sigma` pixels of `dest` (plans/02-ui.md §7.4).
+    pub fn blurred_cover(&self, pixels: &[u8], w: u32, h: u32, dest: Rect, sigma: f32) {
+        use windows::Win32::Graphics::Direct2D::Common::{
+            D2D1_BORDER_MODE_HARD, D2D1_COMPOSITE_MODE_SOURCE_OVER,
+        };
+        use windows::Win32::Graphics::Direct2D::{
+            CLSID_D2D1GaussianBlur, D2D1_GAUSSIANBLUR_PROP_BORDER_MODE,
+            D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_INTERPOLATION_MODE_LINEAR,
+            D2D1_PROPERTY_TYPE_ENUM, D2D1_PROPERTY_TYPE_FLOAT,
+        };
+        if w == 0 || h == 0 {
+            return;
+        }
+        let Some(bmp) = self.make_bitmap(pixels, w, h, w * 4) else {
+            return;
+        };
+        let (dw, dh) = (dest.right - dest.left, dest.bottom - dest.top);
+        let s = (dw / w as f32).max(dh / h as f32);
+        let (x, y) = (
+            dest.left + (dw - w as f32 * s) / 2.0,
+            dest.top + (dh - h as f32 * s) / 2.0,
+        );
+        // SAFETY: resources created and used inside BeginDraw/EndDraw; the transform is restored after.
+        unsafe {
+            let Ok(effect) = self.dc.CreateEffect(&CLSID_D2D1GaussianBlur) else {
+                return;
+            };
+            let image: windows::Win32::Graphics::Direct2D::ID2D1Image = match bmp.cast() {
+                Ok(i) => i,
+                Err(_) => return,
+            };
+            effect.SetInput(0, &image, true);
+            let _ = effect.SetValue(
+                D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION.0 as u32,
+                D2D1_PROPERTY_TYPE_FLOAT,
+                &(sigma / s).to_le_bytes(),
+            );
+            let _ = effect.SetValue(
+                D2D1_GAUSSIANBLUR_PROP_BORDER_MODE.0 as u32,
+                D2D1_PROPERTY_TYPE_ENUM,
+                &(D2D1_BORDER_MODE_HARD.0 as u32).to_le_bytes(),
+            );
+            let Ok(out) = effect.GetOutput() else { return };
+            self.dc.PushAxisAlignedClip(&dest, D2D1_ANTIALIAS_MODE_ALIASED);
+            self.dc.SetTransform(
+                &(Matrix3x2::scale(s, s) * Matrix3x2::translation(x + self.origin.0, y + self.origin.1)),
+            );
+            self.dc.DrawImage(
+                &out,
+                None,
+                None,
+                D2D1_INTERPOLATION_MODE_LINEAR,
+                D2D1_COMPOSITE_MODE_SOURCE_OVER,
+            );
+            self.dc
+                .SetTransform(&Matrix3x2::translation(self.origin.0, self.origin.1));
+            self.dc.PopAxisAlignedClip();
+        }
+    }
+
+    /// A soft shadow under a rounded rectangle: a few widening, fading outlines.
+    pub fn shadow_round(&self, r: Rect, radius: f32, spread: f32) {
+        let steps = 6;
+        for i in (1..=steps).rev() {
+            let g = spread * i as f32 / steps as f32;
+            let a = 0.10 * (1.0 - i as f32 / (steps as f32 + 1.0));
+            self.fill_round(
+                rect(
+                    r.left - g,
+                    r.top - g + spread * 0.25,
+                    r.right - r.left + 2.0 * g,
+                    r.bottom - r.top + 2.0 * g,
+                ),
+                radius + g,
+                Color::black(a),
+            );
         }
     }
 

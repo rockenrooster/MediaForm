@@ -33,6 +33,15 @@ pub struct Ctx<'a> {
     pub failed: Option<&'a str>,
     pub has_media: bool,
     pub update_dot: bool,
+    /// The audio view's cover, once taken from the engine (M5.3).
+    pub cover: Option<&'a Cover>,
+}
+
+/// A cover picture in BGRA with opaque alpha, `w * 4` bytes per row.
+pub struct Cover {
+    pub w: u32,
+    pub h: u32,
+    pub bgra: Vec<u8>,
 }
 
 pub const TOP_H: f32 = 32.0;
@@ -185,9 +194,31 @@ fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
     let b = c.px(40.0);
     let gap = c.px(4.0);
     let y = row_top + (c.px(48.0) - b) / 2.0;
-    let narrow = |lim: f32| c.w < c.px(lim);
+    let margin = c.px(16.0);
+    // The first level at which the three groups fit without touching (plans/02-ui.md §6.2, in its order):
+    // 0 everything; 1 without back 10 and forward 30; 2 the volume slider folds into its button and speed and the
+    // mini player move into "more"; 3 the queue moves there too. Checked by tests/ui/10-narrow.json.
+    let level = (0..=3u8)
+        .find(|&lv| {
+            let left = b + if lv < 2 { gap + c.px(96.0) } else { 0.0 };
+            let centre = if lv < 1 {
+                4.0 * b + c.px(48.0) + 4.0 * gap
+            } else {
+                2.0 * b + c.px(48.0) + 2.0 * gap
+            };
+            let mut right = 3.0 * b + 2.0 * gap;
+            if lv < 2 {
+                right += b + c.px(48.0) + 2.0 * gap;
+            }
+            if lv < 3 {
+                right += b + gap;
+            }
+            let cs = (c.w - centre) / 2.0;
+            margin + left + c.px(8.0) <= cs && cs + centre + c.px(8.0) <= c.w - margin - right
+        })
+        .unwrap_or(3);
     // Left: volume.
-    let mut x = c.px(16.0);
+    let mut x = margin;
     v.push(Control::new(
         Id::VolumeButton,
         rect(x, y, b, b),
@@ -195,7 +226,7 @@ fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
         if c.st.muted { "Unmute (M)" } else { "Mute (M)" },
     ));
     x += b + gap;
-    if !narrow(540.0) {
+    if level < 2 {
         v.push(Control::new(
             Id::Volume,
             rect(x, y, c.px(96.0), b),
@@ -205,11 +236,11 @@ fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
     }
     // Centre.
     let mut centre = vec![(Id::Prev, b, "Previous (P)")];
-    if !narrow(640.0) {
+    if level < 1 {
         centre.push((Id::Back10, b, "Back 10 seconds (J)"));
     }
     centre.push((Id::PlayPause, c.px(48.0), "Play/Pause (Space)"));
-    if !narrow(640.0) {
+    if level < 1 {
         centre.push((Id::Fwd30, b, "Forward 30 seconds (L)"));
     }
     centre.push((Id::Next, b, "Next (N)"));
@@ -232,17 +263,17 @@ fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
         (Id::More, b, "More options"),
         (Id::Fullscreen, b, "Full screen (F)"),
     ];
-    if !narrow(540.0) {
+    if level < 2 {
         right.push((Id::Mini, b, "Mini player (Ctrl+M)"));
     }
-    if !narrow(420.0) {
+    if level < 3 {
         right.push((Id::Queue, b, "Queue (Q)"));
     }
-    if !narrow(540.0) {
+    if level < 2 {
         right.push((Id::Speed, c.px(48.0), "Speed"));
     }
     right.push((Id::Tracks, b, "Subtitles and audio (C)"));
-    let mut rx = c.w - c.px(16.0);
+    let mut rx = c.w - margin;
     for (id, w, tip) in right {
         rx -= w;
         let tip = if id == Id::Fullscreen && c.fullscreen {
@@ -254,7 +285,6 @@ fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
         rx -= gap;
     }
 }
-
 fn layout_empty(c: &Ctx, v: &mut Vec<Control>) {
     let col_w = c.px(360.0).min(c.w - c.px(48.0));
     let x = ((c.w - col_w) / 2.0).round();
@@ -624,8 +654,8 @@ pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
             (1.0, Color::black(0.80)),
         ],
     );
-    // Audio view text (first version): title, artist and album above the bar.
-    if c.st.kind == MediaKind::Audio && c.has_media {
+    // Audio view text without a cover (first version): title, artist and album above the bar.
+    if c.st.kind == MediaKind::Audio && c.has_media && c.cover.is_none() {
         let x = c.px(32.0);
         let base = sh - c.px(BOTTOM_H) - c.px(8.0);
         let md = &c.st.metadata;
@@ -1432,4 +1462,153 @@ pub fn draw_mini(p: &Painter, c: &Ctx, hovered: bool) {
 #[allow(dead_code)]
 pub fn mini_seek_time(c: &Ctx, x: f32) -> f64 {
     ((x / c.w.max(1.0)).clamp(0.0, 1.0) as f64) * c.st.duration
+}
+
+/// Where the audio view's block sits (plans/02-ui.md §7.4): the cover at up to 40% of the window's shorter side,
+/// the text to its right, or below it when the window is narrower than 720. Rectangles are relative to `rect`.
+pub struct ArtLayout {
+    pub rect: Rect,
+    pub cover: Rect,
+    pub text: Rect,
+    pub below: bool,
+}
+
+pub fn art_layout(c: &Ctx) -> ArtLayout {
+    let top = c.px(TOP_H);
+    let avail_h = (c.h - top - c.px(BOTTOM_SCRIM)).max(c.px(96.0));
+    if c.cover.is_none() {
+        // The placeholder glyph, centred in the space between the bars.
+        let s = c.px(96.0);
+        let r = rect(
+            ((c.w - s) / 2.0).round(),
+            (top + (avail_h - s) / 2.0).round(),
+            s,
+            s,
+        );
+        return ArtLayout {
+            rect: r,
+            cover: rect(0.0, 0.0, s, s),
+            text: rect(0.0, 0.0, 0.0, 0.0),
+            below: false,
+        };
+    }
+    let below = c.w < c.px(720.0);
+    let size = (c.w.min(c.h) * 0.4)
+        .min(avail_h - if below { c.px(110.0) } else { 0.0 })
+        .max(c.px(64.0))
+        .round();
+    let text_h = c.px(40.0 + 6.0 + 26.0 + 24.0);
+    let text_w = if below {
+        (c.w - c.px(48.0)).max(c.px(120.0))
+    } else {
+        (c.w * 0.36).min(c.px(480.0))
+    };
+    let gap = c.px(32.0);
+    let (bw, bh) = if below {
+        (size.max(text_w), size + c.px(16.0) + text_h)
+    } else {
+        (size + gap + text_w, size.max(text_h))
+    };
+    let x = ((c.w - bw) / 2.0).round();
+    let y = (top + (avail_h - bh) / 2.0).round().max(top);
+    let (cover, text) = if below {
+        (
+            rect(((bw - size) / 2.0).round(), 0.0, size, size),
+            rect(0.0, size + c.px(16.0), bw, text_h),
+        )
+    } else {
+        (
+            rect(0.0, ((bh - size) / 2.0).round(), size, size),
+            rect(size + gap, ((bh - text_h) / 2.0).round(), text_w, text_h),
+        )
+    };
+    ArtLayout {
+        rect: rect(x, y, bw.ceil(), bh.ceil()),
+        cover,
+        text,
+        below,
+    }
+}
+
+/// Area-average scaling of a BGRA picture (for drawing a large cover small without shimmer).
+pub fn scale_bgra(src: &[u8], w: u32, h: u32, dw: u32, dh: u32) -> Vec<u8> {
+    let (dw, dh) = (dw.max(1), dh.max(1));
+    let mut out = vec![0u8; (dw * dh * 4) as usize];
+    for y in 0..dh {
+        let (y0, y1) = (
+            (y * h / dh) as usize,
+            (((y + 1) * h).div_ceil(dh)).max(y * h / dh + 1).min(h) as usize,
+        );
+        for x in 0..dw {
+            let (x0, x1) = (
+                (x * w / dw) as usize,
+                (((x + 1) * w).div_ceil(dw)).max(x * w / dw + 1).min(w) as usize,
+            );
+            let mut acc = [0u32; 4];
+            let mut n = 0u32;
+            for sy in y0..y1 {
+                let row = sy * w as usize * 4;
+                for sx in x0..x1 {
+                    let i = row + sx * 4;
+                    for k in 0..4 {
+                        acc[k] += src[i + k] as u32;
+                    }
+                    n += 1;
+                }
+            }
+            let o = ((y * dw + x) * 4) as usize;
+            for k in 0..4 {
+                out[o + k] = (acc[k] / n.max(1)) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// The audio view's backdrop at a quarter of the window's size (the compositor scales it up): the cover filling
+/// it, blurred (radius 48 at full size), darkened by black 55%.
+pub fn draw_art_backdrop(p: &Painter, c: &Ctx, w: f32, h: f32) {
+    if let Some(cv) = c.cover {
+        p.blurred_cover(&cv.bgra, cv.w, cv.h, rect(0.0, 0.0, w, h), 48.0 / 3.0 / 4.0);
+        p.fill(rect(0.0, 0.0, w, h), Color::black(0.55));
+    }
+}
+
+/// The audio view's block: the cover with rounded corners and a shadow, and title, artist and album; or the
+/// placeholder glyph when the file has no cover.
+pub fn draw_art(p: &Painter, c: &Ctx, l: &ArtLayout) {
+    let Some(cv) = c.cover else {
+        p.icon(glyph::MUSIC, &c.f.icon96, l.cover, tokens::TEXT3);
+        return;
+    };
+    let r = l.cover;
+    let size = (r.right - r.left) as u32;
+    let small = scale_bgra(&cv.bgra, cv.w, cv.h, size, size);
+    p.shadow_round(r, c.px(8.0), c.px(16.0));
+    p.bitmap_round(&small, size, size, size * 4, r.left, r.top, c.px(8.0));
+    let md = &c.st.metadata;
+    let align = if l.below {
+        DWRITE_TEXT_ALIGNMENT_CENTER
+    } else {
+        DWRITE_TEXT_ALIGNMENT_LEADING
+    };
+    let t = l.text;
+    let tw = t.right - t.left;
+    p.text(
+        c.title,
+        &c.f.display,
+        rect(t.left, t.top, tw, c.px(40.0)),
+        tokens::TEXT,
+        align,
+    );
+    let mut y = t.top + c.px(46.0);
+    for (s, font) in [
+        (md.artist.as_str(), &c.f.subtitle),
+        (md.album.as_str(), &c.f.body),
+    ] {
+        if !s.is_empty() {
+            p.text(s, font, rect(t.left, y, tw, c.px(26.0)), tokens::TEXT2, align);
+            y += c.px(26.0);
+        }
+    }
 }
