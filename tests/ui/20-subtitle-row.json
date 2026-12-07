@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/tracks/subs-srt.mkv"], "settings": { "queue_folder": false, "subs_automatic": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "sid": null }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main" } },
+  { "click-row": "English" }, { "wait": { "sid": 1 } },
+  { "key": "Esc" }, { "move": [400, 300] }, { "wait": { "sub_pos": { "max": 95 } } },
+  { "shot": "subtitle-lifted" },
+  { "key": "C" }, { "wait": { "sid": null } }
+] }

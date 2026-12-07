@@ -1,0 +1,12 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4", "{corpus}/video/h264.mkv", "{corpus}/video/vp9.webm", "{corpus}/video/av1.mkv"] }, "steps": [
+  { "wait": { "phase": "Playing", "queue": 4, "renderer": true }, "timeout": 8000 },
+  { "expect": { "queue_items.0": "av1.mkv", "queue_items.3": "vp9.webm" } },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "shot": "queue" },
+  { "click-row": "vp9.webm" }, { "wait": { "queue_pos": 3, "queue": { "eq_path": "counters.playlist-count" } } },
+  { "click": "sheetremove0", "via": "sheetrow0" }, { "wait": { "queue": 3, "queue_items.0": "h264.mkv", "queue_pos": 2 } },
+  { "expect": { "queue": { "eq_path": "counters.playlist-count" } } },
+  { "click": "queueloop" }, { "wait": { "loop": { "not": "Off" } } },
+  { "click": "queueshuffle" }, { "wait": { "shuffle": true } },
+  { "click": "queueclear" }, { "wait": { "queue": 1 } },
+  { "expect": { "queue": { "eq_path": "counters.playlist-count" } } }
+] }

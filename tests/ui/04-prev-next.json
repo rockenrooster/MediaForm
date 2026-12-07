@@ -6,5 +6,5 @@
   { "key": "PageDown" }, { "wait": { "queue_pos": 2 } },
   { "key": "PageUp" }, { "wait": { "queue_pos": 1 } },
   { "click": "prev" }, { "wait": { "queue_pos": 0 } },
-  { "expect": { "queue_items": { "len": 3 }, "queue_items.0": "h264.mp4", "queue_items.2": "vp9.webm" } }
+  { "expect": { "queue_items": { "len": 3 }, "queue_items.0": "h264.mkv", "queue_items.1": "h264.mp4", "queue_items.2": "vp9.webm" } }
 ] }

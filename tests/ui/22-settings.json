@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "hwdec": true, "queue_folder": true, "show_remaining": true } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "counters.hwdec-current": { "not": "no" } }, "timeout": 8000 },
+  { "key": "Ctrl+Comma" }, { "wait": { "sheet": "Settings" } }, { "shot": "settings" },
+  { "click-row": "Use the graphics card" }, { "wait": { "settings.hwdec": false, "counters.hwdec-current": "no" } },
+  { "click-row": "Queue the other files" }, { "wait": { "settings.queue_folder": false } },
+  { "key": "Esc" }, { "wait": { "sheet": null } },
+  { "click": "timeright" }, { "wait": { "settings.show_remaining": false } },
+  { "restart": true },
+  { "wait": { "phase": "Playing", "settings.hwdec": false, "settings.queue_folder": false, "settings.show_remaining": false, "counters.hwdec-current": "no", "queue": 1 }, "timeout": 8000 }
+] }

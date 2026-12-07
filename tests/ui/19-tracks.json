@@ -1,0 +1,12 @@
+{ "launch": { "args": ["{corpus}/tracks/two-audio.mkv"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "aid": 1 }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main" } },
+  { "click-row": "Japanese" }, { "wait": { "aid": 2 } },
+  { "key": "Esc" }, { "wait": { "flyout": null } },
+  { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main" } },
+  { "click-row": "English" }, { "wait": { "aid": 1 } },
+  { "key": "Esc" }, { "wait": { "flyout": null } },
+  { "drop": ["{corpus}/_work/cue.srt"] }, { "wait": { "sid": 1, "toast": "Subtitles added" } },
+  { "shot": "external-subs" }
+] }

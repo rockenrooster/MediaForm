@@ -41,6 +41,10 @@ fn main() {
             ),
         }
     }
+    // Several files are that set in natural order of path (plans/01-engine.md §7.1).
+    if files.len() > 1 {
+        mf_core::natural::sort_unique(&mut files);
+    }
     let paths = Paths::from_env();
     if let Some(act) = action {
         // Development instances never touch the registry (plans/03-platform-release.md §4).

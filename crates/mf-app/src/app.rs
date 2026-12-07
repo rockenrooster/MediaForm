@@ -180,6 +180,7 @@ pub struct App {
     smtc: Option<crate::smtc::Smtc>,
     taskbar: Option<crate::taskbar::Taskbar>,
     taskbar_ready: bool,
+    sub_pos: i64,
     keep: mf_core::power::Keep,
     minimized: bool,
     handover_at: Option<Instant>,
@@ -702,6 +703,24 @@ impl App {
         self.ix.last_activity.elapsed() < Duration::from_millis(limit)
     }
 
+    /// Subtitles move up while the transport bar covers the bottom of the picture (M3.4).
+    fn lift_subtitles(&mut self) {
+        let lift = self.ix.bars_visible && self.picture_shown() && self.mode != Mode::Mini;
+        let pos = if lift {
+            (100.0 - self.px(views::BOTTOM_H) / self.size.1.max(1) as f32 * 100.0)
+                .clamp(50.0, 100.0)
+                .round() as i64
+        } else {
+            100
+        };
+        if pos != self.sub_pos {
+            if let Some(p) = self.player.as_mut() {
+                p.set("sub-pos", Node::Double(pos as f64));
+                self.sub_pos = pos;
+            }
+        }
+    }
+
     fn update_bars(&mut self) {
         let show = self.bars_should_show();
         if show != self.ix.bars_visible {
@@ -721,6 +740,7 @@ impl App {
             self.update_frame_info();
             self.sync_position_timer();
         }
+        self.lift_subtitles();
         let want_timer = self.has_media()
             && !self.state.paused
             && self.state.kind != MediaKind::Audio
@@ -1980,9 +2000,13 @@ impl App {
 
     // ───────────────────────── opening files ─────────────────────────
 
-    fn open(&mut self, files: Vec<String>, mode: OpenMode) {
+    fn open(&mut self, mut files: Vec<String>, mode: OpenMode) {
         if files.is_empty() {
             return;
+        }
+        // Several files become exactly that set, in natural order of path (plans/01-engine.md §7.1).
+        if files.len() > 1 {
+            mf_core::natural::sort_unique(&mut files);
         }
         // A subtitle file dropped on a playing video is added as a track (plans/01-engine.md §7.1).
         if files.len() == 1 && self.state.vid.is_some() && crate::platform::is_subtitle(&files[0]) {
@@ -2219,9 +2243,11 @@ impl App {
                 LayerId::Mini if !self.mini_hover => continue,
                 _ => {}
             }
+            // The last control added is drawn on top (a queue row's remove button over its row).
             if let Some(c) = self
                 .controls
                 .iter()
+                .rev()
                 .find(|c| c.layer == layer && c.enabled && crate::gfx::contains(&c.rect, x, y))
             {
                 return Some(c.id);
@@ -2770,8 +2796,7 @@ impl App {
         self.dropped(files, append);
     }
 
-    fn dropped(&mut self, mut files: Vec<String>, append: bool) {
-        files.sort_by_key(|f| f.to_lowercase());
+    fn dropped(&mut self, files: Vec<String>, append: bool) {
         self.ix.drop_hover = None;
         self.open(
             files,
@@ -3336,6 +3361,27 @@ impl App {
         });
     }
 
+    /// What `sheetrow{i}` means for the open sheet, by index (for mfcheck ui).
+    fn sheet_row_labels(&self) -> Vec<String> {
+        match self.ix.sheet.as_ref().map(|s| s.kind) {
+            Some(SheetKind::Queue) => self.state.queue.iter().map(|q| q.display()).collect(),
+            Some(SheetKind::Settings) => self
+                .settings_rows
+                .iter()
+                .map(|r| match r {
+                    SettingRow::Section(s) => s.to_string(),
+                    SettingRow::Toggle { label, on, .. } => {
+                        format!("{label}: {}", if *on { "on" } else { "off" })
+                    }
+                    SettingRow::Choice { label, value, .. } => format!("{label}: {value}"),
+                    SettingRow::Button { label, .. } => label.clone(),
+                    SettingRow::Text { text } => text.clone(),
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
     fn dump(&mut self, seq: usize) {
         if self.paths.dev.is_none() {
             return;
@@ -3412,6 +3458,9 @@ impl App {
             "flyout": self.ix.flyout.as_ref().map(|f| format!("{:?}/{:?}", f.kind, f.page)),
             "flyout_rows": self.ix.flyout.as_ref().map(|f| f.rows.iter().map(|r| r.label.clone()).collect::<Vec<_>>()),
             "sheet": self.ix.sheet.as_ref().map(|s| format!("{:?}", s.kind)),
+            "sheet_rows": self.sheet_row_labels(),
+            "settings": serde_json::to_value(&self.settings).unwrap_or_default(),
+            "sub_pos": self.sub_pos,
             "toast": self.ix.toast.as_ref().map(|t| t.text.clone()),
             "tooltip": self.ix.tooltip.as_ref().map(|t| t.1.clone()),
             "failed": self.failed,
@@ -3741,6 +3790,7 @@ pub fn run(args: Args) -> i32 {
         smtc: None,
         taskbar: None,
         taskbar_ready: false,
+        sub_pos: 100,
         keep: mf_core::power::Keep::Nothing,
         minimized: false,
         handover_at: None,

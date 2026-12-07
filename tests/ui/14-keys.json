@@ -4,7 +4,9 @@
   { "key": "]" }, { "wait": { "speed": 1.25 } },
   { "key": "[" }, { "key": "[" }, { "wait": { "speed": 0.75 } },
   { "key": "Backspace" }, { "wait": { "speed": 1 } },
-  { "key": "A" }, { "wait": { "aid": 2 } },
+  { "key": "V" }, { "wait": { "sid": 1 } },
+  { "key": "C" }, { "wait": { "sid": null } },
+  { "key": "C" }, { "wait": { "sid": 1 } },
   { "key": "Period" }, { "wait": { "paused": true } },
   { "key": "Comma" }, { "wait": { "paused": true } },
   { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "key": "Esc" }, { "wait": { "sheet": null } },
@@ -13,9 +15,7 @@
   { "key": "Apps" }, { "wait": { "flyout": "Context/Main" } }, { "key": "Esc" }, { "wait": { "flyout": null } },
   { "rclick": [400, 300] }, { "wait": { "flyout": "Context/Main" } }, { "key": "Esc" }, { "wait": { "flyout": null } },
   { "key": "N" }, { "wait": { "queue_pos": 1, "phase": "Playing" } },
-  { "key": "V" }, { "wait": { "sid": 1 } },
-  { "key": "C" }, { "wait": { "sid": null } },
-  { "key": "C" }, { "wait": { "sid": 1 } },
+  { "key": "A" }, { "wait": { "aid": 2 } },
   { "key": "Ctrl+M" }, { "wait": { "mode": "Mini" } },
   { "key": "Esc" }, { "wait": { "mode": "Normal" } }
 ] }

@@ -403,6 +403,7 @@ const OPS: &[&str] = &[
     "burst",
     "independent",
     "pixel",
+    "click-row",
 ];
 
 fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -> Result<(), String> {
@@ -434,7 +435,34 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                 std::thread::sleep(Duration::from_millis(40));
             }
         }
+        "click-row" => {
+            // A row of the open flyout or sheet, by its label (the start of it is enough).
+            let want = arg.as_str().ok_or("click-row needs a label")?;
+            let d = s.dump(env)?;
+            let find = |key: &str| -> Option<usize> {
+                d[key]
+                    .as_array()?
+                    .iter()
+                    .position(|l| l.as_str().map(|l| l.starts_with(want)).unwrap_or(false))
+            };
+            let name = match (find("flyout_rows"), find("sheet_rows")) {
+                (Some(i), _) => format!("flyrow{i}"),
+                (None, Some(i)) => format!("sheetrow{i}"),
+                _ => return Err(format!("no flyout or sheet row starts with {want:?}")),
+            };
+            let (x, y) = point(&json!({}), &json!(name), &d)?;
+            post(s.hwnd, 0x0200, 0, lparam_xy(x, y));
+            post(s.hwnd, 0x0201, 1, lparam_xy(x, y));
+            post(s.hwnd, 0x0202, 0, lparam_xy(x, y));
+        }
         "move" | "click" | "dblclick" | "rclick" => {
+            // Controls that exist only under the pointer (a queue row's remove button) are reached "via" another.
+            if let Some(via) = st["via"].as_str() {
+                let d = s.dump(env)?;
+                let (x, y) = point(&json!({}), &json!(via), &d)?;
+                post(s.hwnd, 0x0200, 0, lparam_xy(x, y));
+                std::thread::sleep(Duration::from_millis(60));
+            }
             // Bars appear on movement, so controls are looked up after a first move into the window.
             let d = s.dump(env)?;
             if !arg.is_array()
@@ -754,6 +782,10 @@ fn run_case(env: &Env, file: &Path) -> (String, Result<(), String>, f64) {
     if let Some(settings) = case["launch"].get("settings") {
         let _ = std::fs::create_dir_all(&env.roaming);
         let _ = std::fs::write(env.roaming.join("settings.json"), settings.to_string());
+    }
+    if let Some(raw) = case["launch"]["settings_raw"].as_str() {
+        let _ = std::fs::create_dir_all(&env.roaming);
+        let _ = std::fs::write(env.roaming.join("settings.json"), raw);
     }
     let error_log = env.local.join("logs").join("error.log");
     let error_before = std::fs::metadata(&error_log).and_then(|m| m.modified()).ok();
