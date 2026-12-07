@@ -101,6 +101,8 @@ pub const TRANSPARENT: D2D1_COLOR_F = D2D1_COLOR_F {
     a: 0.0,
 };
 
+// Every device object is held so that it lives as long as the window (the target in particular).
+#[allow(dead_code)]
 pub struct Gfx {
     pub d3d: ID3D11Device,
     pub d2d_factory: ID2D1Factory1,
@@ -173,6 +175,36 @@ impl Gfx {
     pub fn commit(&self) {
         // SAFETY: COM call on the UI thread.
         let _ = unsafe { self.dcomp.Commit() };
+    }
+
+    /// Animates `visual`'s opacity from `from` to `to` in `ms` with an ease-out cubic, in the compositor
+    /// (plans/02-ui.md §3.4). `ms == 0` sets it at once.
+    pub fn fade(&self, visual: &IDCompositionVisual2, from: f32, to: f32, ms: u32) {
+        use windows::Win32::Graphics::DirectComposition::IDCompositionVisual3;
+        // SAFETY: composition calls on the UI thread.
+        unsafe {
+            let Ok(v3) = visual.cast::<IDCompositionVisual3>() else {
+                return;
+            };
+            if ms == 0 {
+                let _ = v3.SetOpacity2(to);
+                return;
+            }
+            let Ok(anim) = self.dcomp.CreateAnimation() else {
+                let _ = v3.SetOpacity2(to);
+                return;
+            };
+            let d = ms as f32 / 1000.0;
+            let dv = to - from;
+            // value(t) = from + dv·(3u − 3u² + u³), u = t / d
+            let _ = anim.AddCubic(0.0, from, 3.0 * dv / d, -3.0 * dv / (d * d), dv / (d * d * d));
+            let _ = anim.End(d as f64, to);
+            let _ = v3.SetOpacity(&anim);
+        }
+    }
+
+    pub fn set_opacity(&self, visual: &IDCompositionVisual2, v: f32) {
+        self.fade(visual, v, v, 0);
     }
 
     pub fn text_format(
@@ -282,7 +314,6 @@ pub struct Layer {
     pub w: u32,
     pub h: u32,
     pub dirty: bool,
-    pub attached: bool,
 }
 
 impl Layer {
@@ -293,7 +324,6 @@ impl Layer {
             w: 0,
             h: 0,
             dirty: true,
-            attached: false,
         })
     }
 
@@ -365,13 +395,15 @@ impl Layer {
     }
 }
 
-/// Drawing helpers over a Direct2D context.
+/// Drawing helpers over a Direct2D context. Some are used by the views of later milestones.
+#[allow(dead_code)]
 pub struct Painter<'a> {
     pub dc: &'a ID2D1DeviceContext,
     brush: ID2D1SolidColorBrush,
     origin: (f32, f32),
 }
 
+#[allow(dead_code)]
 impl Painter<'_> {
     fn brush(&self, c: Color) -> &ID2D1SolidColorBrush {
         // SAFETY: COM call on the UI thread.

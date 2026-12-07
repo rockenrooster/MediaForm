@@ -1,34 +1,39 @@
-//! The application object: window, composition tree, engine session and state (spike version for
-//! M0.3: video under a translucent overlay; the full interface replaces the overlay in M2).
+//! The application object: window, composition tree, engine session, interface state and input
+//! (plans/02-ui.md). One `App` lives on the UI thread in a `RefCell`, borrowed for one message at a time;
+//! window operations that send messages back are deferred (`win::defer`).
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use mf_core::{Effect, EngineConfig, OpenMode, Paths, Player, PlayerState, reduce};
+use mf_core::player::OpenMode;
+use mf_core::settings::{LoadOutcome, Placement};
+use mf_core::state::{LoopMode, MediaKind, Phase};
+use mf_core::{Effect, EngineConfig, Paths, Player, PlayerState, Settings, reduce};
 use mf_engine::Node;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, IDWriteTextFormat,
-};
+use windows::Win32::Graphics::DirectComposition::IDCompositionVisual2;
 use windows::Win32::Graphics::Dwm::{
-    DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
+    DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F11, VK_LEFT, VK_RIGHT, VK_SPACE, VK_UP,
-};
+use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 use crate::dev;
 use crate::engine::{self, EngineReady};
-use crate::gfx::{Color, Gfx, Layer, rect};
+use crate::frame::{self, FrameInfo, Mode};
+use crate::gfx::{Color, Gfx, Layer, Stack, rect};
 use crate::msg;
+use crate::ui::*;
 use crate::video::{VideoEvent, VideoOutput};
+use crate::views::{self, Ctx};
 use crate::win;
 
 thread_local! {
@@ -37,195 +42,683 @@ thread_local! {
 
 pub struct Args {
     pub files: Vec<String>,
+    pub append: bool,
 }
 
-struct Fonts {
-    title: IDWriteTextFormat,
-    body: IDWriteTextFormat,
+const Z_BG: u32 = 0;
+const Z_VIDEO: u32 = 10;
+const Z_EMPTY: u32 = 20;
+const Z_CHROME: u32 = 30;
+const Z_MINI: u32 = 35;
+const Z_CENTER: u32 = 40;
+const Z_TOAST: u32 = 50;
+const Z_SHEET: u32 = 60;
+const Z_FLYOUT: u32 = 70;
+const Z_TOOLTIP: u32 = 80;
+const Z_DROP: u32 = 90;
+const Z_DROP_TEXT: u32 = 91;
+
+const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
+
+struct Layers {
+    bg: Layer,
+    video: IDCompositionVisual2,
+    empty: Layer,
+    chrome: IDCompositionVisual2,
+    top: Layer,
+    bottom: Layer,
+    mini: Layer,
+    center: Layer,
+    toast: Layer,
+    sheet: Layer,
+    flyout: Layer,
+    tooltip: Layer,
+    drop: Layer,
+    drop_text: Layer,
 }
 
-struct Fullscreen {
+/// Saved state for leaving fullscreen or the mini player.
+struct Saved {
     style: isize,
+    ex_style: isize,
     placement: WINDOWPLACEMENT,
+}
+
+/// Something the interface asks the player or the window to do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cmd {
+    TogglePause,
+    SeekBy(f64),
+    SeekTo(f64, bool),
+    SeekPercent(f64),
+    SeekEnd,
+    Volume(f64),
+    VolumeBy(f64),
+    ToggleMute,
+    Next,
+    Prev,
+    Chapter(i64),
+    Frame(bool),
+    SpeedStep(i32),
+    SpeedReset,
+    ToggleFullscreen,
+    ToggleMini,
+    ToggleOnTop,
+    Open { folder: bool },
+    Screenshot,
+    CycleSub,
+    CycleAudio,
+    ToggleSubs,
+    Flyout(FlyoutKind),
+    Sheet(SheetKind),
+    Close,
+    Minimize,
+    MaximizeToggle,
+    Escape,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reply {
+    ResumeCheck,
+    FileFormat,
 }
 
 pub struct App {
     hwnd: HWND,
     gfx: Gfx,
-    background: Layer,
-    video_visual: windows::Win32::Graphics::DirectComposition::IDCompositionVisual2,
-    overlay: Layer,
-    empty: Layer,
+    m: Metrics,
     fonts: Fonts,
-    dpi: u32,
-    size: (u32, u32),
+    accent: Color,
+    layers: Layers,
+    stack: Stack,
     video: VideoOutput,
     engine_slot: engine::Slot,
     hwnd_slot: Arc<AtomicIsize>,
     wake_posted: Arc<AtomicBool>,
     player: Option<Player>,
     state: PlayerState,
+    ix: Interaction,
+    controls: Vec<Control>,
+    settings_rows: Vec<SettingRow>,
+    mode: Mode,
+    saved: Option<Saved>,
+    maximized: bool,
+    size: (u32, u32),
+    title: String,
     paths: Paths,
+    settings: Settings,
+    settings_dirty: bool,
     pending_open: Vec<String>,
-    swapchain_attached: bool,
-    first_frame_logged: bool,
-    fullscreen: Option<Fullscreen>,
-    stack: crate::gfx::Stack,
-    stats: Vec<(String, String)>,
-    started: Instant,
+    user_opened: HashSet<String>,
+    failed: Option<String>,
+    update_dot: bool,
+    mini_hover: bool,
+    pending_replies: Vec<(u64, Reply)>,
+    position_timer: bool,
+    hide_timer: bool,
+    spinner_phase: f32,
+    dirty_all: bool,
     window_ms: f64,
     loadfile_at: Option<Instant>,
+    first_frame_logged: bool,
+    swapchain_attached: bool,
+    offscreen: bool,
+    last_click: Option<Instant>,
+    dbl_pending_pause: bool,
 }
 
-const Z_BACKGROUND: u32 = 0;
-const Z_VIDEO: u32 = 10;
-const Z_EMPTY: u32 = 20;
-const Z_OVERLAY: u32 = 30;
+macro_rules! ctx {
+    ($s:ident) => {
+        Ctx {
+            m: &$s.m,
+            f: &$s.fonts,
+            st: &$s.state,
+            ix: &$s.ix,
+            controls: &$s.controls,
+            accent: $s.accent,
+            w: $s.size.0 as f32,
+            h: $s.size.1 as f32,
+            fullscreen: $s.mode == Mode::Fullscreen,
+            maximized: $s.maximized,
+            mini: $s.mode == Mode::Mini,
+            show_remaining: $s.settings.show_remaining,
+            title: &$s.title,
+            recent: &$s.settings.recent,
+            settings_rows: &$s.settings_rows,
+            failed: $s.failed.as_deref(),
+            has_media: has_media(
+                &$s.state,
+                &$s.pending_open,
+                $s.loadfile_at.is_some(),
+                $s.failed.is_some(),
+            ),
+            update_dot: $s.update_dot,
+        }
+    };
+}
 
-fn scale(dpi: u32, v: f32) -> f32 {
-    (v * dpi as f32 / 96.0).round()
+fn has_media(st: &PlayerState, pending: &[String], loading: bool, failed: bool) -> bool {
+    if failed && st.queue.len() <= 1 {
+        return false;
+    }
+    !st.path.is_empty() || !pending.is_empty() || (loading && st.phase != Phase::Failed)
+}
+
+fn animations_enabled() -> bool {
+    let mut on = windows::core::BOOL(1);
+    // SAFETY: reads a system setting into a local.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&mut on as *mut _ as *mut std::ffi::c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    on.as_bool()
+}
+
+fn dump_message() -> u32 {
+    thread_local! {
+        // SAFETY: registering a message name.
+        static ID: u32 = unsafe { RegisterWindowMessageW(w!("MediaForm.Dump")) };
+    }
+    ID.with(|v| *v)
+}
+
+fn hit_code_id(code: u32) -> Option<Id> {
+    match code {
+        HTMINBUTTON => Some(Id::Minimize),
+        HTMAXBUTTON => Some(Id::Maximize),
+        HTCLOSE => Some(Id::Close),
+        _ => None,
+    }
 }
 
 impl App {
-    fn fonts(gfx: &Gfx, dpi: u32) -> windows::core::Result<Fonts> {
-        Ok(Fonts {
-            title: gfx.text_format(
-                "Segoe UI Variable Text",
-                scale(dpi, 15.0),
-                DWRITE_FONT_WEIGHT_SEMI_BOLD,
-            )?,
-            body: gfx.text_format(
-                "Segoe UI Variable Text",
-                scale(dpi, 12.0),
-                DWRITE_FONT_WEIGHT_NORMAL,
-            )?,
-        })
+    fn px(&self, v: f32) -> f32 {
+        self.m.px(v)
     }
 
-    fn layout(&mut self) {
-        let (w, h) = self.size;
-        // Background: an 8×8 black surface scaled to the client area.
-        let _ = self.background.set_size(&self.gfx, 8, 8);
+    fn has_media(&self) -> bool {
+        has_media(
+            &self.state,
+            &self.pending_open,
+            self.loadfile_at.is_some(),
+            self.failed.is_some(),
+        )
+    }
+
+    fn picture_shown(&self) -> bool {
+        self.has_media() && self.state.kind != MediaKind::Audio
+    }
+
+    fn update_frame_info(&self) {
+        frame::set(FrameInfo {
+            mode: self.mode,
+            dpi: self.m.dpi,
+            top_visible: self.mode == Mode::Normal && (self.ix.bars_visible || !self.has_media()),
+            top_h: self.px(views::TOP_H) as i32,
+            button_w: self.px(46.0) as i32,
+        });
+    }
+
+    fn compute_title(&mut self) {
+        let base = if self.state.path.is_empty() {
+            String::new()
+        } else {
+            self.state.display_title()
+        };
+        if base == self.title && !self.title.is_empty() {
+            return;
+        }
+        self.title = base.clone();
+        let suffix = match &self.paths.dev {
+            Some(n) => format!("MediaForm ({n})"),
+            None => "MediaForm".to_string(),
+        };
+        let window_title = if base.is_empty() {
+            suffix
+        } else {
+            format!("{base} - {suffix}")
+        };
+        let wide = mf_win::to_wide(window_title);
+        let hwnd = self.hwnd;
+        win::defer(move || {
+            // SAFETY: setting our own window's text.
+            let _ = unsafe { SetWindowTextW(hwnd, PCWSTR(wide.as_ptr())) };
+        });
+    }
+
+    // ───────────────────────── layout and drawing ─────────────────────────
+
+    fn relayout(&mut self) {
+        self.settings_rows = self.build_settings_rows();
+        if let Some(f) = self.ix.flyout.take() {
+            let c = ctx!(self);
+            let r = views::place_flyout(&c, f.anchor, f.rows.len(), !f.title.is_empty());
+            self.ix.flyout = Some(Flyout { rect: r, ..f });
+        }
+        if let Some(s) = self.ix.sheet.take() {
+            let c = ctx!(self);
+            let r = views::sheet_rect(&c);
+            self.ix.sheet = Some(Sheet { rect: r, ..s });
+        }
+        let c = ctx!(self);
+        let controls = views::layout(&c);
+        let max_scroll = self.ix.sheet.as_ref().map(|s| {
+            (views::sheet_content_height(&c, s) - (s.rect.bottom - s.rect.top) + c.m.px(60.0)).max(0.0)
+        });
+        self.controls = controls;
+        if let (Some(s), Some(max)) = (self.ix.sheet.as_mut(), max_scroll) {
+            s.scroll = s.scroll.clamp(0.0, max);
+        }
+        self.update_frame_info();
+        self.dirty_all = true;
+    }
+
+    fn place_layers(&mut self) {
+        let (w, h) = (self.size.0.max(1), self.size.1.max(1));
+        let _ = self.layers.bg.set_size(&self.gfx, 8, 8);
+        let _ = self.layers.drop.set_size(&self.gfx, 8, 8);
         // SAFETY: composition calls on the UI thread.
         unsafe {
             let m = windows::Foundation::Numerics::Matrix3x2::scale(w as f32 / 8.0, h as f32 / 8.0);
-            let _ = self.background.visual.SetTransform2(&m);
-            let _ = self.background.visual.SetBitmapInterpolationMode(
-                windows::Win32::Graphics::DirectComposition::DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-            );
+            let nearest =
+                windows::Win32::Graphics::DirectComposition::DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
+            let _ = self.layers.bg.visual.SetTransform2(&m);
+            let _ = self.layers.bg.visual.SetBitmapInterpolationMode(nearest);
+            let _ = self.layers.drop.visual.SetTransform2(&m);
+            let _ = self.layers.drop.visual.SetBitmapInterpolationMode(nearest);
         }
-        let ow = scale(self.dpi, 560.0)
-            .min(w as f32 - scale(self.dpi, 32.0))
-            .max(1.0) as u32;
-        let oh = scale(self.dpi, 72.0) as u32;
-        let _ = self.overlay.set_size(&self.gfx, ow, oh);
-        self.overlay.set_offset(
-            ((w - ow.min(w)) / 2) as f32,
-            h.saturating_sub(oh + scale(self.dpi, 24.0) as u32) as f32,
+        let top_h = (self.px(views::TOP_SCRIM) as u32).min(h);
+        let _ = self.layers.top.set_size(&self.gfx, w, top_h);
+        self.layers.top.set_offset(0.0, 0.0);
+        let bh = (self.px(views::BOTTOM_SCRIM) as u32).min(h);
+        let _ = self.layers.bottom.set_size(&self.gfx, w, bh);
+        self.layers.bottom.set_offset(0.0, (h - bh) as f32);
+        let _ = self.layers.mini.set_size(&self.gfx, w, h);
+        let cs = self.px(72.0) as u32;
+        let _ = self.layers.center.set_size(&self.gfx, cs, cs);
+        self.layers.center.set_offset(
+            ((w.saturating_sub(cs)) / 2) as f32,
+            ((h.saturating_sub(cs)) / 2) as f32,
         );
-        let _ = self
-            .empty
-            .set_size(&self.gfx, w.max(1), (scale(self.dpi, 80.0)) as u32);
-        self.empty
-            .set_offset(0.0, (h as f32 - scale(self.dpi, 80.0)) / 2.0);
-        self.overlay.dirty = true;
-        self.empty.dirty = true;
-        self.background.dirty = true;
-        self.video.resize(w.max(1), h.max(1));
+        // The empty view's surface covers its content column only.
+        let ew = (self.px(440.0) as u32).min(w);
+        let _ = self.layers.empty.set_size(&self.gfx, ew, h);
+        self.layers.empty.set_offset(((w - ew) / 2) as f32, 0.0);
+        self.video.resize(w, h);
+        self.dirty_all = true;
     }
 
+    fn set_attached(&mut self, which: &IDCompositionVisual2, on: bool, z: u32) {
+        let root = self.gfx.root.clone();
+        self.stack.set(&root, which, z, on);
+    }
+
+    /// Redraws what changed and commits once.
     fn flush(&mut self) {
-        let has_media =
-            !self.state.path.is_empty() || !self.pending_open.is_empty() || self.loadfile_at.is_some();
-        self.attach(&self.background.visual.clone(), has_media, Z_BACKGROUND);
-        self.attach(&self.empty.visual.clone(), !has_media, Z_EMPTY);
-        if self.background.dirty {
+        let has_media = self.has_media();
+        let picture = self.picture_shown();
+        let mini = self.mode == Mode::Mini;
+        let spinner_up = self
+            .ix
+            .spinner_since
+            .map(|t| t.elapsed() >= Duration::from_millis(tokens::SPINNER_DELAY))
+            .unwrap_or(false);
+        let chrome_on = !mini && (self.ix.bars_visible || !has_media || self.chrome_fading());
+        let attach = [
+            (
+                self.layers.bg.visual.clone(),
+                has_media && self.state.kind != MediaKind::Audio,
+                Z_BG,
+            ),
+            (
+                self.layers.video.clone(),
+                self.swapchain_attached && has_media,
+                Z_VIDEO,
+            ),
+            (self.layers.empty.visual.clone(), !has_media && !mini, Z_EMPTY),
+            (self.layers.chrome.clone(), chrome_on, Z_CHROME),
+            (self.layers.mini.visual.clone(), mini, Z_MINI),
+            (
+                self.layers.center.visual.clone(),
+                (self.ix.center.is_some() || spinner_up) && picture,
+                Z_CENTER,
+            ),
+            (self.layers.toast.visual.clone(), self.ix.toast.is_some(), Z_TOAST),
+            (self.layers.sheet.visual.clone(), self.ix.sheet.is_some(), Z_SHEET),
+            (
+                self.layers.flyout.visual.clone(),
+                self.ix.flyout.is_some(),
+                Z_FLYOUT,
+            ),
+            (
+                self.layers.tooltip.visual.clone(),
+                self.ix.tooltip.is_some(),
+                Z_TOOLTIP,
+            ),
+            (
+                self.layers.drop.visual.clone(),
+                self.ix.drop_hover.is_some(),
+                Z_DROP,
+            ),
+            (
+                self.layers.drop_text.visual.clone(),
+                self.ix.drop_hover.is_some(),
+                Z_DROP_TEXT,
+            ),
+        ];
+        for (v, on, z) in attach {
+            self.set_attached(&v, on, z);
+        }
+
+        let all = std::mem::take(&mut self.dirty_all);
+        if all || self.layers.bg.dirty {
             let _ = self
-                .background
+                .layers
+                .bg
                 .draw(|p| p.fill(rect(0.0, 0.0, 8.0, 8.0), Color::black(1.0)));
         }
-        if self.overlay.dirty {
-            let title = if self.state.path.is_empty() {
-                "MediaForm".to_string()
-            } else {
-                self.state.display_title()
-            };
-            let pos = mf_core::format::time(self.state.position, self.state.duration >= 3600.0);
-            let dur = mf_core::format::time(self.state.duration, self.state.duration >= 3600.0);
-            let mut line = format!("{pos} / {dur}");
-            if !self.state.hwdec.is_empty() {
-                line.push_str(&format!(" · hw {}", self.state.hwdec));
-            }
-            for (k, v) in &self.stats {
-                line.push_str(&format!(" · {k} {v}"));
-            }
-            let (w, h) = (self.overlay.w as f32, self.overlay.h as f32);
-            let d = self.dpi;
-            let fonts = &self.fonts;
-            let _ = self.overlay.draw(|p| {
-                p.fill_round(
-                    rect(0.0, 0.0, w, h),
-                    scale(d, 8.0),
-                    Color::rgb(0x2b, 0x2b, 0x2b).alpha(0.80),
-                );
-                p.stroke_round(
-                    rect(0.5, 0.5, w - 1.0, h - 1.0),
-                    scale(d, 8.0),
-                    Color::white(0.08),
-                    1.0,
-                );
-                p.text(
-                    &title,
-                    &fonts.title,
-                    rect(
-                        scale(d, 16.0),
-                        scale(d, 8.0),
-                        w - scale(d, 32.0),
-                        h / 2.0 - scale(d, 4.0),
-                    ),
-                    Color::white(1.0),
-                    DWRITE_TEXT_ALIGNMENT_LEADING,
-                );
-                p.text(
-                    &line,
-                    &fonts.body,
-                    rect(
-                        scale(d, 16.0),
-                        h / 2.0,
-                        w - scale(d, 32.0),
-                        h / 2.0 - scale(d, 8.0),
-                    ),
-                    Color::white(0.7),
-                    DWRITE_TEXT_ALIGNMENT_LEADING,
-                );
+        if all || self.layers.drop.dirty {
+            let _ = self
+                .layers
+                .drop
+                .draw(|p| p.fill(rect(0.0, 0.0, 8.0, 8.0), Color::black(0.55)));
+        }
+        let c = ctx!(self);
+        if chrome_on && (all || self.layers.top.dirty) {
+            let _ = self.layers.top.draw(|p| views::draw_top(p, &c));
+        }
+        if chrome_on && has_media && (all || self.layers.bottom.dirty) {
+            let oy = c.h - self.layers.bottom.h as f32;
+            let _ = self.layers.bottom.draw(|p| views::draw_bottom(p, &c, oy));
+        }
+        if !has_media && !mini && (all || self.layers.empty.dirty) {
+            let ox = (c.w - self.layers.empty.w as f32) / 2.0;
+            let _ = self.layers.empty.draw(|p| {
+                // Draw in window coordinates: compose a translation by the layer's origin.
+                // SAFETY: transform changes inside BeginDraw/EndDraw.
+                unsafe {
+                    let mut cur = windows::Foundation::Numerics::Matrix3x2::default();
+                    p.dc.GetTransform(&mut cur);
+                    let t = windows::Foundation::Numerics::Matrix3x2::translation(-ox, 0.0);
+                    p.dc.SetTransform(&(t * cur));
+                }
+                views::draw_empty(p, &c);
             });
         }
-        if self.empty.dirty {
-            let (w, h) = (self.empty.w as f32, self.empty.h as f32);
-            let fonts = &self.fonts;
-            let _ = self.empty.draw(|p| {
+        if mini && (all || self.layers.mini.dirty) {
+            let hovered = self.mini_hover;
+            let _ = self.layers.mini.draw(|p| views::draw_mini(p, &c, hovered));
+        }
+        if all || self.layers.center.dirty {
+            let size = self.layers.center.w as f32;
+            let phase = self.spinner_phase;
+            let _ = self
+                .layers
+                .center
+                .draw(|p| views::draw_center(p, &c, size, phase));
+        }
+        if self.ix.toast.is_some() {
+            let r = views::toast_rect(&c);
+            let (tw, th) = (
+                (r.right - r.left).max(1.0) as u32,
+                (r.bottom - r.top).max(1.0) as u32,
+            );
+            if (tw, th) != (self.layers.toast.w, self.layers.toast.h) {
+                let _ = self.layers.toast.set_size(&self.gfx, tw, th);
+            }
+            self.layers.toast.set_offset(r.left, r.top);
+            if all || self.layers.toast.dirty {
+                let _ = self.layers.toast.draw(|p| views::draw_toast(p, &c, r));
+            }
+        }
+        if let Some(f) = &self.ix.flyout {
+            let r = f.rect;
+            let (fw, fh) = (
+                (r.right - r.left).max(1.0) as u32,
+                (r.bottom - r.top).max(1.0) as u32,
+            );
+            if (fw, fh) != (self.layers.flyout.w, self.layers.flyout.h) {
+                let _ = self.layers.flyout.set_size(&self.gfx, fw, fh);
+            }
+            self.layers.flyout.set_offset(r.left, r.top);
+            if all || self.layers.flyout.dirty {
+                let _ = self.layers.flyout.draw(|p| views::draw_flyout(p, &c));
+            }
+        }
+        if let Some(s) = &self.ix.sheet {
+            let r = s.rect;
+            let (sw, sh) = (
+                (r.right - r.left).max(1.0) as u32,
+                (r.bottom - r.top).max(1.0) as u32,
+            );
+            if (sw, sh) != (self.layers.sheet.w, self.layers.sheet.h) {
+                let _ = self.layers.sheet.set_size(&self.gfx, sw, sh);
+            }
+            self.layers.sheet.set_offset(r.left, r.top);
+            if all || self.layers.sheet.dirty {
+                let _ = self.layers.sheet.draw(|p| views::draw_sheet(p, &c));
+            }
+        }
+        if let Some((_, text, anchor)) = &self.ix.tooltip {
+            let tw = (self.gfx.measure(text, &self.fonts.caption) + self.px(16.0)).ceil();
+            let th = self.px(28.0);
+            let x = ((anchor.left + anchor.right) / 2.0 - tw / 2.0)
+                .round()
+                .clamp(self.px(4.0), (c.w - tw - self.px(4.0)).max(0.0));
+            let mut y = anchor.top - th - self.px(6.0);
+            if y < self.px(4.0) {
+                y = anchor.bottom + self.px(6.0);
+            }
+            if (tw as u32, th as u32) != (self.layers.tooltip.w, self.layers.tooltip.h) {
+                let _ = self
+                    .layers
+                    .tooltip
+                    .set_size(&self.gfx, tw.max(1.0) as u32, th as u32);
+            }
+            self.layers.tooltip.set_offset(x, y);
+            if all || self.layers.tooltip.dirty {
+                let text = text.clone();
+                let _ = self
+                    .layers
+                    .tooltip
+                    .draw(|p| views::draw_tooltip(p, &c, &text, tw, th));
+            }
+        }
+        if let Some(append) = self.ix.drop_hover {
+            let tw = self.px(300.0);
+            let th = self.px(56.0);
+            let _ = self.layers.drop_text.set_size(&self.gfx, tw as u32, th as u32);
+            self.layers
+                .drop_text
+                .set_offset(((c.w - tw) / 2.0).round(), ((c.h - th) / 2.0).round());
+            let msg = if append {
+                "Drop to add to the queue"
+            } else {
+                "Drop to play"
+            };
+            let font = &self.fonts.title;
+            let accent = self.accent;
+            let _ = self.layers.drop_text.draw(|p| {
+                p.fill_round(rect(0.0, 0.0, tw, th), th / 2.0, tokens::SURFACE);
+                p.stroke_round(rect(1.0, 1.0, tw - 2.0, th - 2.0), th / 2.0, accent, 2.0);
                 p.text(
-                    "Drop a file here",
-                    &fonts.title,
-                    rect(0.0, 0.0, w, h),
-                    Color::white(0.7),
-                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                    msg,
+                    font,
+                    rect(0.0, 0.0, tw, th),
+                    tokens::TEXT,
+                    windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT_CENTER,
                 );
             });
         }
         self.gfx.commit();
     }
 
-    /// Shows or hides a root visual at depth `z`.
-    fn attach(
-        &mut self,
-        visual: &windows::Win32::Graphics::DirectComposition::IDCompositionVisual2,
-        on: bool,
-        z: u32,
-    ) {
-        let root = self.gfx.root.clone();
-        self.stack.set(&root, visual, z, on);
+    /// The bars are fading out (kept in the tree until the fade ends).
+    fn chrome_fading(&self) -> bool {
+        self.ix.last_activity.elapsed()
+            < Duration::from_millis(tokens::BARS_IDLE_HIDE + tokens::BARS_OUT as u64 + 50)
     }
+
+    fn mark_bottom(&mut self) {
+        self.layers.bottom.dirty = true;
+        self.layers.mini.dirty = true;
+    }
+
+    fn mark_ui(&mut self) {
+        for l in [
+            &mut self.layers.top,
+            &mut self.layers.bottom,
+            &mut self.layers.empty,
+            &mut self.layers.flyout,
+            &mut self.layers.sheet,
+            &mut self.layers.mini,
+            &mut self.layers.toast,
+        ] {
+            l.dirty = true;
+        }
+    }
+
+    // ───────────────────────── bars, timers, toasts ─────────────────────────
+
+    fn bars_should_show(&self) -> bool {
+        if !self.has_media() || self.mode == Mode::Mini {
+            return true;
+        }
+        let st = &self.state;
+        if matches!(
+            st.phase,
+            Phase::Paused | Phase::Loading | Phase::Ended | Phase::Failed | Phase::Idle | Phase::Starting
+        ) || st.kind == MediaKind::Audio
+            || st.paused
+            || self.ix.flyout.is_some()
+            || self.ix.sheet.is_some()
+            || self.ix.drag.is_some()
+            || (self.ix.keyboard_used && self.ix.focus.is_some())
+        {
+            return true;
+        }
+        if self.ix.pointer_in_window && self.hit(self.ix.pointer.0, self.ix.pointer.1).is_some() {
+            return true;
+        }
+        let limit = if self.ix.pointer_in_window {
+            tokens::BARS_IDLE_HIDE
+        } else {
+            tokens::BARS_LEAVE_HIDE
+        };
+        self.ix.last_activity.elapsed() < Duration::from_millis(limit)
+    }
+
+    fn update_bars(&mut self) {
+        let show = self.bars_should_show();
+        if show != self.ix.bars_visible {
+            self.ix.bars_visible = show;
+            let reduced = !animations_enabled();
+            let chrome = self.layers.chrome.clone();
+            if show {
+                self.gfx
+                    .fade(&chrome, 0.0, 1.0, if reduced { 0 } else { tokens::BARS_IN });
+                self.layers.top.dirty = true;
+                self.layers.bottom.dirty = true;
+            } else {
+                self.gfx
+                    .fade(&chrome, 1.0, 0.0, if reduced { 0 } else { tokens::BARS_OUT });
+                self.ix.tooltip = None;
+            }
+            self.update_frame_info();
+            self.sync_position_timer();
+        }
+        let want_timer = self.has_media()
+            && !self.state.paused
+            && self.state.kind != MediaKind::Audio
+            && self.mode != Mode::Mini
+            && (self.ix.bars_visible || self.chrome_fading());
+        if want_timer != self.hide_timer {
+            self.hide_timer = want_timer;
+            // SAFETY: timers on our own window.
+            unsafe {
+                if want_timer {
+                    SetTimer(Some(self.hwnd), msg::TIMER_HIDE, 250, None);
+                } else {
+                    let _ = KillTimer(Some(self.hwnd), msg::TIMER_HIDE);
+                }
+            }
+        }
+    }
+
+    fn sync_position_timer(&mut self) {
+        let want = self.has_media()
+            && !self.state.paused
+            && matches!(self.state.phase, Phase::Playing | Phase::Loading)
+            && (self.ix.bars_visible || self.mode == Mode::Mini);
+        if want != self.position_timer {
+            self.position_timer = want;
+            // SAFETY: timers on our own window.
+            unsafe {
+                if want {
+                    SetTimer(Some(self.hwnd), msg::TIMER_POSITION, 100, None);
+                } else {
+                    let _ = KillTimer(Some(self.hwnd), msg::TIMER_POSITION);
+                }
+            }
+        }
+    }
+
+    fn toast(&mut self, text: impl Into<String>) {
+        self.toast_with(text, None);
+    }
+
+    fn toast_with(&mut self, text: impl Into<String>, action: Option<(String, ToastAction)>) {
+        let hold = if action.is_some() {
+            5000
+        } else {
+            tokens::TOAST_HOLD
+        };
+        self.ix.toast = Some(Toast {
+            text: text.into(),
+            action,
+            until: Instant::now() + Duration::from_millis(hold),
+        });
+        self.layers.toast.dirty = true;
+        self.relayout();
+        // SAFETY: a timer on our own window.
+        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_TOAST, hold as u32, None) };
+    }
+
+    fn center_ack(&mut self, g: char) {
+        if !self.picture_shown() {
+            return;
+        }
+        self.ix.center = Some((g, Instant::now()));
+        self.layers.center.dirty = true;
+        let cv = self.layers.center.visual.clone();
+        self.gfx
+            .fade(&cv, 1.0, 0.0, if animations_enabled() { 350 } else { 0 });
+        // SAFETY: a timer on our own window.
+        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_MISC, 360, None) };
+    }
+
+    fn set_spinner(&mut self, on: bool) {
+        match (on, self.ix.spinner_since.is_some()) {
+            (true, false) => {
+                self.ix.spinner_since = Some(Instant::now());
+                // SAFETY: a timer on our own window.
+                unsafe { SetTimer(Some(self.hwnd), msg::TIMER_SPINNER, 80, None) };
+            }
+            (false, true) => {
+                self.ix.spinner_since = None;
+                self.layers.center.dirty = true;
+                // SAFETY: as above.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_SPINNER) };
+            }
+            _ => {}
+        }
+    }
+
+    // ───────────────────────── engine ─────────────────────────
 
     fn engine_ready(&mut self) {
         let ready = self.engine_slot.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -236,7 +729,7 @@ impl App {
                 render_error,
                 load_ms,
                 start_ms,
-                ..
+                rejected,
             })) => {
                 player.bind_ui_thread();
                 let hwnd = self.hwnd_slot.clone();
@@ -250,13 +743,18 @@ impl App {
                         };
                     }
                 });
+                mf_core::log::info(&format!(
+                    "engine ready: load {load_ms:.1} ms, start {start_ms:.1} ms"
+                ));
+                for (name, err) in rejected {
+                    mf_core::log::info(&format!("engine option not accepted: {name}: {err}"));
+                }
+                if let Some(e) = render_error {
+                    mf_core::log::error(&e);
+                    self.toast(e);
+                }
                 if loadfile_at.is_some() {
                     self.loadfile_at = loadfile_at;
-                }
-                self.stats
-                    .push(("engine".into(), format!("{load_ms:.0}+{start_ms:.0} ms")));
-                if let Some(e) = render_error {
-                    self.stats.push(("video".into(), e));
                 }
                 if !self.pending_open.is_empty() {
                     let files = std::mem::take(&mut self.pending_open);
@@ -267,11 +765,12 @@ impl App {
                 self.drain_engine();
             }
             Some(Err(e)) => {
-                self.stats.push(("error".into(), e));
+                mf_core::log::error(&e);
+                self.failed = Some(e);
+                self.relayout();
             }
             None => {}
         }
-        self.overlay.dirty = true;
         self.flush();
     }
 
@@ -281,34 +780,127 @@ impl App {
             return;
         };
         let events = player.drain();
+        if events.is_empty() {
+            return;
+        }
+        let before = (
+            self.state.phase,
+            self.state.paused,
+            self.state.queue.len(),
+            self.state.kind,
+            self.state.path.clone(),
+        );
+        let mut effects = Vec::new();
         for ev in &events {
-            for fx in reduce(&mut self.state, ev) {
-                match fx {
-                    Effect::FileStarted => {
-                        self.video.expect_first_frame();
+            effects.extend(reduce(&mut self.state, ev));
+        }
+        let mut relayout = false;
+        let mut changed = false;
+        for fx in effects {
+            match fx {
+                Effect::FileStarted => {
+                    self.video.expect_first_frame();
+                    self.failed = None;
+                    self.set_spinner(true);
+                    relayout = true;
+                }
+                Effect::FileLoaded => {
+                    let path = self.state.path.clone();
+                    if self.user_opened.remove(&path.to_lowercase()) {
+                        self.settings.add_recent(&path);
+                        self.settings_dirty = true;
+                        crate::platform::add_recent_doc(&path);
                     }
-                    Effect::PropertyReply { name, value, .. } => {
-                        let text = match &value {
-                            Node::Int64(v) => v.to_string(),
-                            Node::Double(v) => format!("{v:.1}"),
-                            Node::String(s) => s.clone(),
-                            other => format!("{other:?}"),
-                        };
-                        if name != "time-pos" {
-                            if let Some(slot) = self.stats.iter_mut().find(|(k, _)| *k == name) {
-                                slot.1 = text;
-                            } else {
-                                self.stats.push((name, text));
+                    if let Some(p) = self.player.as_mut() {
+                        let id = p.request("file-format");
+                        self.pending_replies.push((id, Reply::FileFormat));
+                        if self.settings.resume {
+                            let id = p.request_position();
+                            self.pending_replies.push((id, Reply::ResumeCheck));
+                        }
+                    }
+                    relayout = true;
+                }
+                Effect::PlaybackRestarted => {
+                    self.set_spinner(false);
+                    changed = true;
+                }
+                Effect::Failed { message } => {
+                    let message = mf_core::errors::refine(message, &self.state.path);
+                    mf_core::log::warn(&message);
+                    self.set_spinner(false);
+                    let more = self
+                        .state
+                        .queue_pos
+                        .map(|p| p + 1 < self.state.queue.len())
+                        .unwrap_or(false);
+                    if more {
+                        self.toast(message);
+                    } else {
+                        self.failed = Some(message);
+                    }
+                    relayout = true;
+                }
+                Effect::QueueEnded => changed = true,
+                Effect::LogLine { level, text } => mf_core::log::write(&level, &text),
+                Effect::CommandFailed { reply, error } => {
+                    mf_core::log::warn(&format!("command {reply} failed ({error})"));
+                }
+                Effect::PropertyReply { reply, name, value } => {
+                    if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
+                        let (_, what) = self.pending_replies.remove(i);
+                        match what {
+                            Reply::FileFormat => {
+                                if let (Some(fmt), Some(p)) = (value.as_str(), self.player.as_mut()) {
+                                    p.apply_format_quirks(fmt);
+                                }
+                            }
+                            Reply::ResumeCheck => {
+                                let pos = value.as_f64().unwrap_or(0.0);
+                                if pos > 1.0 {
+                                    let t = mf_core::format::time(pos, false);
+                                    self.toast_with(
+                                        format!("Resumed from {t}"),
+                                        Some(("Start over".into(), ToastAction::StartOver)),
+                                    );
+                                }
                             }
                         }
                     }
-                    _ => {}
+                    if name == "time-pos" {
+                        self.mark_bottom();
+                    }
                 }
+                Effect::Changed => changed = true,
+                Effect::Shutdown => {}
             }
         }
-        if !events.is_empty() {
-            self.overlay.dirty = true;
+        let after = (
+            self.state.phase,
+            self.state.paused,
+            self.state.queue.len(),
+            self.state.kind,
+            self.state.path.clone(),
+        );
+        if before != after {
+            relayout = true;
         }
+        self.compute_title();
+        if self.state.phase == Phase::Idle && self.state.path.is_empty() {
+            self.loadfile_at = None;
+        }
+        if self.state.seeking || self.state.buffering {
+            self.set_spinner(true);
+        } else if matches!(self.state.phase, Phase::Playing | Phase::Paused | Phase::Ended) {
+            self.set_spinner(false);
+        }
+        if relayout {
+            self.relayout();
+        } else if changed {
+            self.mark_ui();
+        }
+        self.update_bars();
+        self.sync_position_timer();
     }
 
     fn video_events(&mut self) {
@@ -320,202 +912,1687 @@ impl App {
                     renderer,
                     warp,
                 } => {
-                    // SAFETY: composition calls on the UI thread.
+                    // SAFETY: composition call on the UI thread.
                     unsafe {
-                        let _ = self.video_visual.SetContent(&swapchain.0);
+                        let _ = self.layers.video.SetContent(&swapchain.0);
                     }
-                    if !self.swapchain_attached {
-                        let v = self.video_visual.clone();
-                        self.attach(&v, true, Z_VIDEO);
-                        self.swapchain_attached = true;
-                    }
-                    let _ = (adapter, warp);
-                    self.stats.push(("renderer".into(), renderer));
+                    self.swapchain_attached = true;
+                    mf_core::log::info(&format!(
+                        "video: {adapter}, renderer {renderer}{}",
+                        if warp { " (WARP)" } else { "" }
+                    ));
                 }
                 VideoEvent::FirstFrame { at } => {
                     if !self.first_frame_logged {
                         self.first_frame_logged = true;
                         if self.paths.dev.is_some() {
                             let (since, cpu, private_kb, ws_kb) = dev::process_now();
-                            let after_loadfile = self
+                            let at_ms = since - at.elapsed().as_secs_f64() * 1000.0;
+                            let after = self
                                 .loadfile_at
                                 .map(|t| (at - t).as_secs_f64() * 1000.0)
                                 .unwrap_or(-1.0);
-                            let at_ms = since - at.elapsed().as_secs_f64() * 1000.0;
                             dev::timing_line(
                                 &self.paths.dev_timing_log(),
                                 &[
                                     ("window_ms", format!("{:.1}", self.window_ms)),
                                     ("first_frame_ms", format!("{at_ms:.1}")),
-                                    ("after_loadfile_ms", format!("{after_loadfile:.1}")),
+                                    ("after_loadfile_ms", format!("{after:.1}")),
                                     ("cpu_ms", format!("{cpu:.1}")),
                                     ("private_kb", private_kb.to_string()),
                                     ("working_set_kb", ws_kb.to_string()),
                                 ],
                             );
                         }
+                        // Work kept off the start-up path runs once the picture is up.
+                        // SAFETY: a posted message to our own window.
+                        let _ =
+                            unsafe { PostMessageW(Some(self.hwnd), msg::TASK_DONE, WPARAM(1), LPARAM(0)) };
                     }
                 }
-                VideoEvent::DeviceLost => self.stats.push(("video".into(), "device lost".into())),
-                VideoEvent::Failed(e) => self.stats.push(("video".into(), e)),
+                VideoEvent::DeviceLost => {
+                    mf_core::log::error("video device lost");
+                    self.toast("The graphics driver restarted. Reopen the file to continue.");
+                }
+                VideoEvent::Failed(e) => {
+                    mf_core::log::error(&e);
+                    self.toast(e);
+                }
             }
         }
-        self.overlay.dirty = true;
     }
 
-    fn open(&mut self, files: Vec<String>) {
+    // ───────────────────────── commands ─────────────────────────
+
+    fn run(&mut self, cmd: Cmd) {
+        self.ix.last_activity = Instant::now();
+        match cmd {
+            Cmd::TogglePause => {
+                if self.state.phase == Phase::Ended {
+                    if let Some(p) = self.player.as_mut() {
+                        p.seek_absolute(0.0, true);
+                        p.set_pause(false);
+                    }
+                    self.center_ack(glyph::PLAY);
+                } else if let Some(p) = self.player.as_mut() {
+                    let pause = !self.state.paused;
+                    p.set_pause(pause);
+                    self.center_ack(if pause { glyph::PAUSE } else { glyph::PLAY });
+                }
+            }
+            Cmd::SeekBy(d) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.seek_relative(d);
+                }
+            }
+            Cmd::SeekTo(t, exact) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.seek_absolute(t, exact);
+                }
+            }
+            Cmd::SeekPercent(pc) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.seek_percent(pc);
+                }
+            }
+            Cmd::SeekEnd => {
+                let t = (self.state.duration - 5.0).max(0.0);
+                if let Some(p) = self.player.as_mut() {
+                    p.seek_absolute(t, true);
+                }
+            }
+            Cmd::Volume(v) => {
+                let v = v.clamp(0.0, 100.0);
+                if let Some(p) = self.player.as_mut() {
+                    p.set_volume(v);
+                    if self.state.muted && v > 0.0 {
+                        p.set_mute(false);
+                    }
+                }
+                self.state.volume = v;
+                self.settings.volume = v;
+                self.settings_dirty = true;
+            }
+            Cmd::VolumeBy(d) => {
+                let v = (self.state.volume + d).clamp(0.0, 100.0);
+                self.run(Cmd::Volume(v));
+                if !self.ix.bars_visible {
+                    self.toast(format!("Volume {}%", v.round()));
+                }
+            }
+            Cmd::ToggleMute => {
+                let m = !self.state.muted;
+                if let Some(p) = self.player.as_mut() {
+                    p.set_mute(m);
+                }
+                self.settings.muted = m;
+                self.settings_dirty = true;
+                if !self.ix.bars_visible {
+                    self.toast(if m { "Muted" } else { "Sound on" });
+                }
+            }
+            Cmd::Next | Cmd::Prev => {
+                let next = cmd == Cmd::Next;
+                let pos = self.state.queue_pos.unwrap_or(0);
+                let n = self.state.queue.len();
+                let at_end = if next { pos + 1 >= n } else { pos == 0 };
+                if !next && self.state.position > 3.0 {
+                    if let Some(p) = self.player.as_mut() {
+                        p.seek_absolute(0.0, true);
+                    }
+                } else if at_end && self.state.loop_mode != LoopMode::All {
+                    if !self.state.chapters.is_empty() {
+                        self.run(Cmd::Chapter(if next { 1 } else { -1 }));
+                    } else {
+                        self.toast(if next { "End of queue" } else { "Start of queue" });
+                    }
+                } else {
+                    self.leave_current();
+                    if let Some(p) = self.player.as_mut() {
+                        if next { p.next() } else { p.prev() }
+                    }
+                }
+            }
+            Cmd::Chapter(d) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.command(&["add", "chapter", &d.to_string()]);
+                }
+            }
+            Cmd::Frame(fwd) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.frame_step(fwd);
+                }
+            }
+            Cmd::SpeedStep(d) => {
+                let cur = SPEEDS
+                    .iter()
+                    .position(|s| (s - self.state.speed).abs() < 0.01)
+                    .unwrap_or(3) as i32;
+                let i = (cur + d).clamp(0, SPEEDS.len() as i32 - 1) as usize;
+                if let Some(p) = self.player.as_mut() {
+                    p.set_speed(SPEEDS[i]);
+                }
+                if !self.ix.bars_visible {
+                    self.toast(format!("Speed {}", mf_core::format::speed(SPEEDS[i])));
+                }
+            }
+            Cmd::SpeedReset => {
+                if let Some(p) = self.player.as_mut() {
+                    p.set_speed(1.0);
+                }
+                if !self.ix.bars_visible {
+                    self.toast("Speed 1×");
+                }
+            }
+            Cmd::ToggleFullscreen => self.set_mode(if self.mode == Mode::Fullscreen {
+                Mode::Normal
+            } else {
+                Mode::Fullscreen
+            }),
+            Cmd::ToggleMini => self.set_mode(if self.mode == Mode::Mini {
+                Mode::Normal
+            } else {
+                Mode::Mini
+            }),
+            Cmd::ToggleOnTop => {
+                self.settings.always_on_top = !self.settings.always_on_top;
+                self.settings_dirty = true;
+                self.apply_topmost();
+                self.toast(if self.settings.always_on_top {
+                    "Always on top"
+                } else {
+                    "No longer on top"
+                });
+            }
+            Cmd::Open { folder } => self.open_dialog(folder),
+            Cmd::Screenshot => {
+                if self.picture_shown() {
+                    if let Some(p) = self.player.as_mut() {
+                        p.command(&["screenshot", "video"]);
+                    }
+                    self.toast("Screenshot saved to Pictures\\MediaForm");
+                }
+            }
+            Cmd::CycleSub | Cmd::CycleAudio => self.cycle_track(cmd == Cmd::CycleSub),
+            Cmd::ToggleSubs => {
+                let next = if self.state.sid.is_some() {
+                    None
+                } else {
+                    self.state.tracks_of("sub").next().map(|t| t.id)
+                };
+                if let Some(p) = self.player.as_mut() {
+                    p.set_track("sub", next);
+                }
+                self.toast(if next.is_some() {
+                    "Subtitles on"
+                } else {
+                    "Subtitles off"
+                });
+            }
+            Cmd::Flyout(kind) => self.open_flyout(kind, None),
+            Cmd::Sheet(kind) => self.toggle_sheet(kind),
+            Cmd::Close => {
+                let hwnd = self.hwnd;
+                win::defer(move || {
+                    // SAFETY: a posted close to our own window.
+                    let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                });
+            }
+            Cmd::Minimize => {
+                let hwnd = self.hwnd;
+                win::defer(move || {
+                    // SAFETY: minimising our own window.
+                    let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+                });
+            }
+            Cmd::MaximizeToggle => {
+                let hwnd = self.hwnd;
+                let max = self.maximized;
+                win::defer(move || {
+                    // SAFETY: as above.
+                    let _ = unsafe { ShowWindow(hwnd, if max { SW_RESTORE } else { SW_MAXIMIZE }) };
+                });
+            }
+            Cmd::Escape => {
+                if self.ix.flyout.is_some() {
+                    self.close_flyout_or_page();
+                } else if self.ix.sheet.is_some() {
+                    self.ix.sheet = None;
+                    self.relayout();
+                } else if self.mode != Mode::Normal {
+                    self.set_mode(Mode::Normal);
+                }
+            }
+        }
+        self.mark_ui();
+        self.update_bars();
+    }
+
+    fn cycle_track(&mut self, subs: bool) {
+        let kind = if subs { "sub" } else { "audio" };
+        let tracks: Vec<_> = self.state.tracks_of(kind).cloned().collect();
+        let cur = if subs { self.state.sid } else { self.state.aid };
+        let idx = tracks.iter().position(|t| Some(t.id) == cur);
+        let next = match idx {
+            Some(i) if subs && i + 1 >= tracks.len() => None,
+            Some(i) => tracks.get((i + 1) % tracks.len().max(1)).map(|t| t.id),
+            None => tracks.first().map(|t| t.id),
+        };
+        if let Some(p) = self.player.as_mut() {
+            p.set_track(kind, next);
+        }
+        let label = match next.and_then(|id| tracks.iter().find(|t| t.id == id)) {
+            Some(t) => format!("{}: {}", if subs { "Subtitles" } else { "Audio" }, t.label()),
+            None if subs => "Subtitles off".into(),
+            None => "No audio tracks".into(),
+        };
+        self.toast(label);
+    }
+
+    fn toggle_sheet(&mut self, kind: SheetKind) {
+        if self.ix.sheet.as_ref().map(|s| s.kind) == Some(kind) {
+            self.ix.sheet = None;
+        } else {
+            self.ix.flyout = None;
+            let c = ctx!(self);
+            let r = views::sheet_rect(&c);
+            let mut sheet = Sheet {
+                kind,
+                scroll: 0.0,
+                rect: r,
+            };
+            if kind == SheetKind::Queue {
+                if let Some(pos) = self.state.queue_pos {
+                    let row = self.px(44.0);
+                    let visible = (r.bottom - r.top) - self.px(104.0);
+                    sheet.scroll = (row * pos as f32 - visible / 2.0).max(0.0);
+                }
+            }
+            self.ix.sheet = Some(sheet);
+        }
+        self.relayout();
+    }
+
+    /// The resume policy when leaving a file by next, previous or another open (plans/01-engine.md §7.4).
+    fn leave_current(&mut self) {
+        use mf_core::resume::{Leave, on_leave};
+        let action = on_leave(
+            self.settings.resume,
+            self.state.loaded,
+            self.state.duration,
+            self.state.position,
+        );
+        if let Some(p) = self.player.as_mut() {
+            match action {
+                Leave::Write => {
+                    p.command(&["write-watch-later-config"]);
+                }
+                Leave::Forget => {
+                    p.command(&["delete-watch-later-config"]);
+                }
+                Leave::Nothing => {}
+            }
+        }
+    }
+
+    fn apply_topmost(&self) {
+        let hwnd = self.hwnd;
+        let on = self.settings.always_on_top || self.mode == Mode::Mini;
+        win::defer(move || {
+            // SAFETY: z-order change of our own window.
+            let _ = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                )
+            };
+        });
+    }
+
+    fn set_mode(&mut self, to: Mode) {
+        if to == self.mode {
+            return;
+        }
+        let hwnd = self.hwnd;
+        if self.mode == Mode::Mini {
+            let mut r = RECT::default();
+            // SAFETY: reading our own window's rectangle.
+            let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+            self.settings.mini_placement = Some(Placement {
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+                maximized: false,
+            });
+            self.settings_dirty = true;
+        }
+        // Back to normal first (restoring the saved window), then into the new mode.
+        if let Some(saved) = self.saved.take() {
+            let placement = saved.placement;
+            let (style, ex) = (saved.style, saved.ex_style);
+            self.mode = Mode::Normal;
+            self.update_frame_info();
+            win::defer(move || {
+                // SAFETY: restoring our own window's styles and placement.
+                unsafe {
+                    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+                    let _ = SetWindowPlacement(hwnd, &placement);
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+                    );
+                }
+            });
+        }
+        if to != Mode::Normal {
+            let mut placement = WINDOWPLACEMENT {
+                length: size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
+            // SAFETY: reading our own window's state.
+            let (style, ex) = unsafe {
+                let _ = GetWindowPlacement(hwnd, &mut placement);
+                (
+                    GetWindowLongPtrW(hwnd, GWL_STYLE),
+                    GetWindowLongPtrW(hwnd, GWL_EXSTYLE),
+                )
+            };
+            self.saved = Some(Saved {
+                style,
+                ex_style: ex,
+                placement,
+            });
+            self.mode = to;
+            let (mon, work) = win::monitor_rects(hwnd);
+            let r = if to == Mode::Fullscreen {
+                mon
+            } else {
+                self.mini_rect(work)
+            };
+            let new_style = if to == Mode::Fullscreen {
+                (WS_POPUP | WS_VISIBLE).0 as isize
+            } else {
+                (WS_POPUP | WS_VISIBLE | WS_THICKFRAME).0 as isize
+            };
+            let topmost = to == Mode::Mini || self.settings.always_on_top;
+            self.update_frame_info();
+            win::defer(move || {
+                // SAFETY: changing our own window's style and position.
+                unsafe {
+                    SetWindowLongPtrW(hwnd, GWL_STYLE, new_style);
+                    let _ = SetWindowPos(
+                        hwnd,
+                        Some(if topmost { HWND_TOPMOST } else { HWND_TOP }),
+                        r.left,
+                        r.top,
+                        r.right - r.left,
+                        r.bottom - r.top,
+                        SWP_FRAMECHANGED | SWP_NOOWNERZORDER,
+                    );
+                    if to == Mode::Mini {
+                        let pref = DWMWCP_ROUND;
+                        let _ = DwmSetWindowAttribute(
+                            hwnd,
+                            DWMWA_WINDOW_CORNER_PREFERENCE,
+                            &pref as *const _ as *const std::ffi::c_void,
+                            4,
+                        );
+                    }
+                }
+            });
+        } else {
+            self.apply_topmost();
+        }
+        self.mini_hover = false;
+        self.ix.flyout = None;
+        self.ix.sheet = None;
+        self.ix.tooltip = None;
+        self.relayout();
+    }
+
+    fn mini_rect(&self, work: RECT) -> RECT {
+        if let Some(p) = self.settings.mini_placement {
+            let r = RECT {
+                left: p.left,
+                top: p.top,
+                right: p.right,
+                bottom: p.bottom,
+            };
+            let inside =
+                r.left < work.right && r.right > work.left && r.top < work.bottom && r.bottom > work.top;
+            if inside && !self.offscreen {
+                return r;
+            }
+        }
+        let w = self.px(384.0) as i32;
+        let aspect = if self.state.width > 0 && self.state.height > 0 && self.state.kind == MediaKind::Video {
+            self.state.height as f32 / self.state.width as f32
+        } else {
+            9.0 / 16.0
+        };
+        let h = (w as f32 * aspect) as i32;
+        let m = self.px(16.0) as i32;
+        RECT {
+            left: work.right - w - m,
+            top: work.bottom - h - m,
+            right: work.right - m,
+            bottom: work.bottom - m,
+        }
+    }
+
+    // ───────────────────────── flyouts and sheets ─────────────────────────
+
+    fn open_flyout(&mut self, kind: FlyoutKind, at: Option<(f32, f32)>) {
+        if self.ix.flyout.as_ref().map(|f| f.kind) == Some(kind) && at.is_none() {
+            self.ix.flyout = None;
+            self.relayout();
+            return;
+        }
+        let anchor_id = match kind {
+            FlyoutKind::Tracks => Some(Id::Tracks),
+            FlyoutKind::Speed => Some(Id::Speed),
+            FlyoutKind::More => Some(Id::More),
+            _ => None,
+        };
+        let anchor = match (
+            at,
+            anchor_id.and_then(|id| self.controls.iter().find(|c| c.id == id)),
+        ) {
+            (Some((x, y)), _) => rect(x, y, 0.0, 0.0),
+            (None, Some(c)) => c.rect,
+            (None, None) => rect(self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0, 0.0, 0.0),
+        };
+        let page = if kind == FlyoutKind::Speed {
+            Page::Speed
+        } else {
+            Page::Main
+        };
+        let rows = self.flyout_rows(kind, page);
+        let c = ctx!(self);
+        let r = views::place_flyout(&c, anchor, rows.len(), false);
+        self.ix.flyout = Some(Flyout {
+            kind,
+            page,
+            anchor,
+            rows,
+            rect: r,
+            title: String::new(),
+        });
+        self.ix.tooltip = None;
+        self.relayout();
+    }
+
+    fn set_flyout_page(&mut self, page: Page) {
+        let Some(f) = self.ix.flyout.take() else { return };
+        let rows = self.flyout_rows(f.kind, page);
+        let title = match page {
+            Page::Main => String::new(),
+            Page::Speed => "Speed".into(),
+            Page::Loop => "Loop".into(),
+            Page::Tracks => "Subtitles and audio".into(),
+        };
+        let c = ctx!(self);
+        let r = views::place_flyout(&c, f.anchor, rows.len(), !title.is_empty());
+        self.ix.flyout = Some(Flyout {
+            page,
+            rows,
+            rect: r,
+            title,
+            ..f
+        });
+        self.relayout();
+    }
+
+    fn close_flyout_or_page(&mut self) {
+        let back = self
+            .ix
+            .flyout
+            .as_ref()
+            .map(|f| !f.title.is_empty())
+            .unwrap_or(false);
+        if back {
+            self.set_flyout_page(Page::Main);
+        } else {
+            self.ix.flyout = None;
+            self.relayout();
+        }
+    }
+
+    fn flyout_rows(&self, kind: FlyoutKind, page: Page) -> Vec<Row> {
+        let st = &self.state;
+        match (kind, page) {
+            (_, Page::Speed) => SPEEDS
+                .iter()
+                .map(|s| {
+                    let label = if *s == 1.0 {
+                        "Normal".to_string()
+                    } else {
+                        mf_core::format::speed(*s)
+                    };
+                    Row::item(label, Action::Speed(*s)).checked((st.speed - s).abs() < 0.01)
+                })
+                .collect(),
+            (_, Page::Loop) => vec![
+                Row::item("Off", Action::Loop(LoopMode::Off)).checked(st.loop_mode == LoopMode::Off),
+                Row::item("This item", Action::Loop(LoopMode::One)).checked(st.loop_mode == LoopMode::One),
+                Row::item("Whole queue", Action::Loop(LoopMode::All)).checked(st.loop_mode == LoopMode::All),
+            ],
+            (FlyoutKind::Tracks, _) | (_, Page::Tracks) => {
+                let mut rows = vec![Row::header("Audio")];
+                let audio: Vec<_> = st.tracks_of("audio").collect();
+                if audio.is_empty() {
+                    rows.push(Row::item("No audio", Action::None).enabled(false));
+                }
+                for t in &audio {
+                    rows.push(Row::item(t.label(), Action::SetAudio(t.id)).checked(st.aid == Some(t.id)));
+                }
+                rows.push(Row::header("Subtitles"));
+                rows.push(Row::item("Off", Action::SetSub(None)).checked(st.sid.is_none()));
+                for t in st.tracks_of("sub") {
+                    rows.push(Row::item(t.label(), Action::SetSub(Some(t.id))).checked(st.sid == Some(t.id)));
+                }
+                rows.push(Row::item("Add subtitle file…", Action::AddSubtitle));
+                rows
+            }
+            (FlyoutKind::More, _) => {
+                let narrow = (self.size.0 as f32) < self.px(540.0);
+                let mut rows = vec![
+                    Row::item("Open file…", Action::OpenFile).detail("Ctrl+O"),
+                    Row::item("Open folder…", Action::OpenFolder),
+                    Row::item("Loop", Action::Page(Page::Loop))
+                        .chevron()
+                        .detail(match st.loop_mode {
+                            LoopMode::Off => "Off",
+                            LoopMode::One => "This item",
+                            LoopMode::All => "Queue",
+                        }),
+                    Row::item("Shuffle", Action::Shuffle).checked(st.shuffle),
+                    Row::item("Always on top", Action::OnTop)
+                        .checked(self.settings.always_on_top)
+                        .detail("Ctrl+T"),
+                    Row::item("Take screenshot", Action::Screenshot)
+                        .detail("Ctrl+S")
+                        .enabled(self.picture_shown()),
+                    Row::item("Show in folder", Action::ShowInFolder)
+                        .enabled(!st.path.is_empty() && !st.path.contains("://")),
+                    Row::item("Settings", Action::Settings).detail("Ctrl+,"),
+                ];
+                if narrow {
+                    rows.insert(
+                        2,
+                        Row::item("Speed", Action::Page(Page::Speed))
+                            .chevron()
+                            .detail(mf_core::format::speed(st.speed)),
+                    );
+                    rows.insert(3, Row::item("Mini player", Action::Mini).detail("Ctrl+M"));
+                }
+                if (self.size.0 as f32) < self.px(420.0) {
+                    rows.insert(2, Row::item("Queue", Action::Queue).detail("Q"));
+                }
+                rows
+            }
+            (FlyoutKind::Context, _) => vec![
+                Row::item(if st.paused { "Play" } else { "Pause" }, Action::PlayPause).detail("Space"),
+                Row::item("Subtitles and audio", Action::Page(Page::Tracks)).chevron(),
+                Row::item("Speed", Action::Page(Page::Speed))
+                    .chevron()
+                    .detail(mf_core::format::speed(st.speed)),
+                Row::item("Loop", Action::Page(Page::Loop)).chevron(),
+                Row::item(
+                    if self.mode == Mode::Fullscreen {
+                        "Exit full screen"
+                    } else {
+                        "Full screen"
+                    },
+                    Action::Fullscreen,
+                )
+                .detail("F"),
+                Row::item("Mini player", Action::Mini).detail("Ctrl+M"),
+                Row::item("Always on top", Action::OnTop).checked(self.settings.always_on_top),
+                Row::item("Open file…", Action::OpenFile).detail("Ctrl+O"),
+                Row::item("Settings", Action::Settings),
+            ],
+            (FlyoutKind::Mini, _) => vec![
+                Row::item(if st.paused { "Play" } else { "Pause" }, Action::PlayPause),
+                Row::item("Next", Action::Next),
+                Row::item("Previous", Action::Prev),
+                Row::item("Back to full window", Action::BackToWindow),
+                Row::item("Close", Action::Close),
+            ],
+            (FlyoutKind::Speed, _) => Vec::new(),
+        }
+    }
+
+    fn flyout_action(&mut self, action: Action) {
+        if !matches!(action, Action::Page(_) | Action::Back) {
+            self.ix.flyout = None;
+        }
+        match action {
+            Action::None => {}
+            Action::Back => self.set_flyout_page(Page::Main),
+            Action::Page(p) => self.set_flyout_page(p),
+            Action::SetAudio(id) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.set_track("audio", Some(id));
+                }
+            }
+            Action::SetSub(id) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.set_track("sub", id);
+                }
+            }
+            Action::AddSubtitle => self.add_subtitle_dialog(),
+            Action::Speed(s) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.set_speed(s);
+                }
+            }
+            Action::Loop(m) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.set(
+                        "loop-file",
+                        Node::str(if m == LoopMode::One { "inf" } else { "no" }),
+                    );
+                    p.set(
+                        "loop-playlist",
+                        Node::str(if m == LoopMode::All { "inf" } else { "no" }),
+                    );
+                }
+            }
+            Action::Shuffle => {
+                let on = !self.state.shuffle;
+                if let Some(p) = self.player.as_mut() {
+                    p.command(&[if on {
+                        "playlist-shuffle"
+                    } else {
+                        "playlist-unshuffle"
+                    }]);
+                    p.set("shuffle", Node::Flag(on));
+                }
+            }
+            Action::Queue => self.toggle_sheet(SheetKind::Queue),
+            Action::OnTop => self.run(Cmd::ToggleOnTop),
+            Action::Screenshot => self.run(Cmd::Screenshot),
+            Action::ShowInFolder => crate::platform::show_in_folder(&self.state.path),
+            Action::OpenFile => self.run(Cmd::Open { folder: false }),
+            Action::OpenFolder => self.run(Cmd::Open { folder: true }),
+            Action::Settings => self.toggle_sheet(SheetKind::Settings),
+            Action::Fullscreen => self.run(Cmd::ToggleFullscreen),
+            Action::Mini => self.run(Cmd::ToggleMini),
+            Action::PlayPause => self.run(Cmd::TogglePause),
+            Action::Next => self.run(Cmd::Next),
+            Action::Prev => self.run(Cmd::Prev),
+            Action::BackToWindow => self.set_mode(Mode::Normal),
+            Action::Close => self.run(Cmd::Close),
+        }
+        self.relayout();
+    }
+
+    fn build_settings_rows(&self) -> Vec<SettingRow> {
+        let s = &self.settings;
+        let mut rows = vec![
+            SettingRow::Section("Playback"),
+            SettingRow::Toggle {
+                label: "Use the graphics card to decode video",
+                key: SettingKey::Hwdec,
+                on: s.hwdec,
+            },
+            SettingRow::Toggle {
+                label: "Remember where I stopped",
+                key: SettingKey::Resume,
+                on: s.resume,
+            },
+            SettingRow::Toggle {
+                label: "Queue the other files in the folder",
+                key: SettingKey::QueueFolder,
+                on: s.queue_folder,
+            },
+            SettingRow::Toggle {
+                label: "Open files in the window already open",
+                key: SettingKey::SingleWindow,
+                on: s.single_window,
+            },
+            SettingRow::Section("Subtitles"),
+            SettingRow::Toggle {
+                label: "Load subtitle files named like the video",
+                key: SettingKey::SubAuto,
+                on: s.sub_auto_load,
+            },
+            SettingRow::Toggle {
+                label: "Show subtitles automatically",
+                key: SettingKey::SubsAutomatic,
+                on: s.subs_automatic,
+            },
+            SettingRow::Section("File types"),
+            SettingRow::Text {
+                text: crate::platform::registration_status(),
+            },
+            SettingRow::Button {
+                label: "Register MediaForm for media files".into(),
+                key: SettingKey::Register,
+                primary: true,
+            },
+            SettingRow::Button {
+                label: "Choose defaults in Windows Settings".into(),
+                key: SettingKey::Defaults,
+                primary: false,
+            },
+            SettingRow::Button {
+                label: "Remove registration".into(),
+                key: SettingKey::Unregister,
+                primary: false,
+            },
+            SettingRow::Section("Updates"),
+            SettingRow::Text {
+                text: format!("MediaForm {}", env!("APP_VERSION")),
+            },
+            SettingRow::Toggle {
+                label: "Check for updates automatically",
+                key: SettingKey::AutoCheck,
+                on: s.check_updates,
+            },
+            SettingRow::Section("About"),
+            SettingRow::Text {
+                text: format!("Engine: {}", engine_version()),
+            },
+            SettingRow::Button {
+                label: "Copy details".into(),
+                key: SettingKey::CopyDetails,
+                primary: false,
+            },
+            SettingRow::Button {
+                label: "Open log folder".into(),
+                key: SettingKey::OpenLogs,
+                primary: false,
+            },
+        ];
+        if let Some(n) = &self.paths.dev {
+            rows.push(SettingRow::Text {
+                text: format!("Development instance “{n}”"),
+            });
+        }
+        rows
+    }
+
+    fn setting_action(&mut self, key: SettingKey) {
+        match key {
+            SettingKey::Hwdec => {
+                self.settings.hwdec = !self.settings.hwdec;
+                let on = self.settings.hwdec;
+                if let Some(p) = self.player.as_mut() {
+                    p.set_hwdec(on);
+                }
+            }
+            SettingKey::Resume => {
+                self.settings.resume = !self.settings.resume;
+                let on = self.settings.resume;
+                if let Some(p) = self.player.as_mut() {
+                    p.set("save-position-on-quit", Node::Flag(on));
+                    p.set("resume-playback", Node::Flag(on));
+                }
+                if !on {
+                    let _ = std::fs::remove_dir_all(self.paths.watch_later());
+                    let _ = std::fs::create_dir_all(self.paths.watch_later());
+                }
+            }
+            SettingKey::QueueFolder => {
+                self.settings.queue_folder = !self.settings.queue_folder;
+                let on = self.settings.queue_folder;
+                if let Some(p) = self.player.as_mut() {
+                    p.set_str("autocreate-playlist", if on { "same" } else { "no" });
+                }
+            }
+            SettingKey::SingleWindow => self.settings.single_window = !self.settings.single_window,
+            SettingKey::SubAuto => {
+                self.settings.sub_auto_load = !self.settings.sub_auto_load;
+                let on = self.settings.sub_auto_load;
+                if let Some(p) = self.player.as_mut() {
+                    p.set_str("sub-auto", if on { "fuzzy" } else { "no" });
+                }
+            }
+            SettingKey::SubsAutomatic => self.settings.subs_automatic = !self.settings.subs_automatic,
+            SettingKey::AutoCheck => self.settings.check_updates = !self.settings.check_updates,
+            SettingKey::Register => {
+                let m = crate::platform::register();
+                self.toast(m);
+            }
+            SettingKey::Unregister => {
+                let m = crate::platform::unregister();
+                self.toast(m);
+            }
+            SettingKey::Defaults => crate::platform::open_default_apps(),
+            SettingKey::OpenLogs => crate::platform::open_folder(&self.paths.logs()),
+            SettingKey::CopyDetails => {
+                let text = format!(
+                    "MediaForm {}\r\nEngine: {}\r\nWindows build: {}\r\nVideo decoding: {}\r\n",
+                    env!("APP_VERSION"),
+                    engine_version(),
+                    crate::platform::windows_build(),
+                    if self.state.hwdec.is_empty() {
+                        "-".to_string()
+                    } else {
+                        self.state.hwdec.clone()
+                    }
+                );
+                crate::platform::copy_text(self.hwnd, &text);
+                self.toast("Details copied");
+            }
+            _ => {}
+        }
+        self.settings_dirty = true;
+        self.save_settings();
+        self.relayout();
+    }
+
+    fn save_settings(&mut self) {
+        if self.settings_dirty {
+            if let Err(e) = self.settings.save(&self.paths.settings_file()) {
+                mf_core::log::warn(&format!("settings could not be saved: {e}"));
+            }
+            self.settings_dirty = false;
+        }
+    }
+
+    // ───────────────────────── opening files ─────────────────────────
+
+    fn open(&mut self, files: Vec<String>, mode: OpenMode) {
         if files.is_empty() {
             return;
         }
-        self.first_frame_logged = true; // only the start-up file is timed
-        match self.player.as_mut() {
-            Some(p) => p.open(&files, OpenMode::Replace),
-            None => self.pending_open = files,
-        }
-        self.flush();
-    }
-
-    fn toggle_fullscreen(&mut self) {
-        let hwnd = self.hwnd;
-        match self.fullscreen.take() {
-            Some(fs) => win::defer(move || unsafe {
-                // SAFETY: restoring our own window's style and placement.
-                SetWindowLongPtrW(hwnd, GWL_STYLE, fs.style);
-                let _ = SetWindowPlacement(hwnd, &fs.placement);
-                let _ = SetWindowPos(
-                    hwnd,
-                    None,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER,
-                );
-            }),
-            None => {
-                let mut placement = WINDOWPLACEMENT {
-                    length: size_of::<WINDOWPLACEMENT>() as u32,
-                    ..Default::default()
-                };
-                // SAFETY: reading our own window's state.
-                let style = unsafe {
-                    let _ = GetWindowPlacement(hwnd, &mut placement);
-                    GetWindowLongPtrW(hwnd, GWL_STYLE)
-                };
-                self.fullscreen = Some(Fullscreen { style, placement });
-                let (mon, _) = win::monitor_rects(hwnd);
-                win::defer(move || unsafe {
-                    // SAFETY: changing our own window's style and position.
-                    SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_POPUP | WS_VISIBLE).0 as isize);
-                    let _ = SetWindowPos(
-                        hwnd,
-                        Some(HWND_TOP),
-                        mon.left,
-                        mon.top,
-                        mon.right - mon.left,
-                        mon.bottom - mon.top,
-                        SWP_FRAMECHANGED | SWP_NOOWNERZORDER,
-                    );
-                });
+        // A subtitle file dropped on a playing video is added as a track (plans/01-engine.md §7.1).
+        if files.len() == 1 && self.state.vid.is_some() && crate::platform::is_subtitle(&files[0]) {
+            if let Some(p) = self.player.as_mut() {
+                p.command(&["sub-add", &files[0], "select"]);
             }
-        }
-    }
-
-    fn dump(&mut self) {
-        if self.paths.dev.is_none() {
+            self.toast("Subtitles added");
             return;
         }
-        let mut counters = serde_json::Map::new();
-        if let Some(p) = &self.player {
-            for name in [
-                "frame-drop-count",
-                "decoder-frame-drop-count",
-                "vo-delayed-frame-count",
-                "mistimed-frame-count",
-                "hwdec-current",
-                "estimated-vf-fps",
-                "container-fps",
-                "time-pos",
-                "duration",
-            ] {
-                let v = p.blocking_allowed("development dump", |h| h.get_property(name).ok());
-                let j = match v {
-                    Some(Node::Int64(i)) => serde_json::json!(i),
-                    Some(Node::Double(d)) => serde_json::json!(d),
-                    Some(Node::String(s)) => serde_json::json!(s),
-                    Some(Node::Flag(b)) => serde_json::json!(b),
-                    _ => serde_json::Value::Null,
-                };
-                counters.insert(name.to_string(), j);
+        for f in &files {
+            self.user_opened.insert(f.to_lowercase());
+        }
+        self.failed = None;
+        self.first_frame_logged = true;
+        if mode == OpenMode::Replace {
+            self.leave_current();
+        }
+        match self.player.as_mut() {
+            Some(p) => p.open(&files, mode),
+            None => self.pending_open = files,
+        }
+        self.loadfile_at = Some(Instant::now());
+        self.relayout();
+    }
+
+    fn open_dialog(&mut self, folder: bool) {
+        let hwnd = self.hwnd;
+        win::defer(move || {
+            let picked = crate::platform::pick_files(hwnd, folder);
+            if !picked.is_empty() {
+                with_app(|app| {
+                    app.open(picked, OpenMode::Replace);
+                    app.flush();
+                });
+            }
+        });
+    }
+
+    fn add_subtitle_dialog(&mut self) {
+        let hwnd = self.hwnd;
+        win::defer(move || {
+            if let Some(path) = crate::platform::pick_subtitle(hwnd) {
+                with_app(|app| {
+                    if let Some(p) = app.player.as_mut() {
+                        p.command(&["sub-add", &path, "select"]);
+                    }
+                    app.flush();
+                });
+            }
+        });
+    }
+
+    // ───────────────────────── input ─────────────────────────
+
+    /// The control under a window point, topmost layer first.
+    fn hit(&self, x: f32, y: f32) -> Option<Id> {
+        let order = [
+            LayerId::Flyout,
+            LayerId::Sheet,
+            LayerId::Toast,
+            LayerId::Mini,
+            LayerId::Top,
+            LayerId::Bottom,
+            LayerId::Empty,
+        ];
+        for layer in order {
+            match layer {
+                LayerId::Flyout
+                    if !self
+                        .ix
+                        .flyout
+                        .as_ref()
+                        .map(|f| crate::gfx::contains(&f.rect, x, y))
+                        .unwrap_or(false) =>
+                {
+                    continue;
+                }
+                LayerId::Sheet
+                    if !self
+                        .ix
+                        .sheet
+                        .as_ref()
+                        .map(|s| crate::gfx::contains(&s.rect, x, y))
+                        .unwrap_or(false) =>
+                {
+                    continue;
+                }
+                LayerId::Top | LayerId::Bottom if !self.ix.bars_visible && self.has_media() => continue,
+                LayerId::Mini if !self.mini_hover => continue,
+                _ => {}
+            }
+            if let Some(c) = self
+                .controls
+                .iter()
+                .find(|c| c.layer == layer && c.enabled && crate::gfx::contains(&c.rect, x, y))
+            {
+                return Some(c.id);
             }
         }
-        let body = serde_json::json!({
-            "phase": format!("{:?}", self.state.phase),
-            "path": self.state.path,
-            "paused": self.state.paused,
-            "video_frames_presented": self.video.frames(),
-            "client": [self.size.0, self.size.1],
-            "dpi": self.dpi,
-            "fullscreen": self.fullscreen.is_some(),
-            "counters": counters,
+        None
+    }
+
+    /// Inside a flyout or sheet surface (presses there never reach the picture).
+    fn inside_panel(&self, x: f32, y: f32) -> bool {
+        self.ix
+            .flyout
+            .as_ref()
+            .map(|f| crate::gfx::contains(&f.rect, x, y))
+            .unwrap_or(false)
+            || self
+                .ix
+                .sheet
+                .as_ref()
+                .map(|s| crate::gfx::contains(&s.rect, x, y))
+                .unwrap_or(false)
+    }
+
+    fn in_bars(&self, y: f32) -> bool {
+        self.ix.bars_visible
+            && self.has_media()
+            && self.mode != Mode::Mini
+            && (y >= self.size.1 as f32 - self.px(views::BOTTOM_H)
+                || (self.mode == Mode::Normal && y < self.px(views::TOP_H)))
+    }
+
+    fn set_hover(&mut self, id: Option<Id>) {
+        if id != self.ix.hover {
+            self.ix.hover = id;
+            self.mark_ui();
+            if self.ix.tooltip.as_ref().map(|t| Some(t.0) != id).unwrap_or(false) {
+                self.ix.tooltip = None;
+            }
+            if id.is_some() {
+                // SAFETY: a timer on our own window.
+                unsafe {
+                    SetTimer(
+                        Some(self.hwnd),
+                        msg::TIMER_TOOLTIP,
+                        tokens::TOOLTIP_DELAY as u32,
+                        None,
+                    )
+                };
+            }
+            // Queue rows show their remove button only while hovered.
+            if self.ix.sheet.is_some() {
+                let c = ctx!(self);
+                self.controls = views::layout(&c);
+            }
+        }
+    }
+
+    fn on_mouse_move(&mut self, x: f32, y: f32) {
+        let moved = (x - self.ix.pointer.0).abs() > 0.5 || (y - self.ix.pointer.1).abs() > 0.5;
+        self.ix.pointer = (x, y);
+        if !self.ix.pointer_in_window {
+            self.ix.pointer_in_window = true;
+            // Off-screen test instances get posted mouse messages while the real cursor is elsewhere, so
+            // leave-tracking would report a leave at once.
+            if !self.offscreen {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: self.hwnd,
+                    dwHoverTime: 0,
+                };
+                // SAFETY: tracking leave for our own window.
+                let _ = unsafe { TrackMouseEvent(&mut tme) };
+            }
+            if self.mode == Mode::Mini {
+                self.mini_hover = true;
+                self.relayout();
+            }
+        }
+        if moved {
+            self.ix.last_activity = Instant::now();
+            if self.ix.keyboard_used && self.ix.drag.is_none() {
+                self.ix.keyboard_used = false;
+                self.mark_ui();
+            }
+        }
+        match self.ix.drag {
+            Some(Drag::Seek(_)) | Some(Drag::MiniSeek(_)) => {
+                let mini = matches!(self.ix.drag, Some(Drag::MiniSeek(_)));
+                let c = ctx!(self);
+                let t = if mini {
+                    views::mini_seek_time(&c, x)
+                } else {
+                    views::seek_time_at(&c, x)
+                };
+                self.ix.drag = Some(if mini { Drag::MiniSeek(t) } else { Drag::Seek(t) });
+                if let Some(p) = self.player.as_mut() {
+                    p.seek_absolute(t, false);
+                }
+                if !mini {
+                    self.show_seek_tooltip(x);
+                }
+                self.mark_bottom();
+            }
+            Some(Drag::Volume) => {
+                let c = ctx!(self);
+                let v = views::volume_at(&c, x);
+                self.run(Cmd::Volume(v));
+            }
+            Some(Drag::Picture { x: x0, y: y0 }) => {
+                let dist = (x as i32 - x0).abs().max((y as i32 - y0).abs());
+                if dist > self.px(4.0) as i32 && self.mode != Mode::Fullscreen {
+                    self.ix.drag = None;
+                    let hwnd = self.hwnd;
+                    win::defer(move || {
+                        // SAFETY: handing the press to the system's move loop for our own window.
+                        unsafe {
+                            let _ = ReleaseCapture();
+                            SendMessageW(
+                                hwnd,
+                                WM_NCLBUTTONDOWN,
+                                Some(WPARAM(HTCAPTION as usize)),
+                                Some(LPARAM(0)),
+                            );
+                        }
+                    });
+                }
+            }
+            None => {
+                let hit = self.hit(x, y);
+                self.set_hover(hit);
+                if hit == Some(Id::Seek) {
+                    self.show_seek_tooltip(x);
+                } else if self.ix.seek_hover.take().is_some()
+                    && self.ix.tooltip.as_ref().map(|t| t.0 == Id::Seek).unwrap_or(false)
+                {
+                    self.ix.tooltip = None;
+                }
+            }
+        }
+        self.update_bars();
+    }
+
+    fn show_seek_tooltip(&mut self, x: f32) {
+        let Some(seek) = self.controls.iter().find(|c| c.id == Id::Seek).map(|c| c.rect) else {
+            return;
+        };
+        let c = ctx!(self);
+        let t = views::seek_time_at(&c, x);
+        self.ix.seek_hover = Some((x, t));
+        let text = mf_core::format::time(t, self.state.duration >= 3600.0);
+        let anchor = rect(x - 1.0, seek.top, 2.0, seek.bottom - seek.top);
+        self.ix.tooltip = Some((Id::Seek, text, anchor));
+        self.layers.tooltip.dirty = true;
+        self.mark_bottom();
+    }
+
+    fn on_lbutton_down(&mut self, x: f32, y: f32) {
+        self.ix.last_activity = Instant::now();
+        // A press outside an open flyout closes it and does nothing else.
+        if let Some(f) = &self.ix.flyout {
+            let on_opener = self.controls.iter().any(|c| {
+                crate::gfx::contains(&c.rect, x, y) && matches!(c.id, Id::Tracks | Id::Speed | Id::More)
+            });
+            if !crate::gfx::contains(&f.rect, x, y) && !on_opener {
+                self.ix.flyout = None;
+                self.relayout();
+                return;
+            }
+        }
+        let hit = self.hit(x, y);
+        self.ix.pressed = hit;
+        // SAFETY: capture for our own window during a press.
+        unsafe {
+            SetCapture(self.hwnd);
+        }
+        match hit {
+            Some(Id::Seek) => {
+                let c = ctx!(self);
+                let t = views::seek_time_at(&c, x);
+                self.ix.drag = Some(Drag::Seek(t));
+                if let Some(p) = self.player.as_mut() {
+                    p.seek_absolute(t, false);
+                }
+            }
+            Some(Id::MiniSeek) => {
+                let c = ctx!(self);
+                let t = views::mini_seek_time(&c, x);
+                self.ix.drag = Some(Drag::MiniSeek(t));
+                if let Some(p) = self.player.as_mut() {
+                    p.seek_absolute(t, false);
+                }
+            }
+            Some(Id::Volume) => {
+                self.ix.drag = Some(Drag::Volume);
+                let c = ctx!(self);
+                let v = views::volume_at(&c, x);
+                self.run(Cmd::Volume(v));
+            }
+            Some(_) => {}
+            None => {
+                if self.ix.sheet.is_some() && !self.inside_panel(x, y) {
+                    self.ix.sheet = None;
+                    self.relayout();
+                } else if !self.inside_panel(x, y) && !self.in_bars(y) {
+                    self.ix.drag = Some(Drag::Picture {
+                        x: x as i32,
+                        y: y as i32,
+                    });
+                }
+            }
+        }
+        self.mark_ui();
+    }
+
+    fn on_lbutton_up(&mut self, x: f32, y: f32) {
+        win::defer(|| {
+            // SAFETY: releasing our own capture (deferred: it sends WM_CAPTURECHANGED to us).
+            let _ = unsafe { ReleaseCapture() };
         });
-        let _ = std::fs::write(
-            self.paths.data.join("state.json"),
-            serde_json::to_string_pretty(&body).unwrap_or_default(),
+        let pressed = self.ix.pressed.take();
+        match self.ix.drag.take() {
+            Some(Drag::Seek(t)) | Some(Drag::MiniSeek(t)) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.seek_absolute(t, true);
+                }
+                self.mark_ui();
+                return;
+            }
+            Some(Drag::Volume) => {
+                self.save_settings();
+                self.mark_ui();
+                return;
+            }
+            Some(Drag::Picture { .. }) => {
+                // A click on the picture: play/pause (undone by a double-click).
+                if self.has_media() && self.mode != Mode::Mini && self.state.phase != Phase::Failed {
+                    self.dbl_pending_pause = true;
+                    self.last_click = Some(Instant::now());
+                    self.run(Cmd::TogglePause);
+                }
+                return;
+            }
+            None => {}
+        }
+        if let (Some(p), Some(h)) = (pressed, self.hit(x, y)) {
+            if p == h {
+                self.activate(h);
+            }
+        }
+        self.mark_ui();
+    }
+
+    fn activate(&mut self, id: Id) {
+        match id {
+            Id::Minimize => self.run(Cmd::Minimize),
+            Id::Maximize => self.run(Cmd::MaximizeToggle),
+            Id::Close | Id::MiniClose => self.run(Cmd::Close),
+            Id::ExitFullscreen => self.run(Cmd::ToggleFullscreen),
+            Id::Seek | Id::Volume | Id::MiniSeek => {}
+            Id::VolumeButton => self.run(Cmd::ToggleMute),
+            Id::Prev | Id::MiniPrev => self.run(Cmd::Prev),
+            Id::Back10 => self.run(Cmd::SeekBy(-10.0)),
+            Id::PlayPause | Id::MiniPlay => self.run(Cmd::TogglePause),
+            Id::Fwd30 => self.run(Cmd::SeekBy(30.0)),
+            Id::Next | Id::MiniNext => self.run(Cmd::Next),
+            Id::Tracks => self.run(Cmd::Flyout(FlyoutKind::Tracks)),
+            Id::Speed => self.run(Cmd::Flyout(FlyoutKind::Speed)),
+            Id::Queue => self.run(Cmd::Sheet(SheetKind::Queue)),
+            Id::Mini | Id::MiniBack => self.run(Cmd::ToggleMini),
+            Id::Fullscreen => self.run(Cmd::ToggleFullscreen),
+            Id::More => self.run(Cmd::Flyout(FlyoutKind::More)),
+            Id::TimeRight => {
+                self.settings.show_remaining = !self.settings.show_remaining;
+                self.settings_dirty = true;
+                self.mark_bottom();
+            }
+            Id::OpenFile | Id::OpenAnother => self.run(Cmd::Open { folder: false }),
+            Id::Recent(i) => {
+                if let Some(p) = self.settings.recent.get(i as usize).cloned() {
+                    if std::path::Path::new(&p).exists() {
+                        self.open(vec![p], OpenMode::Replace);
+                    } else {
+                        self.settings.recent.retain(|r| r != &p);
+                        self.settings_dirty = true;
+                        self.toast("That file is no longer there.");
+                        self.relayout();
+                    }
+                }
+            }
+            Id::ClearRecent => {
+                self.settings.recent.clear();
+                self.settings_dirty = true;
+                self.save_settings();
+                self.relayout();
+            }
+            Id::FlyRow(i) => {
+                let action = self
+                    .ix
+                    .flyout
+                    .as_ref()
+                    .and_then(|f| f.rows.get(i as usize))
+                    .filter(|r| r.enabled)
+                    .map(|r| r.action);
+                if let Some(a) = action {
+                    self.flyout_action(a);
+                }
+            }
+            Id::SheetClose => {
+                self.ix.sheet = None;
+                self.relayout();
+            }
+            Id::SheetRow(i) => match self.ix.sheet.as_ref().map(|s| s.kind) {
+                Some(SheetKind::Queue) => {
+                    self.leave_current();
+                    if let Some(p) = self.player.as_mut() {
+                        p.play_index(i as usize);
+                    }
+                }
+                Some(SheetKind::Settings) => {
+                    let key = match self.settings_rows.get(i as usize) {
+                        Some(SettingRow::Toggle { key, .. })
+                        | Some(SettingRow::Choice { key, .. })
+                        | Some(SettingRow::Button { key, .. }) => *key,
+                        _ => SettingKey::None,
+                    };
+                    self.setting_action(key);
+                }
+                None => {}
+            },
+            Id::SheetRemove(i) => {
+                if let Some(p) = self.player.as_mut() {
+                    p.command(&["playlist-remove", &i.to_string()]);
+                }
+            }
+            Id::QueueLoop => {
+                let next = match self.state.loop_mode {
+                    LoopMode::Off => LoopMode::All,
+                    LoopMode::All => LoopMode::One,
+                    LoopMode::One => LoopMode::Off,
+                };
+                self.flyout_action(Action::Loop(next));
+            }
+            Id::QueueShuffle => self.flyout_action(Action::Shuffle),
+            Id::QueueClear => {
+                if let Some(p) = self.player.as_mut() {
+                    p.command(&["playlist-clear"]);
+                }
+            }
+            Id::ToastAction => {
+                if let Some(Toast {
+                    action: Some((_, ToastAction::StartOver)),
+                    ..
+                }) = self.ix.toast.take()
+                {
+                    if let Some(p) = self.player.as_mut() {
+                        p.seek_absolute(0.0, true);
+                    }
+                }
+                self.relayout();
+            }
+        }
+    }
+
+    fn on_dblclick(&mut self, x: f32, y: f32) {
+        if self.hit(x, y).is_some() || self.inside_panel(x, y) || self.in_bars(y) {
+            return;
+        }
+        if self.mode == Mode::Mini {
+            self.set_mode(Mode::Normal);
+            return;
+        }
+        if !self.has_media() {
+            return;
+        }
+        // Undo the first click's play/pause, then toggle fullscreen.
+        if self.dbl_pending_pause
+            && self
+                .last_click
+                .map(|t| t.elapsed() < Duration::from_millis(800))
+                .unwrap_or(false)
+        {
+            self.dbl_pending_pause = false;
+            self.run(Cmd::TogglePause);
+            self.ix.center = None;
+        }
+        self.run(Cmd::ToggleFullscreen);
+    }
+
+    fn on_wheel(&mut self, delta: i16, horizontal: bool) {
+        let steps = delta as f64 / 120.0;
+        let (x, y) = self.ix.pointer;
+        let px48 = self.px(48.0);
+        if let Some(s) = &mut self.ix.sheet {
+            if crate::gfx::contains(&s.rect, x, y) {
+                s.scroll = (s.scroll - steps as f32 * px48).max(0.0);
+                self.relayout();
+                return;
+            }
+        }
+        // SAFETY: plain key-state query.
+        let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+        if horizontal {
+            self.run(Cmd::SeekBy(steps * 5.0));
+        } else if shift {
+            self.run(Cmd::SeekBy(-steps * 5.0));
+        } else {
+            self.run(Cmd::VolumeBy(steps * 5.0));
+        }
+    }
+
+    fn on_key(&mut self, vk: u16) -> bool {
+        // SAFETY: plain key-state queries.
+        let (ctrl, shift) = unsafe {
+            (
+                GetKeyState(VK_CONTROL.0 as i32) < 0,
+                GetKeyState(VK_SHIFT.0 as i32) < 0,
+            )
+        };
+        self.ix.keyboard_used = true;
+        let k = VIRTUAL_KEY(vk);
+        if k == VK_TAB {
+            self.move_focus(!shift);
+            return true;
+        }
+        if (k == VK_SPACE || k == VK_RETURN) && self.ix.focus.is_some() && !ctrl {
+            if let Some(id) = self.ix.focus {
+                self.activate(id);
+            }
+            return true;
+        }
+        if self.ix.flyout.is_some() && (k == VK_UP || k == VK_DOWN) {
+            self.move_focus(k == VK_DOWN);
+            return true;
+        }
+        let letter = |c: u8| vk == c as u16;
+        let cmd = if ctrl {
+            match k {
+                _ if letter(b'O') => Cmd::Open { folder: shift },
+                _ if letter(b'L') => Cmd::Sheet(SheetKind::Queue),
+                _ if letter(b'M') => Cmd::ToggleMini,
+                _ if letter(b'T') => Cmd::ToggleOnTop,
+                _ if letter(b'S') => Cmd::Screenshot,
+                _ if letter(b'W') || letter(b'Q') => Cmd::Close,
+                VK_OEM_COMMA => Cmd::Sheet(SheetKind::Settings),
+                _ => return false,
+            }
+        } else {
+            match k {
+                VK_SPACE | VK_MEDIA_PLAY_PAUSE => Cmd::TogglePause,
+                _ if letter(b'K') => Cmd::TogglePause,
+                VK_LEFT if shift => Cmd::Chapter(-1),
+                VK_RIGHT if shift => Cmd::Chapter(1),
+                VK_LEFT => Cmd::SeekBy(-5.0),
+                VK_RIGHT => Cmd::SeekBy(5.0),
+                _ if letter(b'J') => Cmd::SeekBy(-10.0),
+                _ if letter(b'L') => Cmd::SeekBy(30.0),
+                VK_OEM_COMMA => Cmd::Frame(false),
+                VK_OEM_PERIOD => Cmd::Frame(true),
+                VK_HOME => Cmd::SeekTo(0.0, true),
+                VK_END => Cmd::SeekEnd,
+                _ if (b'0' as u16..=b'9' as u16).contains(&vk) => {
+                    Cmd::SeekPercent((vk - b'0' as u16) as f64 * 10.0)
+                }
+                _ if (VK_NUMPAD0.0..=VK_NUMPAD9.0).contains(&vk) => {
+                    Cmd::SeekPercent((vk - VK_NUMPAD0.0) as f64 * 10.0)
+                }
+                VK_UP => Cmd::VolumeBy(5.0),
+                VK_DOWN => Cmd::VolumeBy(-5.0),
+                _ if letter(b'M') => Cmd::ToggleMute,
+                VK_OEM_4 => Cmd::SpeedStep(-1),
+                VK_OEM_6 => Cmd::SpeedStep(1),
+                VK_BACK => Cmd::SpeedReset,
+                VK_NEXT | VK_MEDIA_NEXT_TRACK => Cmd::Next,
+                _ if letter(b'N') => Cmd::Next,
+                VK_PRIOR | VK_MEDIA_PREV_TRACK => Cmd::Prev,
+                _ if letter(b'P') => Cmd::Prev,
+                VK_F11 => Cmd::ToggleFullscreen,
+                _ if letter(b'F') => Cmd::ToggleFullscreen,
+                VK_ESCAPE => Cmd::Escape,
+                _ if letter(b'C') => Cmd::ToggleSubs,
+                _ if letter(b'V') => Cmd::CycleSub,
+                _ if letter(b'A') => Cmd::CycleAudio,
+                _ if letter(b'Q') => Cmd::Sheet(SheetKind::Queue),
+                VK_APPS => {
+                    if self.has_media() {
+                        let (w, h) = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+                        self.open_flyout(FlyoutKind::Context, Some((w, h)));
+                    }
+                    return true;
+                }
+                _ => return false,
+            }
+        };
+        self.run(cmd);
+        true
+    }
+
+    fn move_focus(&mut self, forward: bool) {
+        let ids: Vec<Id> = self
+            .controls
+            .iter()
+            .filter(|c| {
+                c.enabled
+                    && match c.layer {
+                        LayerId::Flyout => self.ix.flyout.is_some(),
+                        LayerId::Sheet => self.ix.sheet.is_some() && self.ix.flyout.is_none(),
+                        _ => self.ix.flyout.is_none() && self.ix.sheet.is_none(),
+                    }
+            })
+            .map(|c| c.id)
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let i = self.ix.focus.and_then(|f| ids.iter().position(|x| *x == f));
+        let next = match (i, forward) {
+            (None, true) => 0,
+            (None, false) => ids.len() - 1,
+            (Some(i), true) => (i + 1) % ids.len(),
+            (Some(i), false) => (i + ids.len() - 1) % ids.len(),
+        };
+        self.ix.focus = Some(ids[next]);
+        self.ix.last_activity = Instant::now();
+        self.mark_ui();
+        self.update_bars();
+    }
+
+    fn on_drop(&mut self, hdrop: HDROP) {
+        let mut files = Vec::new();
+        // SAFETY: the drop handle from this message, released with DragFinish.
+        unsafe {
+            let n = DragQueryFileW(hdrop, u32::MAX, None);
+            for i in 0..n {
+                let len = DragQueryFileW(hdrop, i, None) as usize;
+                let mut buf = vec![0u16; len + 1];
+                DragQueryFileW(hdrop, i, Some(&mut buf));
+                files.push(mf_win::from_wide(&buf));
+            }
+            DragFinish(hdrop);
+        }
+        files.sort_by_key(|f| f.to_lowercase());
+        // SAFETY: plain key-state query.
+        let append = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+        self.ix.drop_hover = None;
+        self.open(
+            files,
+            if append {
+                OpenMode::Append
+            } else {
+                OpenMode::Replace
+            },
         );
     }
 
+    // ───────────────────────── window messages ─────────────────────────
+
     fn message(&mut self, msg_id: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg_id {
+            WM_NCCALCSIZE => frame::nccalcsize(self.hwnd, wp, lp),
+            WM_NCHITTEST => frame::nchittest(self.hwnd, wp, lp),
+            WM_NCMOUSEMOVE => {
+                let id = hit_code_id(wp.0 as u32);
+                if id.is_some() {
+                    let mut tme = TRACKMOUSEEVENT {
+                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE | TME_NONCLIENT,
+                        hwndTrack: self.hwnd,
+                        dwHoverTime: 0,
+                    };
+                    // SAFETY: tracking non-client leave for our own window.
+                    let _ = unsafe { TrackMouseEvent(&mut tme) };
+                }
+                self.ix.last_activity = Instant::now();
+                self.set_hover(id);
+                self.update_bars();
+                self.flush();
+                id.map(|_| LRESULT(0))
+            }
+            WM_NCMOUSELEAVE => {
+                if matches!(
+                    self.ix.hover,
+                    Some(Id::Minimize) | Some(Id::Maximize) | Some(Id::Close)
+                ) {
+                    self.set_hover(None);
+                    self.ix.pressed = None;
+                    self.flush();
+                }
+                None
+            }
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => match hit_code_id(wp.0 as u32) {
+                Some(id) => {
+                    self.ix.pressed = Some(id);
+                    self.mark_ui();
+                    self.flush();
+                    Some(LRESULT(0))
+                }
+                None => None,
+            },
+            WM_NCLBUTTONUP => {
+                let id = hit_code_id(wp.0 as u32);
+                let pressed = self.ix.pressed.take();
+                if let (Some(a), Some(b)) = (id, pressed) {
+                    if a == b {
+                        self.activate(a);
+                    }
+                }
+                self.mark_ui();
+                self.flush();
+                id.map(|_| LRESULT(0))
+            }
             WM_SIZE => {
                 let (w, h) = (
                     win::loword(lp.0 as usize) as u32,
                     win::hiword(lp.0 as usize) as u32,
                 );
-                self.video.set_hidden(wp.0 as u32 == SIZE_MINIMIZED);
-                if wp.0 as u32 != SIZE_MINIMIZED && (w, h) != self.size && w > 0 && h > 0 {
+                let minimized = wp.0 as u32 == SIZE_MINIMIZED;
+                self.maximized = wp.0 as u32 == SIZE_MAXIMIZED;
+                self.video.set_hidden(minimized || !self.picture_shown());
+                if !minimized && w > 0 && h > 0 {
                     self.size = (w, h);
-                    self.layout();
+                    self.place_layers();
+                    self.relayout();
                     self.flush();
                 }
                 Some(LRESULT(0))
             }
             msg::RELAYOUT => {
                 let size = win::client_size(self.hwnd);
-                if size != self.size && size.0 > 0 && size.1 > 0 {
+                if size.0 > 0 && size.1 > 0 {
                     self.size = size;
-                    self.layout();
+                    self.place_layers();
+                    self.relayout();
                     self.flush();
                 }
                 Some(LRESULT(0))
             }
             WM_DPICHANGED => {
-                self.dpi = win::hiword(wp.0) as u32;
-                if let Ok(f) = Self::fonts(&self.gfx, self.dpi) {
+                self.m = Metrics::new(win::hiword(wp.0) as u32);
+                if let Ok(f) = Fonts::new(&self.gfx, &self.m) {
                     self.fonts = f;
                 }
+                // SAFETY: lParam points at the suggested rectangle for this message.
                 let r = unsafe { *(lp.0 as *const RECT) };
                 let hwnd = self.hwnd;
-                // SAFETY: applying the suggested rectangle to our own window.
-                win::defer(move || unsafe {
-                    let _ = SetWindowPos(
-                        hwnd,
-                        None,
-                        r.left,
-                        r.top,
-                        r.right - r.left,
-                        r.bottom - r.top,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
+                win::defer(move || {
+                    // SAFETY: applying the suggested rectangle to our own window.
+                    let _ = unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            None,
+                            r.left,
+                            r.top,
+                            r.right - r.left,
+                            r.bottom - r.top,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        )
+                    };
                 });
+                self.update_frame_info();
                 Some(LRESULT(0))
             }
             WM_GETMINMAXINFO => {
                 // SAFETY: lParam points at the structure for this message.
                 let mmi = unsafe { &mut *(lp.0 as *mut MINMAXINFO) };
-                mmi.ptMinTrackSize.x = scale(self.dpi, 480.0) as i32;
-                mmi.ptMinTrackSize.y = scale(self.dpi, 270.0) as i32;
+                let (mw, mh) = if self.mode == Mode::Mini {
+                    (240.0, 135.0)
+                } else {
+                    (480.0, 270.0)
+                };
+                mmi.ptMinTrackSize.x = self.px(mw) as i32;
+                mmi.ptMinTrackSize.y = self.px(mh) as i32;
                 Some(LRESULT(0))
+            }
+            WM_SIZING if self.mode == Mode::Mini => {
+                // Keep the picture's aspect while resizing the mini player.
+                // SAFETY: lParam points at the drag rectangle for this message.
+                let r = unsafe { &mut *(lp.0 as *mut RECT) };
+                let aspect = if self.state.width > 0 && self.state.height > 0 {
+                    self.state.height as f32 / self.state.width as f32
+                } else {
+                    9.0 / 16.0
+                };
+                let h = ((r.right - r.left) as f32 * aspect) as i32;
+                match wp.0 as u32 {
+                    WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT => r.top = r.bottom - h,
+                    _ => r.bottom = r.top + h,
+                }
+                Some(LRESULT(1))
             }
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
@@ -527,72 +2604,115 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_ERASEBKGND => Some(LRESULT(1)),
-            WM_KEYDOWN | WM_SYSKEYDOWN => {
-                let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
-                let vk = wp.0 as u16;
-                if vk == VK_SPACE.0 {
-                    let paused = self.state.paused;
-                    if let Some(p) = self.player.as_mut() {
-                        p.set_pause(!paused);
-                    }
-                } else if vk == VK_LEFT.0 || vk == VK_RIGHT.0 {
-                    let d = if vk == VK_LEFT.0 { -5.0 } else { 5.0 };
-                    if let Some(p) = self.player.as_mut() {
-                        p.seek_relative(d);
-                    }
-                } else if vk == VK_UP.0 || vk == VK_DOWN.0 {
-                    let v = self.state.volume + if vk == VK_UP.0 { 5.0 } else { -5.0 };
-                    if let Some(p) = self.player.as_mut() {
-                        p.set_volume(v);
-                    }
-                } else if vk == VK_F11.0
-                    || vk == b'F' as u16
-                    || (vk == VK_ESCAPE.0 && self.fullscreen.is_some())
-                {
-                    self.toggle_fullscreen();
-                } else if ctrl && (vk == b'W' as u16 || vk == b'Q' as u16) {
-                    let hwnd = self.hwnd;
-                    // SAFETY: closing our own window.
-                    win::defer(move || unsafe {
-                        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
-                    });
-                } else {
-                    return None;
+            WM_SETCURSOR => {
+                let in_client = win::loword(lp.0 as usize) as u32 == HTCLIENT;
+                if in_client && !self.ix.bars_visible && self.picture_shown() && self.mode != Mode::Mini {
+                    // SAFETY: hiding the cursor over the picture.
+                    unsafe { SetCursor(None) };
+                    return Some(LRESULT(1));
                 }
+                None
+            }
+            WM_MOUSEMOVE => {
+                let (x, y) = win::point_from_lparam(lp.0);
+                self.on_mouse_move(x as f32, y as f32);
+                self.flush();
+                Some(LRESULT(0))
+            }
+            WM_MOUSELEAVE => {
+                self.ix.pointer_in_window = false;
+                self.set_hover(None);
+                if self.mode == Mode::Mini {
+                    self.mini_hover = false;
+                    self.relayout();
+                }
+                self.ix.last_activity = Instant::now();
+                self.update_bars();
+                self.flush();
+                Some(LRESULT(0))
+            }
+            WM_LBUTTONDOWN => {
+                let (x, y) = win::point_from_lparam(lp.0);
+                self.on_lbutton_down(x as f32, y as f32);
+                self.update_bars();
+                self.flush();
+                Some(LRESULT(0))
+            }
+            WM_LBUTTONUP => {
+                let (x, y) = win::point_from_lparam(lp.0);
+                self.on_lbutton_up(x as f32, y as f32);
+                self.update_bars();
                 self.flush();
                 Some(LRESULT(0))
             }
             WM_LBUTTONDBLCLK => {
-                self.toggle_fullscreen();
+                let (x, y) = win::point_from_lparam(lp.0);
+                self.on_dblclick(x as f32, y as f32);
+                self.flush();
                 Some(LRESULT(0))
             }
-            WM_DROPFILES => {
-                let hdrop = HDROP(wp.0 as *mut _);
-                let mut files = Vec::new();
-                // SAFETY: the drop handle from this message, released with DragFinish.
-                unsafe {
-                    let n = DragQueryFileW(hdrop, u32::MAX, None);
-                    for i in 0..n {
-                        let len = DragQueryFileW(hdrop, i, None) as usize;
-                        let mut buf = vec![0u16; len + 1];
-                        DragQueryFileW(hdrop, i, Some(&mut buf));
-                        files.push(mf_win::from_wide(&buf));
-                    }
-                    DragFinish(hdrop);
+            WM_RBUTTONUP => {
+                let (x, y) = win::point_from_lparam(lp.0);
+                if self.has_media() {
+                    let kind = if self.mode == Mode::Mini {
+                        FlyoutKind::Mini
+                    } else {
+                        FlyoutKind::Context
+                    };
+                    self.open_flyout(kind, Some((x as f32, y as f32)));
+                    self.update_bars();
+                    self.flush();
                 }
-                files.sort_by_key(|f| f.to_lowercase());
-                self.open(files);
+                Some(LRESULT(0))
+            }
+            WM_CONTEXTMENU => {
+                if lp.0 == -1 && self.has_media() {
+                    let (w, h) = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
+                    self.open_flyout(FlyoutKind::Context, Some((w, h)));
+                    self.flush();
+                    return Some(LRESULT(0));
+                }
+                None
+            }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                let delta = win::hiword(wp.0) as i16;
+                self.on_wheel(delta, msg_id == WM_MOUSEHWHEEL);
+                self.flush();
+                Some(LRESULT(0))
+            }
+            WM_XBUTTONUP => {
+                let next = win::hiword(wp.0) == 2;
+                self.run(if next { Cmd::Next } else { Cmd::Prev });
+                self.flush();
+                Some(LRESULT(1))
+            }
+            WM_KEYDOWN => {
+                let handled = self.on_key(wp.0 as u16);
+                self.flush();
+                handled.then_some(LRESULT(0))
+            }
+            WM_DROPFILES => {
+                self.on_drop(HDROP(wp.0 as *mut _));
+                self.flush();
                 Some(LRESULT(0))
             }
             WM_TIMER => {
-                if wp.0 == msg::TIMER_POSITION
-                    && let Some(p) = self.player.as_mut()
-                {
-                    p.request_position();
-                    p.request("frame-drop-count");
-                    p.request("decoder-frame-drop-count");
-                }
+                self.on_timer(wp.0);
+                self.flush();
                 Some(LRESULT(0))
+            }
+            WM_ACTIVATE => {
+                if win::loword(wp.0) == 0 && self.ix.flyout.is_some() {
+                    self.ix.flyout = None;
+                    self.relayout();
+                    self.flush();
+                }
+                None
+            }
+            WM_SETTINGCHANGE => {
+                self.dirty_all = true;
+                self.flush();
+                None
             }
             msg::ENGINE_READY => {
                 self.engine_ready();
@@ -608,19 +2728,24 @@ impl App {
                 self.flush();
                 Some(LRESULT(0))
             }
-            WM_CLOSE => {
-                // Hide at once; then stop video before the engine (render context before core).
-                let hwnd = self.hwnd;
-                // SAFETY: hiding our own window.
-                unsafe {
-                    let _ = ShowWindow(hwnd, SW_HIDE);
+            msg::TASK_DONE => {
+                if wp.0 == 1 {
+                    if let Some(a) = crate::platform::accent_color() {
+                        self.accent = a;
+                        self.dirty_all = true;
+                    }
+                    // The exact Pictures folder (it may be redirected) is only known after the shell loads.
+                    if let (Some(dir), Some(p)) =
+                        (crate::platform::pictures_dir_exact(), self.player.as_mut())
+                    {
+                        p.set_str("screenshot-dir", &dir.to_string_lossy());
+                    }
                 }
-                self.video.shutdown();
-                self.player = None;
-                win::defer(move || unsafe {
-                    // SAFETY: destroying our own window after the app state is released.
-                    let _ = DestroyWindow(hwnd);
-                });
+                self.flush();
+                Some(LRESULT(0))
+            }
+            WM_CLOSE => {
+                self.on_close();
                 Some(LRESULT(0))
             }
             WM_DESTROY => {
@@ -635,28 +2760,259 @@ impl App {
             _ => None,
         }
     }
-}
 
-fn dump_message() -> u32 {
-    thread_local! { static ID: u32 = unsafe { RegisterWindowMessageW(w!("MediaForm.Dump")) }; }
-    ID.with(|v| *v)
-}
-
-/// Messages that arrive while the app state is borrowed (sent synchronously by a call a handler
-/// made). Only what must be answered now is handled; size changes are re-run later.
-fn reentrant(hwnd: HWND, msg_id: u32, _wp: WPARAM, _lp: LPARAM) -> Option<LRESULT> {
-    if msg_id == WM_SIZE {
-        // SAFETY: posting to our own window.
-        let _ = unsafe { PostMessageW(Some(hwnd), msg::RELAYOUT, WPARAM(0), LPARAM(0)) };
+    fn on_timer(&mut self, id: usize) {
+        match id {
+            msg::TIMER_POSITION => {
+                if let Some(p) = self.player.as_mut() {
+                    p.request_position();
+                }
+            }
+            msg::TIMER_HIDE => {
+                self.update_bars();
+            }
+            msg::TIMER_TOAST => {
+                if self
+                    .ix
+                    .toast
+                    .as_ref()
+                    .map(|t| Instant::now() >= t.until)
+                    .unwrap_or(true)
+                {
+                    self.ix.toast = None;
+                    // SAFETY: stopping our own timer.
+                    let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_TOAST) };
+                    self.relayout();
+                }
+            }
+            msg::TIMER_SPINNER => {
+                self.spinner_phase = (self.spinner_phase + 0.125) % 1.0;
+                self.layers.center.dirty = true;
+            }
+            msg::TIMER_MISC => {
+                if self
+                    .ix
+                    .center
+                    .map(|(_, t)| t.elapsed() >= Duration::from_millis(340))
+                    .unwrap_or(false)
+                {
+                    self.ix.center = None;
+                    let cv = self.layers.center.visual.clone();
+                    self.gfx.set_opacity(&cv, 1.0);
+                    self.layers.center.dirty = true;
+                }
+                // SAFETY: stopping our own timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_MISC) };
+            }
+            msg::TIMER_TOOLTIP => {
+                // SAFETY: stopping our own timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_TOOLTIP) };
+                if let Some(id) = self.ix.hover.filter(|id| *id != Id::Seek) {
+                    if let Some(c) = self.controls.iter().find(|c| c.id == id && !c.tip.is_empty()) {
+                        self.ix.tooltip = Some((id, c.tip.clone(), c.rect));
+                        self.layers.tooltip.dirty = true;
+                    }
+                }
+            }
+            _ => {}
+        }
     }
-    None
+
+    fn on_close(&mut self) {
+        let hwnd = self.hwnd;
+        if self.mode == Mode::Mini {
+            let mut r = RECT::default();
+            // SAFETY: reading our own window's rectangle.
+            let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+            self.settings.mini_placement = Some(Placement {
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+                maximized: false,
+            });
+        }
+        let placement = match &self.saved {
+            Some(s) => s.placement,
+            None => {
+                let mut p = WINDOWPLACEMENT {
+                    length: size_of::<WINDOWPLACEMENT>() as u32,
+                    ..Default::default()
+                };
+                // SAFETY: reading our own window's placement.
+                let _ = unsafe { GetWindowPlacement(hwnd, &mut p) };
+                p
+            }
+        };
+        if !self.offscreen {
+            let n = placement.rcNormalPosition;
+            self.settings.placement = Some(Placement {
+                left: n.left,
+                top: n.top,
+                right: n.right,
+                bottom: n.bottom,
+                maximized: placement.showCmd == SW_SHOWMAXIMIZED.0 as u32,
+            });
+        }
+        // The resume policy for the file that is open now (the engine saves on quit).
+        use mf_core::resume::{Leave, on_leave};
+        let action = on_leave(
+            self.settings.resume,
+            self.state.loaded,
+            self.state.duration,
+            self.state.position,
+        );
+        if let Some(p) = self.player.as_mut() {
+            if action == Leave::Forget {
+                p.set("save-position-on-quit", Node::Flag(false));
+                p.command(&["delete-watch-later-config"]);
+            }
+        }
+        self.settings_dirty = true;
+        self.save_settings();
+        // Hide at once; then stop the video before the engine (render context before core).
+        // SAFETY: hiding our own window.
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+        self.video.shutdown();
+        if let Some(p) = self.player.take() {
+            p.blocking_allowed("shutdown", |h| {
+                let _ = h.command(&["quit"]);
+            });
+            drop(p);
+        }
+        win::defer(move || {
+            // SAFETY: destroying our own window after the app state is released.
+            let _ = unsafe { DestroyWindow(hwnd) };
+        });
+    }
+
+    fn dump(&mut self) {
+        if self.paths.dev.is_none() {
+            return;
+        }
+        let mut counters = serde_json::Map::new();
+        if let Some(p) = &self.player {
+            for name in [
+                "frame-drop-count",
+                "decoder-frame-drop-count",
+                "vo-delayed-frame-count",
+                "hwdec-current",
+                "time-pos",
+                "duration",
+                "playlist-count",
+                "volume",
+                "pause",
+            ] {
+                let v = p.blocking_allowed("development dump", |h| h.get_property(name).ok());
+                let j = match v {
+                    Some(Node::Int64(i)) => serde_json::json!(i),
+                    Some(Node::Double(d)) => serde_json::json!(d),
+                    Some(Node::String(s)) => serde_json::json!(s),
+                    Some(Node::Flag(b)) => serde_json::json!(b),
+                    _ => serde_json::Value::Null,
+                };
+                counters.insert(name.to_string(), j);
+            }
+        }
+        let bars = self.ix.bars_visible || !self.has_media();
+        let controls: Vec<_> = self
+            .controls
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "name": c.id.name(),
+                    "x": c.rect.left, "y": c.rect.top, "w": c.rect.right - c.rect.left, "h": c.rect.bottom - c.rect.top,
+                    "enabled": c.enabled,
+                    "focused": self.ix.focus == Some(c.id),
+                    "visible": !matches!(c.layer, LayerId::Top | LayerId::Bottom) || bars,
+                })
+            })
+            .collect();
+        let body = serde_json::json!({
+            "phase": format!("{:?}", self.state.phase),
+            "path": self.state.path,
+            "title": self.title,
+            "paused": self.state.paused,
+            "position": self.state.position,
+            "duration": self.state.duration,
+            "volume": self.state.volume,
+            "muted": self.state.muted,
+            "speed": self.state.speed,
+            "queue": self.state.queue.len(),
+            "queue_pos": self.state.queue_pos,
+            "aid": self.state.aid,
+            "sid": self.state.sid,
+            "loop": format!("{:?}", self.state.loop_mode),
+            "shuffle": self.state.shuffle,
+            "kind": format!("{:?}", self.state.kind),
+            "mode": format!("{:?}", self.mode),
+            "maximized": self.maximized,
+            "on_top": self.settings.always_on_top,
+            "bars_visible": self.ix.bars_visible,
+            "hover": self.ix.hover.map(|h| h.name()),
+            "focus": self.ix.focus.map(|h| h.name()),
+            "flyout": self.ix.flyout.as_ref().map(|f| format!("{:?}/{:?}", f.kind, f.page)),
+            "flyout_rows": self.ix.flyout.as_ref().map(|f| f.rows.iter().map(|r| r.label.clone()).collect::<Vec<_>>()),
+            "sheet": self.ix.sheet.as_ref().map(|s| format!("{:?}", s.kind)),
+            "toast": self.ix.toast.as_ref().map(|t| t.text.clone()),
+            "tooltip": self.ix.tooltip.as_ref().map(|t| t.1.clone()),
+            "failed": self.failed,
+            "video_frames_presented": self.video.frames(),
+            "client": [self.size.0, self.size.1],
+            "dpi": self.m.dpi,
+            "controls": controls,
+            "counters": counters,
+            "recent": self.settings.recent.len(),
+        });
+        let _ = std::fs::write(
+            self.paths.data.join("state.json"),
+            serde_json::to_string_pretty(&body).unwrap_or_default(),
+        );
+    }
+}
+
+fn engine_version() -> String {
+    mf_engine::loader::info()
+        .map(|i| format!("libmpv, client API {}.{}", i.api_version.0, i.api_version.1))
+        .unwrap_or_else(|| "not loaded".into())
+}
+
+/// Runs `f` with the app if it is not borrowed (used by deferred work that comes back with a result).
+fn with_app(f: impl FnOnce(&mut App)) {
+    APP.with(|c| {
+        if let Ok(mut slot) = c.try_borrow_mut() {
+            if let Some(app) = slot.as_mut() {
+                f(app);
+            }
+        }
+    });
+}
+
+/// Messages that arrive while the app state is borrowed (sent synchronously by a call a handler made).
+fn reentrant(hwnd: HWND, msg_id: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    match msg_id {
+        WM_NCCALCSIZE => frame::nccalcsize(hwnd, wp, lp),
+        WM_NCHITTEST => frame::nchittest(hwnd, wp, lp),
+        WM_SIZE => {
+            // SAFETY: posting to our own window.
+            let _ = unsafe { PostMessageW(Some(hwnd), msg::RELAYOUT, WPARAM(0), LPARAM(0)) };
+            None
+        }
+        _ => None,
+    }
 }
 
 extern "system" fn wndproc(hwnd: HWND, msg_id: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let handled = APP.with(|cell| match cell.try_borrow_mut() {
         Ok(mut slot) => match slot.as_mut() {
             Some(app) => app.message(msg_id, wp, lp),
-            None => None,
+            None => match msg_id {
+                WM_NCCALCSIZE => frame::nccalcsize(hwnd, wp, lp),
+                WM_NCHITTEST => frame::nchittest(hwnd, wp, lp),
+                _ => None,
+            },
         },
         Err(_) => reentrant(hwnd, msg_id, wp, lp),
     });
@@ -666,16 +3022,43 @@ extern "system" fn wndproc(hwnd: HWND, msg_id: u32, wp: WPARAM, lp: LPARAM) -> L
     result
 }
 
+fn saved_rect(settings: &Settings) -> Option<(RECT, bool)> {
+    let p = settings.placement?;
+    let r = RECT {
+        left: p.left,
+        top: p.top,
+        right: p.right,
+        bottom: p.bottom,
+    };
+    if r.right - r.left < 200 || r.bottom - r.top < 150 {
+        return None;
+    }
+    // Ignore a position on a monitor that is gone.
+    // SAFETY: plain query.
+    let mon = unsafe {
+        windows::Win32::Graphics::Gdi::MonitorFromRect(
+            &r,
+            windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONULL,
+        )
+    };
+    if mon.is_invalid() {
+        return None;
+    }
+    Some((r, p.maximized))
+}
+
 pub fn run(args: Args) -> i32 {
-    let started = Instant::now();
     let paths = Paths::from_env();
     let _ = paths.ensure();
     mf_core::log::init(&paths.logs());
     mf_core::log::info(&format!("MediaForm {} starting", env!("APP_VERSION")));
-    let pictures = std::env::var_os("USERPROFILE")
-        .map(|p| std::path::PathBuf::from(p).join("Pictures").join("MediaForm"))
-        .unwrap_or_else(std::env::temp_dir);
-    let cfg = EngineConfig::new(paths.watch_later(), paths.shader_cache(), pictures);
+    let (settings, outcome) = Settings::load(&paths.settings_file());
+    let mut cfg = EngineConfig::new(
+        paths.watch_later(),
+        paths.shader_cache(),
+        crate::platform::pictures_dir(),
+    );
+    settings.engine_config(&mut cfg);
 
     // The engine and the video device start while the window is being created.
     let (handle_tx, handle_rx) = mpsc::channel();
@@ -684,27 +3067,36 @@ pub fn run(args: Args) -> i32 {
     let slot: engine::Slot = Arc::new(Mutex::new(None));
     let hwnd_slot = Arc::new(AtomicIsize::new(0));
     let has_file = !args.files.is_empty();
-    let offscreen = paths.dev.is_some() && std::env::var("MEDIAFORM_DEV_OFFSCREEN").as_deref() == Ok("1");
-    win::set_offscreen(offscreen);
-    let (x, y) = if offscreen {
-        win::offscreen_origin()
+    let first_files = if args.append {
+        Vec::new()
     } else {
-        (CW_USEDEFAULT, CW_USEDEFAULT)
-    };
-    let ex_style = if offscreen {
-        WS_EX_NOREDIRECTIONBITMAP | WS_EX_ACCEPTFILES | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-    } else {
-        WS_EX_NOREDIRECTIONBITMAP | WS_EX_ACCEPTFILES
+        args.files.clone()
     };
     engine::spawn(
         cfg,
-        args.files.clone(),
+        first_files,
         handle_tx,
         ctx_rx,
         slot.clone(),
         hwnd_slot.clone(),
     );
 
+    let offscreen = paths.dev.is_some() && std::env::var("MEDIAFORM_DEV_OFFSCREEN").as_deref() == Ok("1");
+    win::set_offscreen(offscreen);
+    let saved = if offscreen { None } else { saved_rect(&settings) };
+    let (x, y, w, h) = match (offscreen, saved) {
+        (true, _) => {
+            let (x, y) = win::offscreen_origin();
+            (x, y, 1280, 720)
+        }
+        (false, Some((r, _))) => (r.left, r.top, r.right - r.left, r.bottom - r.top),
+        (false, None) => (CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720),
+    };
+    let ex_style = if offscreen {
+        WS_EX_NOREDIRECTIONBITMAP | WS_EX_ACCEPTFILES | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+    } else {
+        WS_EX_NOREDIRECTIONBITMAP | WS_EX_ACCEPTFILES
+    };
     // SAFETY: standard window creation on the UI thread.
     let hwnd = unsafe {
         let instance = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap_or_default();
@@ -714,6 +3106,8 @@ pub fn run(args: Args) -> i32 {
             lpfnWndProc: Some(wndproc),
             hInstance: instance.into(),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hIcon: LoadIconW(Some(instance.into()), PCWSTR(std::ptr::without_provenance(1)))
+                .unwrap_or_default(),
             lpszClassName: w!("MediaForm.Main"),
             ..Default::default()
         };
@@ -726,11 +3120,13 @@ pub fn run(args: Args) -> i32 {
             ex_style,
             w!("MediaForm.Main"),
             PCWSTR(title.as_ptr()),
-            WS_OVERLAPPEDWINDOW,
+            // No system menu: with the frame extended into the client area (for Mica) the window manager
+            // would otherwise draw its own caption buttons behind ours (DEC-015).
+            WS_OVERLAPPEDWINDOW & !WS_SYSMENU,
             x,
             y,
-            1280,
-            720,
+            w,
+            h,
             None,
             None,
             Some(instance.into()),
@@ -758,82 +3154,147 @@ pub fn run(args: Args) -> i32 {
             (&backdrop as *const windows::Win32::Graphics::Dwm::DWM_SYSTEMBACKDROP_TYPE).cast(),
             4,
         );
+        let margins = MARGINS {
+            cxLeftWidth: -1,
+            cxRightWidth: -1,
+            cyTopHeight: -1,
+            cyBottomHeight: -1,
+        };
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
         DragAcceptFiles(hwnd, true);
     }
     let gfx = match Gfx::new(hwnd) {
         Ok(g) => g,
+        Err(e) => {
+            mf_core::log::error(&format!("graphics could not start: {e}"));
+            return 1;
+        }
+    };
+    let m = Metrics::new(win::dpi(hwnd));
+    let Ok(fonts) = Fonts::new(&gfx, &m) else { return 1 };
+    let layers = match (|| -> windows::core::Result<Layers> {
+        Ok(Layers {
+            bg: Layer::new(&gfx)?,
+            video: gfx.visual()?,
+            empty: Layer::new(&gfx)?,
+            chrome: gfx.visual()?,
+            top: Layer::new(&gfx)?,
+            bottom: Layer::new(&gfx)?,
+            mini: Layer::new(&gfx)?,
+            center: Layer::new(&gfx)?,
+            toast: Layer::new(&gfx)?,
+            sheet: Layer::new(&gfx)?,
+            flyout: Layer::new(&gfx)?,
+            tooltip: Layer::new(&gfx)?,
+            drop: Layer::new(&gfx)?,
+            drop_text: Layer::new(&gfx)?,
+        })
+    })() {
+        Ok(l) => l,
         Err(_) => return 1,
     };
-    let dpi = win::dpi(hwnd);
-    let fonts = match App::fonts(&gfx, dpi) {
-        Ok(f) => f,
-        Err(_) => return 1,
-    };
-    let (background, overlay, empty, video_visual) =
-        match (Layer::new(&gfx), Layer::new(&gfx), Layer::new(&gfx), gfx.visual()) {
-            (Ok(a), Ok(b), Ok(c), Ok(d)) => (a, b, c, d),
-            _ => return 1,
-        };
+    // The chrome container holds the two bars so that they fade together.
+    // SAFETY: composition calls on the UI thread.
+    unsafe {
+        let _ = layers.chrome.AddVisual(&layers.top.visual, true, None);
+        let _ = layers
+            .chrome
+            .AddVisual(&layers.bottom.visual, true, &layers.top.visual);
+    }
     let size = win::client_size(hwnd);
     let mut app = App {
         hwnd,
         gfx,
-        background,
-        video_visual,
-        overlay,
-        empty,
+        m,
         fonts,
-        dpi,
-        size,
+        accent: tokens::ACCENT_FALLBACK,
+        layers,
+        stack: Stack::default(),
         video,
         engine_slot: slot,
         hwnd_slot,
         wake_posted: Arc::new(AtomicBool::new(false)),
         player: None,
         state: PlayerState::new(),
+        ix: Interaction::new(),
+        controls: Vec::new(),
+        settings_rows: Vec::new(),
+        mode: Mode::Normal,
+        saved: None,
+        maximized: false,
+        size,
+        title: String::new(),
         paths,
+        settings,
+        settings_dirty: false,
         pending_open: Vec::new(),
-        swapchain_attached: false,
-        first_frame_logged: !has_file,
-        fullscreen: None,
-        stack: crate::gfx::Stack::default(),
-        stats: Vec::new(),
-        started,
+        user_opened: args.files.iter().map(|f| f.to_lowercase()).collect(),
+        failed: None,
+        update_dot: false,
+        mini_hover: false,
+        pending_replies: Vec::new(),
+        position_timer: false,
+        hide_timer: false,
+        spinner_phase: 0.0,
+        dirty_all: true,
         window_ms: 0.0,
         loadfile_at: None,
+        first_frame_logged: !has_file,
+        swapchain_attached: false,
+        offscreen,
+        last_click: None,
+        dbl_pending_pause: false,
     };
-    if has_file {
+    if has_file && !args.append {
         app.loadfile_at = Some(Instant::now());
+    } else if args.append {
+        app.pending_open = args.files.clone();
     }
-    app.layout();
-    app.attach(&app.overlay.visual.clone(), true, Z_OVERLAY);
+    app.state.volume = app.settings.volume;
+    app.state.muted = app.settings.muted;
+    app.compute_title();
+    app.update_frame_info();
+    app.place_layers();
+    app.relayout();
+    if outcome == LoadOutcome::SetAside {
+        app.toast("Settings could not be read; the defaults are used.");
+    }
     app.flush();
-    // SAFETY: the overlay's statistics refresh.
-    unsafe { SetTimer(Some(hwnd), msg::TIMER_POSITION, 250, None) };
+    let show_max = saved.map(|(_, m)| m).unwrap_or(false);
+    let on_top = app.settings.always_on_top;
     APP.with(|c| *c.borrow_mut() = Some(app));
     // SAFETY: showing our own window; the app state is not borrowed.
     unsafe {
-        let _ = ShowWindow(
-            hwnd,
-            if offscreen {
-                SW_SHOWNOACTIVATE
-            } else {
-                SW_SHOWNORMAL
-            },
-        );
-    }
-    APP.with(|c| {
-        if let Some(app) = c.borrow_mut().as_mut() {
-            app.window_ms = dev::process_now().0;
-            let _ = app.started;
-            // The engine may have finished before the window existed.
-            if app.engine_slot.lock().map(|s| s.is_some()).unwrap_or(false) {
-                app.engine_ready();
-            }
-            app.video_events();
-            app.flush();
+        let cmd = if offscreen {
+            SW_SHOWNOACTIVATE
+        } else if show_max {
+            SW_SHOWMAXIMIZED
+        } else {
+            SW_SHOWNORMAL
+        };
+        let _ = ShowWindow(hwnd, cmd);
+        if on_top {
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
+    }
+    win::run_deferred();
+    with_app(|app| {
+        app.window_ms = dev::process_now().0;
+        if app.engine_slot.lock().map(|s| s.is_some()).unwrap_or(false) {
+            app.engine_ready();
+        }
+        app.video_events();
+        app.flush();
     });
+    win::run_deferred();
 
     let mut m = MSG::default();
     // SAFETY: the standard message loop.

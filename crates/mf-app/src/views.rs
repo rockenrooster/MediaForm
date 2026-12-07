@@ -1,0 +1,1381 @@
+//! Layout and drawing of every interface layer (plans/02-ui.md §6–§10). Control rectangles are in
+//! window pixels; each draw function receives its layer's origin and subtracts it.
+
+use mf_core::format;
+use mf_core::state::{LoopMode, MediaKind, Phase, PlayerState};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+};
+
+use crate::gfx::{Color, Painter, Rect, rect};
+use crate::ui::{
+    Control, Drag, Flyout, Fonts, Id, Interaction, LayerId, Metrics, SettingRow, Sheet, SheetKind,
+    button_fill, glyph, height, offset, tokens, width,
+};
+
+/// Everything the layout and the drawing read.
+pub struct Ctx<'a> {
+    pub m: &'a Metrics,
+    pub f: &'a Fonts,
+    pub st: &'a PlayerState,
+    pub ix: &'a Interaction,
+    pub controls: &'a [Control],
+    pub accent: Color,
+    pub w: f32,
+    pub h: f32,
+    pub fullscreen: bool,
+    pub maximized: bool,
+    pub mini: bool,
+    pub show_remaining: bool,
+    pub title: &'a str,
+    pub recent: &'a [String],
+    pub settings_rows: &'a [SettingRow],
+    pub failed: Option<&'a str>,
+    pub has_media: bool,
+    pub update_dot: bool,
+}
+
+pub const TOP_H: f32 = 32.0;
+pub const TOP_SCRIM: f32 = 96.0;
+pub const BOTTOM_H: f32 = 96.0;
+pub const BOTTOM_SCRIM: f32 = 168.0;
+
+impl Ctx<'_> {
+    fn px(&self, v: f32) -> f32 {
+        self.m.px(v)
+    }
+    fn control(&self, id: Id) -> Option<&Control> {
+        self.controls.iter().find(|c| c.id == id)
+    }
+    fn hovered(&self, id: Id) -> bool {
+        self.ix.hover == Some(id)
+    }
+    fn pressed(&self, id: Id) -> bool {
+        self.ix.pressed == Some(id) && self.ix.hover == Some(id)
+    }
+    fn focused(&self, id: Id) -> bool {
+        self.ix.keyboard_used && self.ix.focus == Some(id)
+    }
+}
+
+/// The time shown on the seek bar: the drag target while seeking, else the position.
+pub fn shown_position(st: &PlayerState, ix: &Interaction) -> f64 {
+    match ix.drag {
+        Some(Drag::Seek(t)) | Some(Drag::MiniSeek(t)) => t,
+        _ => st.position,
+    }
+}
+
+fn volume_glyph(st: &PlayerState) -> char {
+    if st.muted || st.volume <= 0.0 {
+        glyph::MUTE
+    } else if st.volume < 34.0 {
+        glyph::VOL[1]
+    } else if st.volume < 67.0 {
+        glyph::VOL[2]
+    } else {
+        glyph::VOL[3]
+    }
+}
+
+/// The seek track's rectangle (window pixels) for the current width.
+pub fn seek_track(c: &Ctx) -> Rect {
+    let bar_top = c.h - c.px(BOTTOM_H);
+    let label = c.px(64.0);
+    let x0 = c.px(16.0) + label;
+    let x1 = c.w - c.px(16.0) - label;
+    rect(x0, bar_top + c.px(4.0), (x1 - x0).max(1.0), c.px(32.0))
+}
+
+/// Seconds at window x on the seek track.
+pub fn seek_time_at(c: &Ctx, x: f32) -> f64 {
+    let t = seek_track(c);
+    let frac = ((x - t.left) / width(&t).max(1.0)).clamp(0.0, 1.0) as f64;
+    frac * c.st.duration
+}
+
+// ───────────────────────────── layout ─────────────────────────────
+
+pub fn layout(c: &Ctx) -> Vec<Control> {
+    let mut v = Vec::new();
+    if c.mini {
+        layout_mini(c, &mut v);
+        return v;
+    }
+    // Top bar.
+    let bw = c.px(46.0);
+    let th = c.px(TOP_H);
+    if c.fullscreen {
+        v.push(Control::new(
+            Id::ExitFullscreen,
+            rect(c.w - bw, 0.0, bw, th),
+            LayerId::Top,
+            "Exit full screen (Esc)",
+        ));
+    } else {
+        v.push(Control::new(
+            Id::Minimize,
+            rect(c.w - 3.0 * bw, 0.0, bw, th),
+            LayerId::Top,
+            "Minimize",
+        ));
+        v.push(Control::new(
+            Id::Maximize,
+            rect(c.w - 2.0 * bw, 0.0, bw, th),
+            LayerId::Top,
+            if c.maximized { "Restore" } else { "Maximize" },
+        ));
+        v.push(Control::new(
+            Id::Close,
+            rect(c.w - bw, 0.0, bw, th),
+            LayerId::Top,
+            "Close",
+        ));
+    }
+    if c.has_media {
+        layout_transport(c, &mut v);
+    } else {
+        layout_empty(c, &mut v);
+    }
+    if let Some(f) = &c.ix.flyout {
+        for (i, row) in f.rows.iter().enumerate() {
+            if row.header {
+                continue;
+            }
+            let r = flyout_row_rect(c, f, i);
+            v.push(Control::new(Id::FlyRow(i as u16), r, LayerId::Flyout, "").disabled(!row.enabled));
+        }
+    }
+    if let Some(s) = &c.ix.sheet {
+        layout_sheet(c, s, &mut v);
+    }
+    if let Some(t) = &c.ix.toast {
+        if t.action.is_some() {
+            let r = toast_rect(c);
+            let aw = c.px(96.0);
+            v.push(Control::new(
+                Id::ToastAction,
+                rect(
+                    r.right - aw - c.px(6.0),
+                    r.top + c.px(4.0),
+                    aw,
+                    height(&r) - c.px(8.0),
+                ),
+                LayerId::Toast,
+                "",
+            ));
+        }
+    }
+    v
+}
+
+fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
+    let bar_top = c.h - c.px(BOTTOM_H);
+    let seek = seek_track(c);
+    let can_seek = c.st.seekable && c.st.duration > 0.0;
+    v.push(Control::new(Id::Seek, seek, LayerId::Bottom, "").disabled(!can_seek));
+    let label = c.px(64.0);
+    v.push(Control::new(
+        Id::TimeRight,
+        rect(c.w - c.px(16.0) - label, seek.top, label, height(&seek)),
+        LayerId::Bottom,
+        "Show remaining or total time",
+    ));
+    let row_top = bar_top + c.px(36.0);
+    let b = c.px(40.0);
+    let gap = c.px(4.0);
+    let y = row_top + (c.px(48.0) - b) / 2.0;
+    let narrow = |lim: f32| c.w < c.px(lim);
+    // Left: volume.
+    let mut x = c.px(16.0);
+    v.push(Control::new(
+        Id::VolumeButton,
+        rect(x, y, b, b),
+        LayerId::Bottom,
+        if c.st.muted { "Unmute (M)" } else { "Mute (M)" },
+    ));
+    x += b + gap;
+    if !narrow(540.0) {
+        v.push(Control::new(
+            Id::Volume,
+            rect(x, y, c.px(96.0), b),
+            LayerId::Bottom,
+            "Volume",
+        ));
+    }
+    // Centre.
+    let mut centre = vec![(Id::Prev, b, "Previous (P)")];
+    if !narrow(640.0) {
+        centre.push((Id::Back10, b, "Back 10 seconds (J)"));
+    }
+    centre.push((Id::PlayPause, c.px(48.0), "Play/Pause (Space)"));
+    if !narrow(640.0) {
+        centre.push((Id::Fwd30, b, "Forward 30 seconds (L)"));
+    }
+    centre.push((Id::Next, b, "Next (N)"));
+    let total: f32 = centre.iter().map(|(_, w, _)| *w).sum::<f32>() + gap * (centre.len() as f32 - 1.0);
+    let mut cx = ((c.w - total) / 2.0).round();
+    let single = c.st.queue.len() <= 1 && c.st.chapters.is_empty();
+    for (id, w, tip) in centre {
+        let yy = row_top + (c.px(48.0) - w) / 2.0;
+        let disabled = matches!(id, Id::Prev | Id::Next) && single;
+        let tip = if id == Id::PlayPause && c.st.phase == Phase::Ended {
+            "Replay (Space)"
+        } else {
+            tip
+        };
+        v.push(Control::new(id, rect(cx, yy, w, w), LayerId::Bottom, tip).disabled(disabled));
+        cx += w + gap;
+    }
+    // Right, laid out from the right edge.
+    let mut right = vec![
+        (Id::More, b, "More options"),
+        (Id::Fullscreen, b, "Full screen (F)"),
+    ];
+    if !narrow(540.0) {
+        right.push((Id::Mini, b, "Mini player (Ctrl+M)"));
+    }
+    if !narrow(420.0) {
+        right.push((Id::Queue, b, "Queue (Q)"));
+    }
+    if !narrow(540.0) {
+        right.push((Id::Speed, c.px(48.0), "Speed"));
+    }
+    right.push((Id::Tracks, b, "Subtitles and audio (C)"));
+    let mut rx = c.w - c.px(16.0);
+    for (id, w, tip) in right {
+        rx -= w;
+        let tip = if id == Id::Fullscreen && c.fullscreen {
+            "Exit full screen (F)"
+        } else {
+            tip
+        };
+        v.push(Control::new(id, rect(rx, y, w, b), LayerId::Bottom, tip));
+        rx -= gap;
+    }
+}
+
+fn layout_empty(c: &Ctx, v: &mut Vec<Control>) {
+    let col_w = c.px(360.0).min(c.w - c.px(48.0));
+    let x = ((c.w - col_w) / 2.0).round();
+    let mut y = empty_top(c);
+    if c.failed.is_some() {
+        y += c.px(64.0 + 16.0 + 28.0 + 24.0);
+        v.push(Control::new(
+            Id::OpenAnother,
+            rect(((c.w - c.px(180.0)) / 2.0).round(), y, c.px(180.0), c.px(36.0)),
+            LayerId::Empty,
+            "Ctrl+O",
+        ));
+        return;
+    }
+    y += c.px(64.0 + 16.0 + 28.0 + 20.0);
+    v.push(Control::new(
+        Id::OpenFile,
+        rect(((c.w - c.px(140.0)) / 2.0).round(), y, c.px(140.0), c.px(36.0)),
+        LayerId::Empty,
+        "Ctrl+O",
+    ));
+    y += c.px(36.0 + 32.0);
+    if !c.recent.is_empty() {
+        y += c.px(28.0);
+        for (i, _) in c.recent.iter().take(6).enumerate() {
+            v.push(Control::new(
+                Id::Recent(i as u8),
+                rect(x, y, col_w, c.px(40.0)),
+                LayerId::Empty,
+                "",
+            ));
+            y += c.px(40.0);
+        }
+        v.push(Control::new(
+            Id::ClearRecent,
+            rect(x, y + c.px(4.0), c.px(100.0), c.px(28.0)),
+            LayerId::Empty,
+            "",
+        ));
+    }
+}
+
+fn empty_top(c: &Ctx) -> f32 {
+    let content = if c.failed.is_some() {
+        260.0
+    } else {
+        260.0
+            + if c.recent.is_empty() {
+                0.0
+            } else {
+                28.0 + 40.0 * c.recent.len().min(6) as f32 + 36.0
+            }
+    };
+    ((c.h - c.px(content)) / 2.0).max(c.px(TOP_H + 16.0)).round()
+}
+
+fn layout_mini(c: &Ctx, v: &mut Vec<Control>) {
+    let s = c.px(28.0);
+    v.push(Control::new(
+        Id::MiniBack,
+        rect(c.w - 2.0 * s - c.px(8.0), c.px(6.0), s, s),
+        LayerId::Mini,
+        "Back to full window",
+    ));
+    v.push(Control::new(
+        Id::MiniClose,
+        rect(c.w - s - c.px(6.0), c.px(6.0), s, s),
+        LayerId::Mini,
+        "Close",
+    ));
+    let p = c.px(40.0);
+    let sm = c.px(32.0);
+    let cy = c.h / 2.0;
+    v.push(Control::new(
+        Id::MiniPlay,
+        rect((c.w - p) / 2.0, cy - p / 2.0, p, p),
+        LayerId::Mini,
+        "Play/Pause",
+    ));
+    v.push(Control::new(
+        Id::MiniPrev,
+        rect((c.w - p) / 2.0 - c.px(12.0) - sm, cy - sm / 2.0, sm, sm),
+        LayerId::Mini,
+        "Previous",
+    ));
+    v.push(Control::new(
+        Id::MiniNext,
+        rect((c.w + p) / 2.0 + c.px(12.0), cy - sm / 2.0, sm, sm),
+        LayerId::Mini,
+        "Next",
+    ));
+    v.push(
+        Control::new(
+            Id::MiniSeek,
+            rect(0.0, c.h - c.px(16.0), c.w, c.px(16.0)),
+            LayerId::Mini,
+            "",
+        )
+        .disabled(!(c.st.seekable && c.st.duration > 0.0)),
+    );
+}
+
+pub fn flyout_row_rect(c: &Ctx, f: &Flyout, i: usize) -> Rect {
+    let row = c.px(36.0);
+    let pad = c.px(6.0);
+    let title = if f.title.is_empty() { 0.0 } else { row };
+    rect(
+        f.rect.left + pad,
+        f.rect.top + pad + title + row * i as f32,
+        width(&f.rect) - 2.0 * pad,
+        row,
+    )
+}
+
+/// Positions a flyout of `rows` rows above its anchor (or at a point), inside the window.
+pub fn place_flyout(c: &Ctx, anchor: Rect, rows: usize, has_title: bool) -> Rect {
+    let w = c.px(280.0).min(c.w - c.px(16.0));
+    let h = c.px(36.0) * (rows as f32 + if has_title { 1.0 } else { 0.0 }) + c.px(12.0);
+    let point = width(&anchor) == 0.0 && height(&anchor) == 0.0;
+    let (mut x, mut y) = if point {
+        (anchor.left, anchor.top)
+    } else {
+        (anchor.right - w, anchor.top - h - c.px(8.0))
+    };
+    x = x.clamp(c.px(8.0), (c.w - w - c.px(8.0)).max(c.px(8.0)));
+    if y < c.px(8.0) {
+        y = if point {
+            (c.h - h - c.px(8.0)).max(c.px(8.0))
+        } else {
+            anchor.bottom + c.px(8.0)
+        };
+    }
+    if y + h > c.h - c.px(8.0) {
+        y = (c.h - h - c.px(8.0)).max(c.px(8.0));
+    }
+    rect(x.round(), y.round(), w, h.min(c.h - c.px(16.0)))
+}
+
+pub fn sheet_rect(c: &Ctx) -> Rect {
+    let w = c.px(360.0).min(c.w * 0.8);
+    let top = if c.fullscreen { 0.0 } else { c.px(TOP_H) };
+    rect(c.w - w, top, w, c.h - top)
+}
+
+const SHEET_HEADER: f32 = 52.0;
+const QUEUE_ROW: f32 = 44.0;
+const SETTING_ROW: f32 = 40.0;
+
+fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
+    let r = s.rect;
+    v.push(Control::new(
+        Id::SheetClose,
+        rect(r.right - c.px(48.0), r.top + c.px(6.0), c.px(40.0), c.px(40.0)),
+        LayerId::Sheet,
+        "Close (Esc)",
+    ));
+    let body_top = r.top + c.px(SHEET_HEADER);
+    match s.kind {
+        SheetKind::Queue => {
+            let footer = c.px(52.0);
+            let rh = c.px(QUEUE_ROW);
+            for (i, _) in c.st.queue.iter().enumerate() {
+                let y = body_top + rh * i as f32 - s.scroll;
+                if y + rh <= body_top || y >= r.bottom - footer {
+                    continue;
+                }
+                let row = rect(r.left + c.px(8.0), y, width(&r) - c.px(16.0), rh);
+                v.push(Control::new(Id::SheetRow(i as u16), row, LayerId::Sheet, ""));
+                if c.ix.hover == Some(Id::SheetRow(i as u16)) || c.ix.hover == Some(Id::SheetRemove(i as u16))
+                {
+                    v.push(Control::new(
+                        Id::SheetRemove(i as u16),
+                        rect(row.right - c.px(40.0), y + c.px(2.0), c.px(40.0), rh - c.px(4.0)),
+                        LayerId::Sheet,
+                        "Remove from queue",
+                    ));
+                }
+            }
+            let fy = r.bottom - footer + c.px(8.0);
+            let bw = c.px(40.0);
+            v.push(Control::new(
+                Id::QueueLoop,
+                rect(r.left + c.px(12.0), fy, bw, bw),
+                LayerId::Sheet,
+                "Loop",
+            ));
+            v.push(Control::new(
+                Id::QueueShuffle,
+                rect(r.left + c.px(12.0) + bw + c.px(4.0), fy, bw, bw),
+                LayerId::Sheet,
+                "Shuffle",
+            ));
+            v.push(Control::new(
+                Id::QueueClear,
+                rect(r.right - c.px(96.0), fy, c.px(84.0), bw),
+                LayerId::Sheet,
+                "Keep only what is playing",
+            ));
+        }
+        SheetKind::Settings => {
+            let rh = c.px(SETTING_ROW);
+            let mut y = body_top - s.scroll;
+            for (i, row) in c.settings_rows.iter().enumerate() {
+                let hgt = match row {
+                    SettingRow::Section(_) => c.px(36.0),
+                    SettingRow::Text { .. } => c.px(32.0),
+                    _ => rh,
+                };
+                if matches!(
+                    row,
+                    SettingRow::Toggle { .. } | SettingRow::Choice { .. } | SettingRow::Button { .. }
+                ) && y + hgt > body_top
+                    && y < r.bottom
+                {
+                    v.push(Control::new(
+                        Id::SheetRow(i as u16),
+                        rect(r.left + c.px(8.0), y, width(&r) - c.px(16.0), hgt),
+                        LayerId::Sheet,
+                        "",
+                    ));
+                }
+                y += hgt;
+            }
+        }
+    }
+}
+
+pub fn sheet_content_height(c: &Ctx, s: &Sheet) -> f32 {
+    match s.kind {
+        SheetKind::Queue => c.px(QUEUE_ROW) * c.st.queue.len() as f32 + c.px(52.0),
+        SheetKind::Settings => c
+            .settings_rows
+            .iter()
+            .map(|r| match r {
+                SettingRow::Section(_) => c.px(36.0),
+                SettingRow::Text { .. } => c.px(32.0),
+                _ => c.px(SETTING_ROW),
+            })
+            .sum(),
+    }
+}
+
+pub fn toast_rect(c: &Ctx) -> Rect {
+    let Some(t) = &c.ix.toast else {
+        return rect(0.0, 0.0, 0.0, 0.0);
+    };
+    let tw = text_width(c, &t.text) + c.px(40.0) + if t.action.is_some() { c.px(104.0) } else { 0.0 };
+    let w = tw.min(c.w - c.px(32.0));
+    let h = c.px(40.0);
+    rect(((c.w - w) / 2.0).round(), c.px(56.0), w.round(), h)
+}
+
+fn text_width(c: &Ctx, s: &str) -> f32 {
+    // A cheap estimate (the toast's own layer measures exactly when drawn): average glyph width.
+    s.chars().count() as f32 * c.px(7.2)
+}
+
+// ───────────────────────────── drawing ─────────────────────────────
+
+fn draw_icon_button(
+    p: &Painter,
+    c: &Ctx,
+    ctl: &Control,
+    origin: (f32, f32),
+    g: char,
+    font: &crate::ui::Fonts,
+    size: u8,
+) {
+    let r = offset(&ctl.rect, -origin.0, -origin.1);
+    if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), ctl.enabled) {
+        p.fill_round(r, c.px(4.0), fill);
+    }
+    let fmt = match size {
+        10 => &font.icon10,
+        20 => &font.icon20,
+        _ => &font.icon16,
+    };
+    let col = if ctl.enabled {
+        tokens::TEXT
+    } else {
+        tokens::TEXT_DISABLED
+    };
+    p.icon(g, fmt, r, col);
+    focus_ring(p, c, ctl, origin, c.px(4.0));
+}
+
+fn focus_ring(p: &Painter, c: &Ctx, ctl: &Control, origin: (f32, f32), radius: f32) {
+    if c.focused(ctl.id) {
+        let r = offset(&ctl.rect, -origin.0, -origin.1);
+        let outer = rect(r.left - 1.0, r.top - 1.0, width(&r) + 2.0, height(&r) + 2.0);
+        p.stroke_round(outer, radius + 1.0, tokens::BLACK_RING, 1.0);
+        p.stroke_round(
+            rect(r.left + 1.0, r.top + 1.0, width(&r) - 2.0, height(&r) - 2.0),
+            radius,
+            c.accent,
+            2.0,
+        );
+    }
+}
+
+/// The top layer: scrim, title, caption buttons. Origin (0, 0), height TOP_SCRIM.
+pub fn draw_top(p: &Painter, c: &Ctx) {
+    let w = c.w;
+    if c.has_media {
+        p.vgradient(
+            rect(0.0, 0.0, w, c.px(TOP_SCRIM)),
+            Color::black(0.6),
+            Color::black(0.0),
+        );
+    }
+    let th = c.px(TOP_H);
+    let title_right = w - c.px(46.0) * if c.fullscreen { 1.0 } else { 3.0 } - c.px(8.0);
+    p.text(
+        c.title,
+        &c.f.body_strong,
+        rect(c.px(12.0), 0.0, (title_right - c.px(12.0)).max(0.0), th),
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+    );
+    for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Top) {
+        let r = ctl.rect;
+        let (hover, pressed) = (c.hovered(ctl.id), c.pressed(ctl.id));
+        let fill = if ctl.id == Id::Close {
+            if pressed {
+                Some(tokens::CLOSE_PRESSED)
+            } else if hover {
+                Some(tokens::CLOSE_HOVER)
+            } else {
+                None
+            }
+        } else {
+            button_fill(hover, pressed, true)
+        };
+        if let Some(f) = fill {
+            p.fill(r, f);
+        }
+        let g = match ctl.id {
+            Id::Minimize => glyph::MINIMIZE,
+            Id::Maximize if c.maximized => glyph::RESTORE,
+            Id::Maximize => glyph::MAXIMIZE,
+            Id::Close => glyph::CLOSE,
+            _ => glyph::EXIT_FULLSCREEN,
+        };
+        p.icon(g, &c.f.icon10, r, tokens::TEXT);
+        focus_ring(p, c, ctl, (0.0, 0.0), 0.0);
+    }
+}
+
+/// The bottom layer: scrim, seek row, buttons. Origin (0, h - BOTTOM_SCRIM).
+pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
+    let o = (0.0, oy);
+    let w = c.w;
+    let sh = c.px(BOTTOM_SCRIM);
+    p.vgradient(rect(0.0, 0.0, w, sh), Color::black(0.0), Color::black(0.78));
+    // Audio view text (first version): title, artist and album above the bar.
+    if c.st.kind == MediaKind::Audio && c.has_media {
+        let x = c.px(32.0);
+        let base = sh - c.px(BOTTOM_H) - c.px(8.0);
+        let md = &c.st.metadata;
+        let sub = [md.artist.as_str(), md.album.as_str()]
+            .iter()
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if !sub.is_empty() {
+            p.text(
+                &sub,
+                &c.f.subtitle,
+                rect(x, base - c.px(24.0), w - 2.0 * x, c.px(24.0)),
+                tokens::TEXT2,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            );
+        }
+        let ty = if sub.is_empty() {
+            base - c.px(36.0)
+        } else {
+            base - c.px(60.0)
+        };
+        p.text(
+            c.title,
+            &c.f.display,
+            rect(x, ty, w - 2.0 * x, c.px(36.0)),
+            tokens::TEXT,
+            DWRITE_TEXT_ALIGNMENT_LEADING,
+        );
+    }
+    draw_seek_row(p, c, oy);
+    for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Bottom) {
+        match ctl.id {
+            Id::Seek | Id::TimeRight => {}
+            Id::PlayPause => {
+                let r = offset(&ctl.rect, -o.0, -o.1);
+                let fill = if c.pressed(ctl.id) {
+                    tokens::PLAY_PRESSED
+                } else if c.hovered(ctl.id) {
+                    tokens::PLAY_HOVER
+                } else {
+                    tokens::PLAY_REST
+                };
+                p.fill_circle(
+                    (r.left + r.right) / 2.0,
+                    (r.top + r.bottom) / 2.0,
+                    width(&r) / 2.0,
+                    fill,
+                );
+                let g = match c.st.phase {
+                    Phase::Ended => glyph::REPLAY,
+                    Phase::Playing | Phase::Loading if !c.st.paused => glyph::PAUSE,
+                    _ if !c.st.paused && c.st.phase != Phase::Idle => glyph::PAUSE,
+                    _ => glyph::PLAY,
+                };
+                p.icon(g, &c.f.icon20, r, tokens::TEXT);
+                focus_ring(p, c, ctl, o, width(&r) / 2.0);
+            }
+            Id::Volume => draw_volume(p, c, ctl, o),
+            Id::Speed => {
+                let r = offset(&ctl.rect, -o.0, -o.1);
+                if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
+                    p.fill_round(r, c.px(4.0), fill);
+                }
+                p.text(
+                    &format::speed(c.st.speed),
+                    &c.f.body_strong,
+                    r,
+                    tokens::TEXT,
+                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                );
+                focus_ring(p, c, ctl, o, c.px(4.0));
+            }
+            id => {
+                let g = match id {
+                    Id::VolumeButton => volume_glyph(c.st),
+                    Id::Prev => glyph::PREV,
+                    Id::Back10 => glyph::BACK10,
+                    Id::Fwd30 => glyph::FWD30,
+                    Id::Next => glyph::NEXT,
+                    Id::Tracks => glyph::SUBTITLES,
+                    Id::Queue => glyph::QUEUE,
+                    Id::Mini => glyph::MINI,
+                    Id::Fullscreen if c.fullscreen => glyph::EXIT_FULLSCREEN,
+                    Id::Fullscreen => glyph::FULLSCREEN,
+                    Id::More => glyph::MORE,
+                    _ => ' ',
+                };
+                draw_icon_button(p, c, ctl, o, g, c.f, 16);
+                if id == Id::More && c.update_dot {
+                    let r = offset(&ctl.rect, -o.0, -o.1);
+                    p.fill_circle(r.right - c.px(9.0), r.top + c.px(9.0), c.px(3.0), c.accent);
+                }
+            }
+        }
+    }
+}
+
+/// Just the seek row (also redrawn alone by the position timer).
+pub fn draw_seek_row(p: &Painter, c: &Ctx, oy: f32) {
+    let Some(seek) = c.control(Id::Seek) else { return };
+    let t = offset(&seek.rect, 0.0, -oy);
+    let pos = shown_position(c.st, c.ix);
+    let long = c.st.duration >= 3600.0;
+    let label = c.px(64.0);
+    let elapsed = format::time(pos, long);
+    let right = if c.show_remaining && c.st.duration > 0.0 {
+        format!("-{}", format::time((c.st.duration - pos).max(0.0), long))
+    } else if c.st.duration > 0.0 {
+        format::time(c.st.duration, long)
+    } else {
+        String::new()
+    };
+    p.text(
+        &elapsed,
+        &c.f.caption,
+        rect(t.left - label, t.top, label - c.px(8.0), height(&t)),
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_TRAILING,
+    );
+    p.text(
+        &right,
+        &c.f.caption,
+        rect(t.right + c.px(8.0), t.top, label - c.px(8.0), height(&t)),
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+    );
+    let active = c.hovered(Id::Seek) || matches!(c.ix.drag, Some(Drag::Seek(_))) || c.focused(Id::Seek);
+    let th = if active { c.px(6.0) } else { c.px(4.0) };
+    let cy = ((t.top + t.bottom) / 2.0).round();
+    let track = rect(t.left, cy - th / 2.0, width(&t), th);
+    if !seek.enabled {
+        p.fill_round(track, th / 2.0, Color::white(0.15));
+        return;
+    }
+    p.fill_round(track, th / 2.0, tokens::SEEK_TRACK);
+    let frac = if c.st.duration > 0.0 {
+        (pos / c.st.duration).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let fx = t.left + width(&t) * frac;
+    if fx > t.left {
+        p.fill_round(rect(t.left, track.top, fx - t.left, th), th / 2.0, c.accent);
+    }
+    // Chapter boundaries: 2-wide gaps.
+    if c.st.duration > 0.0 {
+        for ch in c.st.chapters.iter().filter(|ch| ch.time > 0.5) {
+            let x = t.left + width(&t) * (ch.time / c.st.duration).clamp(0.0, 1.0) as f32;
+            p.fill(
+                rect(x - c.px(1.0), track.top - 1.0, c.px(2.0), th + 2.0),
+                Color::black(0.9),
+            );
+        }
+    }
+    if active {
+        let r = c.px(7.0);
+        p.fill_circle(fx, cy, r, tokens::TEXT);
+    }
+    focus_ring(p, c, seek, (0.0, oy), c.px(4.0));
+}
+
+fn draw_volume(p: &Painter, c: &Ctx, ctl: &Control, o: (f32, f32)) {
+    let r = offset(&ctl.rect, -o.0, -o.1);
+    let cy = ((r.top + r.bottom) / 2.0).round();
+    let active = c.hovered(Id::Volume) || matches!(c.ix.drag, Some(Drag::Volume)) || c.focused(Id::Volume);
+    let th = if active { c.px(6.0) } else { c.px(4.0) };
+    let x0 = r.left + c.px(6.0);
+    let x1 = r.right - c.px(6.0);
+    p.fill_round(rect(x0, cy - th / 2.0, x1 - x0, th), th / 2.0, tokens::SEEK_TRACK);
+    let v = if c.st.muted {
+        0.0
+    } else {
+        (c.st.volume / 100.0).clamp(0.0, 1.0) as f32
+    };
+    let fx = x0 + (x1 - x0) * v;
+    if fx > x0 {
+        p.fill_round(rect(x0, cy - th / 2.0, fx - x0, th), th / 2.0, c.accent);
+    }
+    p.fill_circle(fx, cy, if active { c.px(7.0) } else { c.px(5.0) }, tokens::TEXT);
+    focus_ring(p, c, ctl, o, c.px(4.0));
+}
+
+/// Volume (0–100) at window x on the volume slider.
+pub fn volume_at(c: &Ctx, x: f32) -> f64 {
+    let Some(ctl) = c.control(Id::Volume) else {
+        return c.st.volume;
+    };
+    let x0 = ctl.rect.left + c.px(6.0);
+    let x1 = ctl.rect.right - c.px(6.0);
+    (((x - x0) / (x1 - x0).max(1.0)).clamp(0.0, 1.0) * 100.0).round() as f64
+}
+
+/// The centre layer: play/pause acknowledgement and the spinner. Origin is its rectangle's corner.
+pub fn draw_center(p: &Painter, c: &Ctx, size: f32, spinner_phase: f32) {
+    if let Some((g, _)) = c.ix.center {
+        let r = rect(0.0, 0.0, size, size);
+        p.fill_circle(size / 2.0, size / 2.0, size / 2.0, Color::black(0.5));
+        p.icon(g, &c.f.icon32, r, tokens::TEXT);
+    } else if c.ix.spinner_since.is_some() {
+        // A ring of 8 dots, the bright one advancing.
+        let cx = size / 2.0;
+        let rad = size / 2.0 - c.px(6.0);
+        for i in 0..8 {
+            let a = (i as f32 / 8.0) * std::f32::consts::TAU;
+            let lead = ((spinner_phase * 8.0) as i32).rem_euclid(8);
+            let k = ((i - lead).rem_euclid(8)) as f32;
+            let alpha = 1.0 - k / 9.0;
+            p.fill_circle(
+                cx + rad * a.cos(),
+                cx + rad * a.sin(),
+                c.px(3.0),
+                Color::white(alpha.max(0.15)),
+            );
+        }
+    }
+}
+
+pub fn draw_toast(p: &Painter, c: &Ctx, r: Rect) {
+    let Some(t) = &c.ix.toast else { return };
+    let w = width(&r);
+    let h = height(&r);
+    p.fill_round(rect(0.0, 0.0, w, h), h / 2.0, tokens::SURFACE);
+    p.stroke_round(
+        rect(0.5, 0.5, w - 1.0, h - 1.0),
+        h / 2.0,
+        tokens::SURFACE_BORDER,
+        1.0,
+    );
+    let action_w = if t.action.is_some() { c.px(104.0) } else { 0.0 };
+    p.text(
+        &t.text,
+        &c.f.body,
+        rect(c.px(20.0), 0.0, w - c.px(40.0) - action_w, h),
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+    );
+    if let (Some((label, _)), Some(ctl)) = (&t.action, c.control(Id::ToastAction)) {
+        let a = offset(&ctl.rect, -r.left, -r.top);
+        if let Some(fill) = button_fill(c.hovered(Id::ToastAction), c.pressed(Id::ToastAction), true) {
+            p.fill_round(a, height(&a) / 2.0, fill);
+        }
+        p.text(label, &c.f.body_strong, a, c.accent, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+}
+
+/// The empty, failed and "nothing loaded" view. Origin (0, 0), full window.
+pub fn draw_empty(p: &Painter, c: &Ctx) {
+    let mut y = empty_top(c);
+    let col_w = c.px(360.0).min(c.w - c.px(48.0));
+    let x = ((c.w - col_w) / 2.0).round();
+    p.icon(glyph::PLAY, &c.f.icon64, rect(0.0, y, c.w, c.px(64.0)), c.accent);
+    y += c.px(64.0 + 16.0);
+    if let Some(msg) = c.failed {
+        p.text(
+            msg,
+            &c.f.subtitle,
+            rect(c.px(24.0), y, c.w - c.px(48.0), c.px(28.0)),
+            tokens::ERROR,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+        );
+    } else {
+        p.text(
+            "Drop a file here, or press Ctrl+O",
+            &c.f.subtitle,
+            rect(0.0, y, c.w, c.px(28.0)),
+            tokens::TEXT2,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+        );
+    }
+    for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Empty) {
+        let r = ctl.rect;
+        match ctl.id {
+            Id::OpenFile | Id::OpenAnother => {
+                let base = c.accent;
+                let fill = if c.pressed(ctl.id) {
+                    base.alpha(0.8)
+                } else if c.hovered(ctl.id) {
+                    base.alpha(0.9)
+                } else {
+                    base
+                };
+                p.fill_round(r, c.px(4.0), fill);
+                let label = if ctl.id == Id::OpenFile {
+                    "Open file"
+                } else {
+                    "Open another file"
+                };
+                p.text(
+                    label,
+                    &c.f.body_strong,
+                    r,
+                    Color::black(0.9),
+                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                );
+                focus_ring(p, c, ctl, (0.0, 0.0), c.px(4.0));
+            }
+            Id::Recent(i) => {
+                if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
+                    p.fill_round(r, c.px(4.0), fill);
+                }
+                let path = &c.recent[i as usize];
+                let name = mf_core::state::file_name(path);
+                let folder = std::path::Path::new(path)
+                    .parent()
+                    .and_then(|d| d.file_name())
+                    .map(|d| d.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let half = height(&r) / 2.0;
+                p.text(
+                    &name,
+                    &c.f.body,
+                    rect(
+                        r.left + c.px(12.0),
+                        r.top + c.px(2.0),
+                        width(&r) - c.px(24.0),
+                        half,
+                    ),
+                    tokens::TEXT,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                );
+                p.text(
+                    &folder,
+                    &c.f.caption,
+                    rect(
+                        r.left + c.px(12.0),
+                        r.top + half - c.px(1.0),
+                        width(&r) - c.px(24.0),
+                        half,
+                    ),
+                    tokens::TEXT3,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                );
+                focus_ring(p, c, ctl, (0.0, 0.0), c.px(4.0));
+            }
+            Id::ClearRecent => {
+                let col = if c.hovered(ctl.id) {
+                    tokens::TEXT
+                } else {
+                    tokens::TEXT3
+                };
+                p.text(
+                    "Clear recent",
+                    &c.f.caption,
+                    r,
+                    col,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                );
+                focus_ring(p, c, ctl, (0.0, 0.0), c.px(4.0));
+            }
+            _ => {}
+        }
+    }
+    if !c.recent.is_empty() && c.failed.is_none() {
+        if let Some(first) = c.control(Id::Recent(0)) {
+            p.text(
+                "Recent",
+                &c.f.body_strong,
+                rect(x, first.rect.top - c.px(28.0), col_w, c.px(24.0)),
+                tokens::TEXT2,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            );
+        }
+    }
+}
+
+pub fn draw_flyout(p: &Painter, c: &Ctx) {
+    let Some(f) = &c.ix.flyout else { return };
+    let r = f.rect;
+    let (w, h) = (width(&r), height(&r));
+    p.fill_round(rect(0.0, 0.0, w, h), c.px(8.0), tokens::SURFACE);
+    p.stroke_round(
+        rect(0.5, 0.5, w - 1.0, h - 1.0),
+        c.px(8.0),
+        tokens::SURFACE_BORDER,
+        1.0,
+    );
+    let pad = c.px(6.0);
+    if !f.title.is_empty() {
+        let tr = rect(pad, pad, w - 2.0 * pad, c.px(36.0));
+        p.icon(
+            glyph::CHEVRON_LEFT,
+            &c.f.icon16,
+            rect(tr.left, tr.top, c.px(32.0), height(&tr)),
+            tokens::TEXT2,
+        );
+        p.text(
+            &f.title,
+            &c.f.body_strong,
+            rect(tr.left + c.px(36.0), tr.top, width(&tr) - c.px(40.0), height(&tr)),
+            tokens::TEXT,
+            DWRITE_TEXT_ALIGNMENT_LEADING,
+        );
+    }
+    for (i, row) in f.rows.iter().enumerate() {
+        let rr = offset(&flyout_row_rect(c, f, i), -r.left, -r.top);
+        let id = Id::FlyRow(i as u16);
+        if row.header {
+            p.text(
+                &row.label,
+                &c.f.caption,
+                rect(
+                    rr.left + c.px(12.0),
+                    rr.top + c.px(8.0),
+                    width(&rr) - c.px(24.0),
+                    height(&rr) - c.px(8.0),
+                ),
+                tokens::TEXT3,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            );
+            continue;
+        }
+        if let Some(fill) = button_fill(c.hovered(id), c.pressed(id), row.enabled) {
+            p.fill_round(rr, c.px(4.0), fill);
+        }
+        if row.checked {
+            p.icon(
+                glyph::CHECK,
+                &c.f.icon16,
+                rect(rr.left + c.px(4.0), rr.top, c.px(28.0), height(&rr)),
+                c.accent,
+            );
+        }
+        let col = if row.enabled {
+            tokens::TEXT
+        } else {
+            tokens::TEXT_DISABLED
+        };
+        let trailing =
+            if row.chevron { c.px(28.0) } else { 0.0 } + if row.detail.is_empty() { 0.0 } else { c.px(72.0) };
+        p.text(
+            &row.label,
+            &c.f.body,
+            rect(
+                rr.left + c.px(36.0),
+                rr.top,
+                width(&rr) - c.px(44.0) - trailing,
+                height(&rr),
+            ),
+            col,
+            DWRITE_TEXT_ALIGNMENT_LEADING,
+        );
+        if !row.detail.is_empty() {
+            let dr = rect(rr.right - trailing - c.px(4.0), rr.top, c.px(72.0), height(&rr));
+            p.text(
+                &row.detail,
+                &c.f.caption,
+                dr,
+                tokens::TEXT3,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            );
+        }
+        if row.chevron {
+            p.icon(
+                glyph::CHEVRON_RIGHT,
+                &c.f.icon10,
+                rect(rr.right - c.px(28.0), rr.top, c.px(24.0), height(&rr)),
+                tokens::TEXT2,
+            );
+        }
+        if c.focused(id) {
+            p.stroke_round(rr, c.px(4.0), c.accent, 2.0);
+        }
+    }
+}
+
+pub fn draw_sheet(p: &Painter, c: &Ctx) {
+    let Some(s) = &c.ix.sheet else { return };
+    let r = s.rect;
+    let (w, h) = (width(&r), height(&r));
+    let o = (r.left, r.top);
+    p.fill(rect(0.0, 0.0, w, h), tokens::SHEET);
+    p.fill(rect(0.0, 0.0, 1.0, h), tokens::SURFACE_BORDER);
+    let title = match s.kind {
+        SheetKind::Queue => format!(
+            "Queue · {} item{}",
+            c.st.queue.len(),
+            if c.st.queue.len() == 1 { "" } else { "s" }
+        ),
+        SheetKind::Settings => "Settings".to_string(),
+    };
+    p.text(
+        &title,
+        &c.f.title,
+        rect(c.px(20.0), c.px(8.0), w - c.px(80.0), c.px(36.0)),
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+    );
+    let body_top = c.px(SHEET_HEADER);
+    p.dc_clip(rect(0.0, body_top, w, h - body_top), || {
+        for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Sheet) {
+            let rr = offset(&ctl.rect, -o.0, -o.1);
+            match ctl.id {
+                Id::SheetRow(i) if s.kind == SheetKind::Queue => {
+                    let i = i as usize;
+                    let Some(e) = c.st.queue.get(i) else { continue };
+                    let current = c.st.queue_pos == Some(i);
+                    if let Some(fill) = button_fill(
+                        c.hovered(ctl.id) || c.hovered(Id::SheetRemove(i as u16)),
+                        c.pressed(ctl.id),
+                        true,
+                    ) {
+                        p.fill_round(rr, c.px(4.0), fill);
+                    }
+                    if current {
+                        p.fill_round(
+                            rect(rr.left, rr.top + c.px(10.0), c.px(3.0), height(&rr) - c.px(20.0)),
+                            c.px(1.5),
+                            c.accent,
+                        );
+                        p.icon(
+                            glyph::PLAYING,
+                            &c.f.icon10,
+                            rect(rr.left + c.px(8.0), rr.top, c.px(28.0), height(&rr)),
+                            c.accent,
+                        );
+                    } else {
+                        p.text(
+                            &(i + 1).to_string(),
+                            &c.f.caption,
+                            rect(rr.left + c.px(8.0), rr.top, c.px(28.0), height(&rr)),
+                            tokens::TEXT3,
+                            DWRITE_TEXT_ALIGNMENT_CENTER,
+                        );
+                    }
+                    let col = if current { tokens::TEXT } else { tokens::TEXT2 };
+                    p.text(
+                        &e.display(),
+                        &c.f.body,
+                        rect(rr.left + c.px(44.0), rr.top, width(&rr) - c.px(96.0), height(&rr)),
+                        col,
+                        DWRITE_TEXT_ALIGNMENT_LEADING,
+                    );
+                    focus_ring(p, c, ctl, o, c.px(4.0));
+                }
+                Id::SheetRemove(_) => {
+                    if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
+                        p.fill_round(rr, c.px(4.0), fill);
+                    }
+                    p.icon(glyph::REMOVE, &c.f.icon10, rr, tokens::TEXT2);
+                }
+                Id::SheetRow(i) => {
+                    let Some(row) = c.settings_rows.get(i as usize) else {
+                        continue;
+                    };
+                    draw_setting_row(p, c, ctl, row, rr);
+                }
+                _ => {}
+            }
+        }
+        if s.kind == SheetKind::Settings {
+            let mut y = body_top - s.scroll;
+            for row in c.settings_rows {
+                match row {
+                    SettingRow::Section(t) => {
+                        p.text(
+                            t,
+                            &c.f.body_strong,
+                            rect(c.px(20.0), y + c.px(10.0), w - c.px(40.0), c.px(24.0)),
+                            c.accent,
+                            DWRITE_TEXT_ALIGNMENT_LEADING,
+                        );
+                        y += c.px(36.0);
+                    }
+                    SettingRow::Text { text } => {
+                        p.text(
+                            text,
+                            &c.f.caption,
+                            rect(c.px(20.0), y, w - c.px(40.0), c.px(32.0)),
+                            tokens::TEXT2,
+                            DWRITE_TEXT_ALIGNMENT_LEADING,
+                        );
+                        y += c.px(32.0);
+                    }
+                    _ => y += c.px(SETTING_ROW),
+                }
+            }
+        }
+    });
+    for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Sheet) {
+        let rr = offset(&ctl.rect, -o.0, -o.1);
+        match ctl.id {
+            Id::SheetClose => draw_icon_button(p, c, ctl, o, glyph::CLOSE, c.f, 10),
+            Id::QueueLoop => {
+                let g = if c.st.loop_mode == LoopMode::One {
+                    glyph::REPEAT_ONE
+                } else {
+                    glyph::REPEAT_ALL
+                };
+                draw_icon_button(p, c, ctl, o, g, c.f, 16);
+                if c.st.loop_mode != LoopMode::Off {
+                    p.fill_round(
+                        rect(rr.left + c.px(14.0), rr.bottom - c.px(6.0), c.px(12.0), c.px(3.0)),
+                        c.px(1.5),
+                        c.accent,
+                    );
+                }
+            }
+            Id::QueueShuffle => {
+                draw_icon_button(p, c, ctl, o, glyph::SHUFFLE, c.f, 16);
+                if c.st.shuffle {
+                    p.fill_round(
+                        rect(rr.left + c.px(14.0), rr.bottom - c.px(6.0), c.px(12.0), c.px(3.0)),
+                        c.px(1.5),
+                        c.accent,
+                    );
+                }
+            }
+            Id::QueueClear => {
+                if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
+                    p.fill_round(rr, c.px(4.0), fill);
+                }
+                p.text("Clear", &c.f.body, rr, tokens::TEXT, DWRITE_TEXT_ALIGNMENT_CENTER);
+                focus_ring(p, c, ctl, o, c.px(4.0));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn draw_setting_row(p: &Painter, c: &Ctx, ctl: &Control, row: &SettingRow, rr: Rect) {
+    if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
+        p.fill_round(rr, c.px(4.0), fill);
+    }
+    match row {
+        SettingRow::Toggle { label, on, .. } => {
+            p.text(
+                label,
+                &c.f.body,
+                rect(rr.left + c.px(12.0), rr.top, width(&rr) - c.px(76.0), height(&rr)),
+                tokens::TEXT,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            );
+            let tw = c.px(40.0);
+            let th = c.px(20.0);
+            let t = rect(
+                rr.right - tw - c.px(12.0),
+                rr.top + (height(&rr) - th) / 2.0,
+                tw,
+                th,
+            );
+            if *on {
+                p.fill_round(t, th / 2.0, c.accent);
+                p.fill_circle(t.right - th / 2.0, t.top + th / 2.0, c.px(6.0), Color::black(0.9));
+            } else {
+                p.stroke_round(t, th / 2.0, tokens::TEXT2, 1.0);
+                p.fill_circle(t.left + th / 2.0, t.top + th / 2.0, c.px(5.0), tokens::TEXT2);
+            }
+        }
+        SettingRow::Choice { label, value, .. } => {
+            p.text(
+                label,
+                &c.f.body,
+                rect(rr.left + c.px(12.0), rr.top, width(&rr) * 0.45, height(&rr)),
+                tokens::TEXT,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            );
+            p.text(
+                value,
+                &c.f.body,
+                rect(
+                    rr.left + width(&rr) * 0.45,
+                    rr.top,
+                    width(&rr) * 0.55 - c.px(32.0),
+                    height(&rr),
+                ),
+                tokens::TEXT2,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            );
+            p.icon(
+                glyph::CHEVRON_RIGHT,
+                &c.f.icon10,
+                rect(rr.right - c.px(28.0), rr.top, c.px(24.0), height(&rr)),
+                tokens::TEXT2,
+            );
+        }
+        SettingRow::Button { label, primary, .. } => {
+            let col = if *primary { c.accent } else { tokens::TEXT };
+            p.text(
+                label,
+                &c.f.body_strong,
+                rect(rr.left + c.px(12.0), rr.top, width(&rr) - c.px(24.0), height(&rr)),
+                col,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            );
+        }
+        _ => {}
+    }
+    focus_ring(p, c, ctl, (0.0, 0.0), c.px(4.0));
+}
+
+pub fn draw_tooltip(p: &Painter, c: &Ctx, text: &str, w: f32, h: f32) {
+    p.fill_round(rect(0.0, 0.0, w, h), c.px(4.0), tokens::SURFACE);
+    p.stroke_round(
+        rect(0.5, 0.5, w - 1.0, h - 1.0),
+        c.px(4.0),
+        tokens::SURFACE_BORDER,
+        1.0,
+    );
+    p.text(
+        text,
+        &c.f.caption,
+        rect(c.px(8.0), 0.0, w - c.px(16.0), h),
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_CENTER,
+    );
+}
+
+/// The mini player's hover layer (plans/02-ui.md §9). Origin (0, 0), full window.
+pub fn draw_mini(p: &Painter, c: &Ctx, hovered: bool) {
+    let pos = shown_position(c.st, c.ix);
+    let frac = if c.st.duration > 0.0 {
+        (pos / c.st.duration).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    if hovered {
+        p.fill(rect(0.0, 0.0, c.w, c.h), Color::black(0.45));
+        for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Mini) {
+            let r = ctl.rect;
+            match ctl.id {
+                Id::MiniSeek => {}
+                Id::MiniPlay => {
+                    let fill = if c.pressed(ctl.id) {
+                        tokens::PLAY_PRESSED
+                    } else if c.hovered(ctl.id) {
+                        tokens::PLAY_HOVER
+                    } else {
+                        tokens::PLAY_REST
+                    };
+                    p.fill_circle(
+                        (r.left + r.right) / 2.0,
+                        (r.top + r.bottom) / 2.0,
+                        width(&r) / 2.0,
+                        fill,
+                    );
+                    p.icon(
+                        if c.st.paused { glyph::PLAY } else { glyph::PAUSE },
+                        &c.f.icon20,
+                        r,
+                        tokens::TEXT,
+                    );
+                }
+                Id::MiniPrev => draw_icon_button(p, c, ctl, (0.0, 0.0), glyph::PREV, c.f, 16),
+                Id::MiniNext => draw_icon_button(p, c, ctl, (0.0, 0.0), glyph::NEXT, c.f, 16),
+                Id::MiniBack => draw_icon_button(p, c, ctl, (0.0, 0.0), glyph::BACK_TO_WINDOW, c.f, 10),
+                Id::MiniClose => draw_icon_button(p, c, ctl, (0.0, 0.0), glyph::CLOSE, c.f, 10),
+                _ => {}
+            }
+        }
+        let th = if c.hovered(Id::MiniSeek) || matches!(c.ix.drag, Some(Drag::MiniSeek(_))) {
+            c.px(6.0)
+        } else {
+            c.px(3.0)
+        };
+        p.fill(rect(0.0, c.h - th, c.w, th), tokens::SEEK_TRACK);
+        p.fill(rect(0.0, c.h - th, c.w * frac, th), c.accent);
+    } else {
+        let th = c.px(3.0);
+        p.fill(rect(0.0, c.h - th, c.w * frac, th), c.accent.alpha(0.9));
+    }
+}
+
+#[allow(dead_code)]
+pub fn mini_seek_time(c: &Ctx, x: f32) -> f64 {
+    ((x / c.w.max(1.0)).clamp(0.0, 1.0) as f64) * c.st.duration
+}

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod errors;
+pub mod filetypes;
 pub mod format;
 pub mod lang;
 pub mod log;

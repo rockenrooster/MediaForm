@@ -1,4 +1,5 @@
-//! Private window messages.
+//! Private window messages. Some ids are reserved for later milestones.
+#![allow(dead_code)]
 
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 

@@ -23,6 +23,8 @@ unsafe_op_in_unsafe_fn = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
 new_without_default = "allow"
+# Nested ifs often read better than let-chains here.
+collapsible_if = "allow"
 
 # Starting point taken from FastTaskMgr; M5.6 measures "s" against 3 and records the choice.
 [profile.release]

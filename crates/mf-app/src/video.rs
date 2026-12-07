@@ -162,6 +162,7 @@ impl VideoOutput {
         self.shared.want_first_frame.store(true, Ordering::SeqCst);
     }
 
+    #[allow(dead_code)] // device-loss recovery and the mini player (M5, M7.6)
     pub fn redraw(&self) {
         self.shared.signal(|s| s.redraw = true);
     }
