@@ -1,0 +1,18 @@
+ok    engine load: <repo>\engine\bin\libmpv-2.dll (client API 2.7) in 11.8 ms
+ok    engine start: create 0.9 ms, options 0.2 ms, initialize 1.1 ms
+ok    log messages: 17 start-up lines received
+info  enabled features: amf build-date cplugins cuda-hwaccel cuda-interop d3d-hwaccel d3d11 d3d9-hwaccel debug dos-paths dxgi-debug-d3d11 egl-angle egl-angle-win32 ffmpeg ffnvcodec gl gl-dxinterop gl-dxinterop-d3d9 gl-win32 glob glob-win32 iconv javascript jpeg lcms2 libarchive libass libavdevice libbluray libcurl libplacebo luajit sdl2-gamepad shaderc sixel spirv-cross subrandr uchardet vaapi vaapi-win32 vapoursynth vector vk-khr-display vulkan wasapi win32 win32-desktop win32-smtc win32-threads zimg zimg-st428 zlib
+info  mpv-version: mpv v0.42.0-269-gafd386480
+info  ffmpeg-version: N-129635-g8f9c58449
+info  libass-version: 24137728
+info  mpv-configuration: -Dprefix=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/build64/install/x86_64-w64-mingw32 -Dlibdir=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/build64/install/x86_64-w64-mingw32/lib -Ddefault_library=shared -Dprefer_static=true -Dgpl=false -Ddebug=true -Db_ndebug=true -Doptimization=3 -Db_…
+info  licence: no -Dgpl=true in the configuration
+ok    layout: node round trip: Map([("text", String("MediaForm é 日本")), ("list", Array([Int64(-42), Double(0.25), Flag(true)])), ("inner", Map([("k", String("v"))]))])
+ok    layout: property event: Some(Array([String("a"), Int64(7)]))
+ok    layout: command result: expand-path returned a string (0 chars)
+ok    layout: end-file event: Some((Error, -13))
+ok    video device (cold): AMD Radeon RX 9070 XT FL12_1 in 61.1 ms; render context gpu-next in 63.9 ms
+ok    first frame (cold shader cache): file loaded 4.9 ms, first frame 174.3 ms after loadfile; hwdec-current=d3d11va
+ok    video device (warm): AMD Radeon RX 9070 XT FL12_1 in 35.2 ms; render context gpu-next in 53.8 ms
+ok    first frame (warm shader cache): file loaded 2.9 ms, first frame 43.7 ms after loadfile; hwdec-current=d3d11va
+0 check(s) failed

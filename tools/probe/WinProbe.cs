@@ -1,0 +1,95 @@
+// Window helpers for the PowerShell test scripts (loaded with Add-Type). Development tool only.
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class WinProbe
+{
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessageW(string s);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
+
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+
+    public static IntPtr Find(string title) { return FindWindowW("MediaForm.Main", title); }
+
+    public static uint Dump(IntPtr h)
+    {
+        uint m = RegisterWindowMessageW("MediaForm.Dump");
+        return (uint)SendMessageW(h, m, IntPtr.Zero, IntPtr.Zero).ToInt64();
+    }
+
+    public static void Key(IntPtr h, int vk)
+    {
+        PostMessageW(h, 0x0100, (IntPtr)vk, IntPtr.Zero); // WM_KEYDOWN
+        PostMessageW(h, 0x0101, (IntPtr)vk, (IntPtr)unchecked((int)0xC0000001)); // WM_KEYUP
+    }
+
+    public static void Resize(IntPtr h, int x, int y, int w, int hh)
+    {
+        SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0004 | 0x0010); // NOZORDER | NOACTIVATE
+    }
+
+    // Client area through PrintWindow with PW_RENDERFULLCONTENT.
+    public static Bitmap CapturePrint(IntPtr h)
+    {
+        RECT wr; GetWindowRect(h, out wr);
+        int w = wr.Right - wr.Left, hh = wr.Bottom - wr.Top;
+        var bmp = new Bitmap(w, hh, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            IntPtr dc = g.GetHdc();
+            PrintWindow(h, dc, 2);
+            g.ReleaseHdc(dc);
+        }
+        return bmp;
+    }
+
+    // Client area copied from the screen (the window must be visible and on top).
+    public static Bitmap CaptureScreen(IntPtr h)
+    {
+        RECT cr; GetClientRect(h, out cr);
+        POINT p = new POINT(); ClientToScreen(h, ref p);
+        int w = cr.Right - cr.Left, hh = cr.Bottom - cr.Top;
+        var bmp = new Bitmap(Math.Max(1, w), Math.Max(1, hh), PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            IntPtr dst = g.GetHdc();
+            IntPtr src = GetDC(IntPtr.Zero);
+            BitBlt(dst, 0, 0, w, hh, src, p.X, p.Y, 0x00CC0020 | 0x40000000); // SRCCOPY | CAPTUREBLT
+            ReleaseDC(IntPtr.Zero, src);
+            g.ReleaseHdc(dst);
+        }
+        return bmp;
+    }
+
+    // Mean colour and the share of near-black pixels on a sparse grid.
+    public static string Stats(Bitmap b)
+    {
+        long r = 0, g = 0, bl = 0, n = 0, dark = 0;
+        for (int y = 2; y < b.Height; y += 7)
+            for (int x = 2; x < b.Width; x += 7)
+            {
+                var c = b.GetPixel(x, y);
+                r += c.R; g += c.G; bl += c.B; n++;
+                if (c.R < 12 && c.G < 12 && c.B < 12) dark++;
+            }
+        if (n == 0) return "empty";
+        return string.Format("mean=({0},{1},{2}) dark={3:P0}", r / n, g / n, bl / n, (double)dark / n);
+    }
+}

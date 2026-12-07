@@ -1,0 +1,556 @@
+//! The interface's graphics (plans/02-ui.md §3): its own D3D11 device, Direct2D, DirectWrite and a
+//! DirectComposition tree on the window. Layers are composition surfaces redrawn only when dirty.
+//! All coordinates are physical pixels; the Direct2D context always runs at 96 DPI.
+
+use windows::Foundation::Numerics::Matrix3x2;
+use windows::Win32::Foundation::{HMODULE, HWND, POINT};
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
+};
+use windows::Win32::Graphics::Direct2D::{
+    D2D1_ANTIALIAS_MODE_ALIASED, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_OPTIONS_NONE,
+    D2D1_BITMAP_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_NONE,
+    D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+    D2D1CreateFactory, ID2D1Bitmap1, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, ID2D1SolidColorBrush,
+};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
+};
+use windows::Win32::Graphics::DirectComposition::{
+    DCompositionCreateDevice3, IDCompositionDesktopDevice, IDCompositionSurface, IDCompositionTarget,
+    IDCompositionVisual2,
+};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
+    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT,
+    DWRITE_TEXT_METRICS, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+    DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
+};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM};
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::core::{Interface, Result, w};
+
+pub type Rect = D2D_RECT_F;
+
+pub fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect {
+        left: x,
+        top: y,
+        right: x + w,
+        bottom: y + h,
+    }
+}
+
+pub fn contains(r: &Rect, x: f32, y: f32) -> bool {
+    x >= r.left && x < r.right && y >= r.top && y < r.bottom
+}
+
+/// sRGB colour with straight alpha.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Color {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl Color {
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Color {
+        Color {
+            r: r as f32 / 255.0,
+            g: g as f32 / 255.0,
+            b: b as f32 / 255.0,
+            a: 1.0,
+        }
+    }
+    pub const fn white(a: f32) -> Color {
+        Color {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+            a,
+        }
+    }
+    pub const fn black(a: f32) -> Color {
+        Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a,
+        }
+    }
+    pub const fn alpha(self, a: f32) -> Color {
+        Color { a, ..self }
+    }
+    pub fn d2d(self) -> D2D1_COLOR_F {
+        D2D1_COLOR_F {
+            r: self.r,
+            g: self.g,
+            b: self.b,
+            a: self.a,
+        }
+    }
+}
+
+pub const TRANSPARENT: D2D1_COLOR_F = D2D1_COLOR_F {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.0,
+};
+
+pub struct Gfx {
+    pub d3d: ID3D11Device,
+    pub d2d_factory: ID2D1Factory1,
+    pub d2d: ID2D1Device,
+    pub dcomp: IDCompositionDesktopDevice,
+    pub target: IDCompositionTarget,
+    pub root: IDCompositionVisual2,
+    pub dwrite: IDWriteFactory,
+    pub warp: bool,
+}
+
+fn create_ui_device() -> Result<(ID3D11Device, bool)> {
+    let mut last = None;
+    for (driver, warp) in [(D3D_DRIVER_TYPE_HARDWARE, false), (D3D_DRIVER_TYPE_WARP, true)] {
+        let mut device = None;
+        // SAFETY: out-pointer to a local.
+        let r = unsafe {
+            D3D11CreateDevice(
+                None,
+                driver,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        };
+        match (r, device) {
+            (Ok(()), Some(d)) => return Ok((d, warp)),
+            (Err(e), _) => last = Some(e),
+            _ => {}
+        }
+    }
+    Err(last.unwrap_or_else(windows::core::Error::empty))
+}
+
+impl Gfx {
+    pub fn new(hwnd: HWND) -> Result<Gfx> {
+        let (d3d, warp) = create_ui_device()?;
+        // SAFETY: COM calls on freshly created objects, on the UI thread.
+        unsafe {
+            let dxgi: IDXGIDevice = d3d.cast()?;
+            let d2d_factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let d2d = d2d_factory.CreateDevice(&dxgi)?;
+            let dcomp: IDCompositionDesktopDevice = DCompositionCreateDevice3(&d2d)?;
+            let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
+            let root = dcomp.CreateVisual()?;
+            target.SetRoot(&root)?;
+            let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            Ok(Gfx {
+                d3d,
+                d2d_factory,
+                d2d,
+                dcomp,
+                target,
+                root,
+                dwrite,
+                warp,
+            })
+        }
+    }
+
+    pub fn visual(&self) -> Result<IDCompositionVisual2> {
+        // SAFETY: COM call on the UI thread.
+        unsafe { self.dcomp.CreateVisual() }
+    }
+
+    pub fn commit(&self) {
+        // SAFETY: COM call on the UI thread.
+        let _ = unsafe { self.dcomp.Commit() };
+    }
+
+    pub fn text_format(
+        &self,
+        family: &str,
+        size: f32,
+        weight: DWRITE_FONT_WEIGHT,
+    ) -> Result<IDWriteTextFormat> {
+        let fam = mf_win::to_wide(family);
+        // SAFETY: NUL-terminated strings alive for the call.
+        unsafe {
+            let f = self.dwrite.CreateTextFormat(
+                windows::core::PCWSTR(fam.as_ptr()),
+                None,
+                weight,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size.max(1.0),
+                w!("en-us"),
+            )?;
+            f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+            let sign = self.dwrite.CreateEllipsisTrimmingSign(&f)?;
+            let trimming = DWRITE_TRIMMING {
+                granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                delimiter: 0,
+                delimiterCount: 0,
+            };
+            f.SetTrimming(&trimming, &sign)?;
+            Ok(f)
+        }
+    }
+
+    /// Width of `text` in `format`, in pixels.
+    pub fn measure(&self, text: &str, format: &IDWriteTextFormat) -> f32 {
+        let w: Vec<u16> = text.encode_utf16().collect();
+        // SAFETY: the slice lives for the call.
+        unsafe {
+            match self.dwrite.CreateTextLayout(&w, format, 100_000.0, 1000.0) {
+                Ok(layout) => {
+                    let mut m = DWRITE_TEXT_METRICS::default();
+                    if layout.GetMetrics(&mut m).is_ok() {
+                        m.widthIncludingTrailingWhitespace
+                    } else {
+                        0.0
+                    }
+                }
+                Err(_) => 0.0,
+            }
+        }
+    }
+}
+
+/// The root's children in a fixed z-order. Every insertion names a neighbour, so DirectComposition's
+/// rule for a null reference (`insertAbove = TRUE` puts the visual at the *bottom*) never applies.
+#[derive(Default)]
+pub struct Stack {
+    children: Vec<(u32, IDCompositionVisual2)>,
+}
+
+impl Stack {
+    pub fn is_attached(&self, v: &IDCompositionVisual2) -> bool {
+        self.children.iter().any(|(_, c)| c == v)
+    }
+
+    /// Shows or hides `v` at depth `z` (higher is nearer the viewer).
+    pub fn set(&mut self, parent: &IDCompositionVisual2, v: &IDCompositionVisual2, z: u32, on: bool) {
+        let present = self.is_attached(v);
+        if on == present {
+            return;
+        }
+        // SAFETY: composition calls on the UI thread.
+        unsafe {
+            if !on {
+                let _ = parent.RemoveVisual(v);
+                self.children.retain(|(_, c)| c != v);
+                return;
+            }
+            let below = self
+                .children
+                .iter()
+                .filter(|(cz, _)| *cz <= z)
+                .max_by_key(|(cz, _)| *cz)
+                .map(|(_, c)| c.clone());
+            let above = self
+                .children
+                .iter()
+                .filter(|(cz, _)| *cz > z)
+                .min_by_key(|(cz, _)| *cz)
+                .map(|(_, c)| c.clone());
+            let r = match (below, above) {
+                (Some(b), _) => parent.AddVisual(v, true, &b),
+                (None, Some(a)) => parent.AddVisual(v, false, &a),
+                (None, None) => parent.AddVisual(v, true, None),
+            };
+            if r.is_ok() {
+                self.children.push((z, v.clone()));
+            }
+        }
+    }
+}
+
+/// A composition visual with one surface of its own size.
+pub struct Layer {
+    pub visual: IDCompositionVisual2,
+    surface: Option<IDCompositionSurface>,
+    pub w: u32,
+    pub h: u32,
+    pub dirty: bool,
+    pub attached: bool,
+}
+
+impl Layer {
+    pub fn new(gfx: &Gfx) -> Result<Layer> {
+        Ok(Layer {
+            visual: gfx.visual()?,
+            surface: None,
+            w: 0,
+            h: 0,
+            dirty: true,
+            attached: false,
+        })
+    }
+
+    /// Sizes the surface (recreated only when the size changes).
+    pub fn set_size(&mut self, gfx: &Gfx, w: u32, h: u32) -> Result<()> {
+        if w == self.w && h == self.h && self.surface.is_some() {
+            return Ok(());
+        }
+        self.w = w;
+        self.h = h;
+        self.dirty = true;
+        if w == 0 || h == 0 {
+            self.surface = None;
+            // SAFETY: COM call on the UI thread.
+            unsafe { self.visual.SetContent(None)? };
+            return Ok(());
+        }
+        // SAFETY: COM calls on the UI thread.
+        unsafe {
+            let s =
+                gfx.dcomp
+                    .CreateSurface(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
+            self.visual.SetContent(&s)?;
+            self.surface = Some(s);
+        }
+        Ok(())
+    }
+
+    pub fn set_offset(&self, x: f32, y: f32) {
+        // SAFETY: COM calls on the UI thread.
+        unsafe {
+            let _ = self.visual.SetOffsetX2(x);
+            let _ = self.visual.SetOffsetY2(y);
+        }
+    }
+
+    /// Redraws the whole surface: clears it to transparent, then calls `f` with a context whose
+    /// origin is the surface's top-left corner.
+    pub fn draw(&mut self, f: impl FnOnce(&Painter)) -> Result<()> {
+        self.dirty = false;
+        let Some(surface) = &self.surface else {
+            return Ok(());
+        };
+        let mut offset = POINT::default();
+        // SAFETY: BeginDraw/EndDraw pairing on the UI thread; drawing is clipped to our rectangle
+        // inside the atlas at `offset`.
+        unsafe {
+            let dc: ID2D1DeviceContext = surface.BeginDraw(None, &mut offset)?;
+            dc.SetDpi(96.0, 96.0);
+            dc.SetTransform(&Matrix3x2::translation(offset.x as f32, offset.y as f32));
+            dc.PushAxisAlignedClip(
+                &rect(0.0, 0.0, self.w as f32, self.h as f32),
+                D2D1_ANTIALIAS_MODE_ALIASED,
+            );
+            dc.Clear(Some(&TRANSPARENT));
+            dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            dc.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            let brush = dc.CreateSolidColorBrush(&Color::white(1.0).d2d(), None)?;
+            let painter = Painter {
+                dc: &dc,
+                brush,
+                origin: (offset.x as f32, offset.y as f32),
+            };
+            f(&painter);
+            dc.PopAxisAlignedClip();
+            surface.EndDraw()?;
+        }
+        Ok(())
+    }
+}
+
+/// Drawing helpers over a Direct2D context.
+pub struct Painter<'a> {
+    pub dc: &'a ID2D1DeviceContext,
+    brush: ID2D1SolidColorBrush,
+    origin: (f32, f32),
+}
+
+impl Painter<'_> {
+    fn brush(&self, c: Color) -> &ID2D1SolidColorBrush {
+        // SAFETY: COM call on the UI thread.
+        unsafe { self.brush.SetColor(&c.d2d()) };
+        &self.brush
+    }
+
+    pub fn fill(&self, r: Rect, c: Color) {
+        // SAFETY: drawing inside BeginDraw/EndDraw.
+        unsafe { self.dc.FillRectangle(&r, self.brush(c)) };
+    }
+
+    pub fn fill_round(&self, r: Rect, radius: f32, c: Color) {
+        let rr = D2D1_ROUNDED_RECT {
+            rect: r,
+            radiusX: radius,
+            radiusY: radius,
+        };
+        // SAFETY: drawing inside BeginDraw/EndDraw.
+        unsafe { self.dc.FillRoundedRectangle(&rr, self.brush(c)) };
+    }
+
+    pub fn stroke_round(&self, r: Rect, radius: f32, c: Color, width: f32) {
+        let rr = D2D1_ROUNDED_RECT {
+            rect: r,
+            radiusX: radius,
+            radiusY: radius,
+        };
+        // SAFETY: drawing inside BeginDraw/EndDraw.
+        unsafe { self.dc.DrawRoundedRectangle(&rr, self.brush(c), width, None) };
+    }
+
+    pub fn fill_circle(&self, cx: f32, cy: f32, radius: f32, c: Color) {
+        let e = windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+            point: windows::Foundation::Numerics::Vector2 { x: cx, y: cy },
+            radiusX: radius,
+            radiusY: radius,
+        };
+        // SAFETY: drawing inside BeginDraw/EndDraw.
+        unsafe { self.dc.FillEllipse(&e, self.brush(c)) };
+    }
+
+    pub fn stroke_circle(&self, cx: f32, cy: f32, radius: f32, c: Color, width: f32) {
+        let e = windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+            point: windows::Foundation::Numerics::Vector2 { x: cx, y: cy },
+            radiusX: radius,
+            radiusY: radius,
+        };
+        // SAFETY: drawing inside BeginDraw/EndDraw.
+        unsafe { self.dc.DrawEllipse(&e, self.brush(c), width, None) };
+    }
+
+    pub fn line(&self, x0: f32, y0: f32, x1: f32, y1: f32, c: Color, width: f32) {
+        use windows::Foundation::Numerics::Vector2;
+        // SAFETY: drawing inside BeginDraw/EndDraw.
+        unsafe {
+            self.dc.DrawLine(
+                Vector2 { x: x0, y: y0 },
+                Vector2 { x: x1, y: y1 },
+                self.brush(c),
+                width,
+                None,
+            )
+        };
+    }
+
+    /// Text in `r`, vertically centred, trimmed with an ellipsis.
+    pub fn text(&self, s: &str, format: &IDWriteTextFormat, r: Rect, c: Color, align: DWRITE_TEXT_ALIGNMENT) {
+        if s.is_empty() {
+            return;
+        }
+        let w: Vec<u16> = s.encode_utf16().collect();
+        // SAFETY: drawing inside BeginDraw/EndDraw; the slice lives for the call.
+        unsafe {
+            let _ = format.SetTextAlignment(align);
+            self.dc.DrawText(
+                &w,
+                format,
+                &r,
+                self.brush(c),
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+    }
+
+    /// One glyph of the icon font, centred in `r`.
+    pub fn icon(&self, glyph: char, format: &IDWriteTextFormat, r: Rect, c: Color) {
+        let mut buf = [0u16; 2];
+        let w = glyph.encode_utf16(&mut buf);
+        // SAFETY: drawing inside BeginDraw/EndDraw.
+        unsafe {
+            let _ =
+                format.SetTextAlignment(windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT_CENTER);
+            self.dc.DrawText(
+                w,
+                format,
+                &r,
+                self.brush(c),
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+    }
+
+    /// A vertical gradient from `top` to `bottom` filling `r`.
+    pub fn vgradient(&self, r: Rect, top: Color, bottom: Color) {
+        let stops = [
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: top.d2d(),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: bottom.d2d(),
+            },
+        ];
+        // SAFETY: resources created and used inside BeginDraw/EndDraw.
+        unsafe {
+            let rt: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget = self.dc;
+            if let Ok(collection) =
+                rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            {
+                let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: windows::Foundation::Numerics::Vector2 { x: r.left, y: r.top },
+                    endPoint: windows::Foundation::Numerics::Vector2 {
+                        x: r.left,
+                        y: r.bottom,
+                    },
+                };
+                if let Ok(b) = rt.CreateLinearGradientBrush(&props, None, &collection) {
+                    self.dc.FillRectangle(&r, &b);
+                }
+            }
+        }
+    }
+
+    /// Draws premultiplied BGRA pixels into `dest`.
+    pub fn bitmap_bgra(&self, pixels: &[u8], w: u32, h: u32, stride: u32, dest: Rect, opacity: f32) {
+        if let Some(bmp) = self.make_bitmap(pixels, w, h, stride) {
+            // SAFETY: drawing inside BeginDraw/EndDraw.
+            unsafe {
+                self.dc.DrawBitmap(
+                    &bmp,
+                    Some(&dest),
+                    opacity,
+                    windows::Win32::Graphics::Direct2D::D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                    None,
+                    None,
+                )
+            };
+        }
+    }
+
+    pub fn make_bitmap(&self, pixels: &[u8], w: u32, h: u32, stride: u32) -> Option<ID2D1Bitmap1> {
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+            colorContext: std::mem::ManuallyDrop::new(None),
+        };
+        // SAFETY: `pixels` holds `h` rows of `stride` bytes.
+        unsafe {
+            self.dc
+                .CreateBitmap(
+                    windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U { width: w, height: h },
+                    Some(pixels.as_ptr().cast()),
+                    stride,
+                    &props,
+                )
+                .ok()
+        }
+    }
+
+    pub fn origin(&self) -> (f32, f32) {
+        self.origin
+    }
+}

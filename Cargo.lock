@@ -86,6 +86,8 @@ dependencies = [
  "mf-core",
  "mf-engine",
  "mf-win",
+ "serde",
+ "serde_json",
  "windows",
  "windows-core",
 ]

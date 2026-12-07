@@ -2,8 +2,18 @@
 //! updater's rules. No window, no Direct3D, and no `unsafe`.
 #![forbid(unsafe_code)]
 
+pub mod errors;
+pub mod format;
+pub mod lang;
+pub mod log;
 pub mod options;
 pub mod paths;
+pub mod player;
+pub mod props;
+pub mod state;
 
 pub use options::{EngineConfig, OptionSpec, StartError, Started, start_core, startup_options};
 pub use paths::{Paths, dev_instance};
+pub use player::{OpenMode, Player};
+pub use props::Prop;
+pub use state::{Effect, LoopMode, MediaKind, Phase, PlayerState, Track, reduce};

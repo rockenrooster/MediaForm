@@ -1,0 +1,222 @@
+//! The engine session: observers, the event pump, and asynchronous commands (plans/01-engine.md
+//! §6–§7). After start-up the UI thread only uses the asynchronous calls (PLAN D8); the synchronous
+//! ones are reachable through `blocking`, which asserts in debug builds when called on that thread.
+
+use std::thread::ThreadId;
+
+use mf_engine::{Event, Handle, MpvError, Node};
+
+use crate::props::{ALL, Prop};
+
+/// Reply ids at or above this value belong to commands; below it, to observed properties.
+const FIRST_REPLY: u64 = 1000;
+
+pub struct Player {
+    handle: Handle,
+    next_reply: u64,
+    ui_thread: Option<ThreadId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenMode {
+    /// Stop what is playing and play this.
+    Replace,
+    /// Add to the end of the queue.
+    Append,
+}
+
+impl Player {
+    /// Wraps a started core and registers the observers.
+    pub fn new(handle: Handle) -> Result<Player, MpvError> {
+        for p in ALL {
+            handle.observe_property(p as u64, p.name(), p.format())?;
+        }
+        Ok(Player {
+            handle,
+            next_reply: FIRST_REPLY,
+            ui_thread: None,
+        })
+    }
+
+    /// From now on, synchronous calls on the current thread are a bug (checked in debug builds).
+    pub fn bind_ui_thread(&mut self) {
+        self.ui_thread = Some(std::thread::current().id());
+    }
+
+    fn on_ui_thread(&self) -> bool {
+        self.ui_thread == Some(std::thread::current().id())
+    }
+
+    /// A synchronous call. Not for the UI thread after start-up.
+    pub fn blocking<T>(&self, f: impl FnOnce(&Handle) -> T) -> T {
+        debug_assert!(
+            !self.on_ui_thread(),
+            "blocking engine call on the UI thread (PLAN D8)"
+        );
+        f(&self.handle)
+    }
+
+    /// A synchronous call that is known to return at once (reading a cached property, development
+    /// dumps). Use sparingly and say why.
+    pub fn blocking_allowed<T>(&self, _why: &str, f: impl FnOnce(&Handle) -> T) -> T {
+        f(&self.handle)
+    }
+
+    /// A clone of the handle for another thread (the render thread, the thumbnail worker).
+    pub fn handle_for_thread(&self) -> Handle {
+        self.handle.clone()
+    }
+
+    /// All events waiting now (never blocks).
+    pub fn drain(&mut self) -> Vec<Event> {
+        let mut out = Vec::new();
+        while let Some(ev) = self.handle.wait_event(0.0) {
+            out.push(ev);
+            if out.len() >= 4096 {
+                break;
+            }
+        }
+        out
+    }
+
+    fn reply(&mut self) -> u64 {
+        self.next_reply += 1;
+        self.next_reply
+    }
+
+    /// An asynchronous command; a failure arrives later as a command reply with an error.
+    pub fn command(&mut self, args: &[&str]) -> u64 {
+        let id = self.reply();
+        let _ = self.handle.command_async(id, args);
+        id
+    }
+
+    pub fn set(&mut self, name: &str, value: Node) -> u64 {
+        let id = self.reply();
+        let _ = self.handle.set_property_async(id, name, &value);
+        id
+    }
+
+    pub fn set_str(&mut self, name: &str, value: &str) -> u64 {
+        self.set(name, Node::str(value))
+    }
+
+    /// Asks for a property; the value arrives as `Event::GetPropertyReply`.
+    pub fn request(&mut self, name: &str) -> u64 {
+        let id = self.reply();
+        let _ = self.handle.get_property_async(id, name, mf_engine::Format::Node);
+        id
+    }
+
+    pub fn request_position(&mut self) -> u64 {
+        let id = self.reply();
+        let _ = self
+            .handle
+            .get_property_async(id, "time-pos", mf_engine::Format::Double);
+        id
+    }
+
+    /// Opens files. With more than one file the queue is exactly those files (the folder is not
+    /// added); with one, the folder's files of the same kind are queued when the setting is on.
+    pub fn open(&mut self, paths: &[String], mode: OpenMode) {
+        let Some(first) = paths.first() else { return };
+        let several = paths.len() > 1;
+        match mode {
+            OpenMode::Replace => {
+                if several {
+                    self.command(&["loadfile", first, "replace", "-1", "autocreate-playlist=no"]);
+                } else {
+                    self.command(&["loadfile", first, "replace"]);
+                }
+                for p in &paths[1..] {
+                    self.command(&["loadfile", p, "append"]);
+                }
+            }
+            OpenMode::Append => {
+                for p in paths {
+                    self.command(&["loadfile", p, "append+play"]);
+                }
+            }
+        }
+    }
+
+    pub fn set_pause(&mut self, pause: bool) {
+        self.set("pause", Node::Flag(pause));
+    }
+
+    pub fn seek_absolute(&mut self, seconds: f64, exact: bool) -> u64 {
+        let t = format!("{:.3}", seconds.max(0.0));
+        self.command(&[
+            "seek",
+            &t,
+            if exact {
+                "absolute+exact"
+            } else {
+                "absolute+keyframes"
+            },
+        ])
+    }
+
+    pub fn seek_relative(&mut self, delta: f64) -> u64 {
+        let t = format!("{delta:.3}");
+        self.command(&["seek", &t, "relative"])
+    }
+
+    pub fn seek_percent(&mut self, percent: f64) -> u64 {
+        let t = format!("{:.3}", percent.clamp(0.0, 100.0));
+        self.command(&["seek", &t, "absolute-percent"])
+    }
+
+    pub fn set_volume(&mut self, volume: f64) {
+        self.set("volume", Node::Double(volume.clamp(0.0, 100.0).round()));
+    }
+
+    pub fn set_mute(&mut self, mute: bool) {
+        self.set("mute", Node::Flag(mute));
+    }
+
+    pub fn set_speed(&mut self, speed: f64) {
+        self.set("speed", Node::Double(speed));
+    }
+
+    pub fn next(&mut self) {
+        self.command(&["playlist-next"]);
+    }
+
+    pub fn prev(&mut self) {
+        self.command(&["playlist-prev"]);
+    }
+
+    pub fn play_index(&mut self, index: usize) {
+        let i = index.to_string();
+        self.command(&["playlist-play-index", &i]);
+    }
+
+    pub fn frame_step(&mut self, forward: bool) {
+        self.command(&[if forward { "frame-step" } else { "frame-back-step" }]);
+    }
+
+    pub fn set_track(&mut self, kind: &str, id: Option<i64>) {
+        let prop = match kind {
+            "audio" => "aid",
+            "sub" => "sid",
+            _ => "vid",
+        };
+        match id {
+            Some(i) => self.set(prop, Node::Int64(i)),
+            None => self.set_str(prop, "no"),
+        };
+    }
+
+    pub fn set_hwdec(&mut self, on: bool) {
+        self.set_str("hwdec", if on { "auto" } else { "no" });
+    }
+
+    pub fn stop(&mut self) {
+        self.command(&["stop"]);
+    }
+
+    pub fn observes(&self, p: Prop) -> bool {
+        ALL.contains(&p)
+    }
+}

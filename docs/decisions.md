@@ -34,3 +34,17 @@ created; hardware decoding engaged as `d3d11va` (zero-copy on our device); first
 **DEC-005 — Dev profile.** Dependencies build at `opt-level = 1` in the dev profile so engine-backed tests
 and the windowed app are usable in debug builds. Release settings are unchanged (PLAN §5.1 of
 plans/03-platform-release.md).
+
+**DEC-006 — Three swap-chain buffers.** With two, `Present(1)` blocks for a vblank whenever the next buffer
+is still on screen; the engine's VO thread waits for `report_swap` and 4K60 fell to 30 fps with every drop
+counter at 0. Three buffers (one shown, one queued, one drawn) give a full 60 fps on 1080p60 and 2160p60
+(scoreboard `2026-12-07-M0-spike`). The render thread logs updates, frames and presents every 5 s.
+
+**DEC-007 — Screenshot method.** `PrintWindow` with `PW_RENDERFULLCONTENT` captures the composition layers
+and the video swap chain, and works when the window is not in front; the test tools use it
+(`tools/probe/WinProbe.cs`). G0.3 passed: D5 is confirmed as planned (render API, D3D11, `gpu-next`,
+MediaForm's own composition swap chain); no fallback rung was needed.
+
+**DEC-008 — Spike code kept.** The M0.3 spike was written as the start of the real `MediaForm.exe` (window
+plumbing, composition, render thread, engine start-up) rather than thrown away; M2 replaces its overlay with
+the interface.

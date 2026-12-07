@@ -1,0 +1,611 @@
+//! `PlayerState` and the pure reducer that rebuilds it from engine events (plans/01-engine.md §6).
+
+use std::path::PathBuf;
+
+use mf_engine::{EndReason, Event, Node};
+
+use crate::props::Prop;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Phase {
+    /// The engine has not reported yet.
+    #[default]
+    Starting,
+    /// Nothing loaded.
+    Idle,
+    Loading,
+    Playing,
+    Paused,
+    /// The last item finished; its last frame stays on screen.
+    Ended,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum MediaKind {
+    #[default]
+    Video,
+    Audio,
+    Image,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum LoopMode {
+    #[default]
+    Off,
+    One,
+    All,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Track {
+    pub id: i64,
+    pub kind: String,
+    pub title: String,
+    pub lang: String,
+    pub codec: String,
+    pub channels: i64,
+    pub default: bool,
+    pub selected: bool,
+    pub external: bool,
+    pub albumart: bool,
+    pub image: bool,
+    pub forced: bool,
+}
+
+impl Track {
+    /// "English · AAC 5.1", "Track 2 · SRT (external)".
+    pub fn label(&self) -> String {
+        let mut name = if !self.title.is_empty() {
+            self.title.clone()
+        } else if !self.lang.is_empty() {
+            crate::lang::name(&self.lang)
+        } else {
+            format!("Track {}", self.id)
+        };
+        if !self.title.is_empty() && !self.lang.is_empty() {
+            let lang = crate::lang::name(&self.lang);
+            if !self.title.to_lowercase().contains(&lang.to_lowercase()) {
+                name = format!("{name} ({lang})");
+            }
+        }
+        let mut detail = self.codec.to_uppercase();
+        if self.kind == "audio" && self.channels > 0 {
+            let ch = match self.channels {
+                1 => "mono".to_string(),
+                2 => "stereo".to_string(),
+                6 => "5.1".to_string(),
+                8 => "7.1".to_string(),
+                n => format!("{n} ch"),
+            };
+            detail = format!("{detail} {ch}");
+        }
+        let mut s = if detail.is_empty() {
+            name
+        } else {
+            format!("{name} · {detail}")
+        };
+        if self.external {
+            s.push_str(" (external)");
+        }
+        if self.forced {
+            s.push_str(" (forced)");
+        }
+        s
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Chapter {
+    pub time: f64,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct QueueEntry {
+    pub id: i64,
+    pub path: String,
+    pub title: String,
+    pub current: bool,
+}
+
+impl QueueEntry {
+    /// The title, or the file name without its folder.
+    pub fn display(&self) -> String {
+        if !self.title.is_empty() {
+            return self.title.clone();
+        }
+        file_name(&self.path)
+    }
+}
+
+/// The last path component of a path or URL, or the whole text.
+pub fn file_name(path: &str) -> String {
+    path.rsplit(['\\', '/'])
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(path)
+        .to_string()
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Metadata {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct PlayerState {
+    pub phase: Phase,
+    pub path: String,
+    pub media_title: String,
+    pub kind: MediaKind,
+    pub duration: f64,
+    pub seekable: bool,
+    pub position: f64,
+    pub buffering: bool,
+    pub seeking: bool,
+    pub paused: bool,
+    pub idle: bool,
+    pub eof: bool,
+    pub tracks: Vec<Track>,
+    pub aid: Option<i64>,
+    pub sid: Option<i64>,
+    pub vid: Option<i64>,
+    pub chapters: Vec<Chapter>,
+    pub chapter: Option<i64>,
+    pub queue: Vec<QueueEntry>,
+    pub queue_pos: Option<usize>,
+    pub loop_mode: LoopMode,
+    pub loop_file: bool,
+    pub loop_playlist: bool,
+    pub shuffle: bool,
+    pub volume: f64,
+    pub muted: bool,
+    pub speed: f64,
+    pub width: i64,
+    pub height: i64,
+    pub hwdec: String,
+    pub vo_configured: bool,
+    pub albumart: bool,
+    pub metadata: Metadata,
+    /// The last failure, in plain words.
+    pub error: Option<String>,
+    /// Incremented each time a new file starts loading.
+    pub file_serial: u64,
+    /// The file finished loading (`FILE_LOADED`) and playback has started at least once.
+    pub loaded: bool,
+}
+
+/// Something the app should do because of a state change.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    /// A new file started loading.
+    FileStarted,
+    /// The file loaded; its facts are known.
+    FileLoaded,
+    /// Playback (re)started after load or seek.
+    PlaybackRestarted,
+    /// The file could not be played.
+    Failed {
+        message: String,
+    },
+    /// The queue reached its end.
+    QueueEnded,
+    /// Something visible changed.
+    Changed,
+    /// The engine is shutting down.
+    Shutdown,
+    LogLine {
+        level: String,
+        text: String,
+    },
+    CommandFailed {
+        reply: u64,
+        error: i32,
+    },
+    PropertyReply {
+        reply: u64,
+        name: String,
+        value: Node,
+    },
+}
+
+impl PlayerState {
+    pub fn new() -> PlayerState {
+        PlayerState {
+            volume: 100.0,
+            speed: 1.0,
+            idle: true,
+            ..Default::default()
+        }
+    }
+
+    pub fn has_video(&self) -> bool {
+        self.vid.is_some() && !self.albumart && self.width > 0
+    }
+
+    pub fn current_track(&self, kind: &str) -> Option<&Track> {
+        let id = match kind {
+            "audio" => self.aid?,
+            "sub" => self.sid?,
+            _ => self.vid?,
+        };
+        self.tracks.iter().find(|t| t.kind == kind && t.id == id)
+    }
+
+    pub fn tracks_of(&self, kind: &str) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().filter(move |t| t.kind == kind)
+    }
+
+    /// The title to show: the tag title for audio when present, else the engine's media title, else
+    /// the file name.
+    pub fn display_title(&self) -> String {
+        if !self.metadata.title.is_empty() {
+            return self.metadata.title.clone();
+        }
+        if !self.media_title.is_empty() && self.media_title != file_name(&self.path) {
+            return self.media_title.clone();
+        }
+        let name = file_name(&self.path);
+        match name.rfind('.') {
+            Some(i) if i > 0 => name[..i].to_string(),
+            _ => name,
+        }
+    }
+
+    fn recompute_phase(&mut self) {
+        if self.phase == Phase::Failed && self.idle {
+            return;
+        }
+        self.phase = if self.idle && self.path.is_empty() {
+            Phase::Idle
+        } else if self.idle {
+            if self.phase == Phase::Failed {
+                Phase::Failed
+            } else {
+                Phase::Idle
+            }
+        } else if !self.loaded {
+            Phase::Loading
+        } else if self.eof && self.paused_or_ended() {
+            Phase::Ended
+        } else if self.paused {
+            Phase::Paused
+        } else {
+            Phase::Playing
+        };
+    }
+
+    fn paused_or_ended(&self) -> bool {
+        true
+    }
+
+    fn recompute_kind(&mut self) {
+        let video = self.tracks.iter().find(|t| t.kind == "video" && t.selected);
+        self.kind = match video {
+            Some(t) if t.image && !t.albumart => MediaKind::Image,
+            Some(t) if !t.albumart => MediaKind::Video,
+            _ => MediaKind::Audio,
+        };
+    }
+
+    fn recompute_loop(&mut self) {
+        self.loop_mode = if self.loop_file {
+            LoopMode::One
+        } else if self.loop_playlist {
+            LoopMode::All
+        } else {
+            LoopMode::Off
+        };
+    }
+}
+
+fn opt_id(v: &Node) -> Option<i64> {
+    match v {
+        Node::Int64(i) => Some(*i),
+        Node::String(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+fn loop_on(v: &Node) -> bool {
+    match v {
+        Node::Flag(b) => *b,
+        Node::String(s) => s != "no",
+        Node::Int64(n) => *n != 0,
+        _ => false,
+    }
+}
+
+/// Applies one engine event. Pure: the same events always give the same state.
+pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
+    let mut fx = Vec::new();
+    match ev {
+        Event::StartFile { .. } => {
+            s.loaded = false;
+            s.eof = false;
+            s.error = None;
+            s.position = 0.0;
+            s.duration = 0.0;
+            s.chapters.clear();
+            s.tracks.clear();
+            s.metadata = Metadata::default();
+            s.file_serial += 1;
+            s.phase = Phase::Loading;
+            fx.push(Effect::FileStarted);
+        }
+        Event::FileLoaded => {
+            s.loaded = true;
+            s.recompute_phase();
+            fx.push(Effect::FileLoaded);
+        }
+        Event::PlaybackRestart => {
+            s.seeking = false;
+            s.loaded = true;
+            s.recompute_phase();
+            fx.push(Effect::PlaybackRestarted);
+        }
+        Event::EndFile {
+            reason: EndReason::Error,
+            error,
+            ..
+        } => {
+            let message = crate::errors::end_file_message(*error, &s.path);
+            s.error = Some(message.clone());
+            s.phase = Phase::Failed;
+            fx.push(Effect::Failed { message });
+        }
+        Event::EndFile { .. } => {}
+        Event::Shutdown => fx.push(Effect::Shutdown),
+        Event::LogMessage { level, text, prefix } => fx.push(Effect::LogLine {
+            level: level.clone(),
+            text: format!("[{prefix}] {}", text.trim_end()),
+        }),
+        Event::CommandReply { reply, error, .. } if *error < 0 => fx.push(Effect::CommandFailed {
+            reply: *reply,
+            error: *error,
+        }),
+        Event::GetPropertyReply {
+            reply,
+            name,
+            value,
+            error,
+        } => {
+            if *error >= 0 {
+                if name == "time-pos" {
+                    if let Some(p) = value.as_f64() {
+                        s.position = p.max(0.0);
+                    }
+                }
+                fx.push(Effect::PropertyReply {
+                    reply: *reply,
+                    name: name.clone(),
+                    value: value.clone(),
+                });
+            }
+        }
+        Event::PropertyChange { reply, value, .. } => {
+            if let Some(prop) = Prop::from_id(*reply) {
+                apply_property(s, prop, value, &mut fx);
+                fx.push(Effect::Changed);
+            }
+        }
+        _ => {}
+    }
+    fx
+}
+
+fn apply_property(s: &mut PlayerState, prop: Prop, v: &Node, fx: &mut Vec<Effect>) {
+    match prop {
+        Prop::Pause => {
+            s.paused = v.as_bool().unwrap_or(false);
+            s.recompute_phase();
+        }
+        Prop::IdleActive => {
+            let was_idle = s.idle;
+            s.idle = v.as_bool().unwrap_or(false);
+            if s.idle && !was_idle && s.phase != Phase::Failed {
+                s.loaded = false;
+            }
+            s.recompute_phase();
+        }
+        Prop::EofReached => {
+            let eof = v.as_bool().unwrap_or(false);
+            if eof && !s.eof {
+                fx.push(Effect::QueueEnded);
+            }
+            s.eof = eof;
+            s.recompute_phase();
+        }
+        Prop::Seeking => s.seeking = v.as_bool().unwrap_or(false),
+        Prop::PausedForCache => s.buffering = v.as_bool().unwrap_or(false),
+        Prop::Seekable => s.seekable = v.as_bool().unwrap_or(false),
+        Prop::Duration => s.duration = v.as_f64().unwrap_or(0.0).max(0.0),
+        Prop::MediaTitle => s.media_title = v.as_str().unwrap_or("").to_string(),
+        Prop::Path => s.path = v.as_str().unwrap_or("").to_string(),
+        Prop::Metadata => {
+            let get = |keys: &[&str]| {
+                for (k, val) in v.as_map() {
+                    if keys.iter().any(|want| k.eq_ignore_ascii_case(want)) {
+                        if let Some(t) = val.as_str() {
+                            if !t.trim().is_empty() {
+                                return t.trim().to_string();
+                            }
+                        }
+                    }
+                }
+                String::new()
+            };
+            s.metadata = Metadata {
+                title: get(&["title"]),
+                artist: get(&["artist", "album_artist", "albumartist", "author"]),
+                album: get(&["album"]),
+            };
+        }
+        Prop::TrackList => {
+            s.tracks = v
+                .as_array()
+                .iter()
+                .map(|t| Track {
+                    id: t.get_i64("id").unwrap_or(0),
+                    kind: t.get_str("type").unwrap_or("").to_string(),
+                    title: t.get_str("title").unwrap_or("").to_string(),
+                    lang: t.get_str("lang").unwrap_or("").to_string(),
+                    codec: t.get_str("codec").unwrap_or("").to_string(),
+                    channels: t
+                        .get_i64("demux-channel-count")
+                        .or_else(|| t.get("audio-channels").as_i64())
+                        .unwrap_or(0),
+                    default: t.get_bool("default").unwrap_or(false),
+                    selected: t.get_bool("selected").unwrap_or(false),
+                    external: t.get_bool("external").unwrap_or(false),
+                    albumart: t.get_bool("albumart").unwrap_or(false),
+                    image: t.get_bool("image").unwrap_or(false),
+                    forced: t.get_bool("forced").unwrap_or(false),
+                })
+                .collect();
+            s.recompute_kind();
+        }
+        Prop::ChapterList => {
+            s.chapters = v
+                .as_array()
+                .iter()
+                .map(|c| Chapter {
+                    time: c.get_f64("time").unwrap_or(0.0),
+                    title: c.get_str("title").unwrap_or("").to_string(),
+                })
+                .collect();
+        }
+        Prop::Chapter => s.chapter = v.as_i64().filter(|c| *c >= 0),
+        Prop::Playlist => {
+            s.queue = v
+                .as_array()
+                .iter()
+                .map(|e| QueueEntry {
+                    id: e.get_i64("id").unwrap_or(0),
+                    path: e.get_str("filename").unwrap_or("").to_string(),
+                    title: e.get_str("title").unwrap_or("").to_string(),
+                    current: e.get_bool("current").unwrap_or(false),
+                })
+                .collect();
+        }
+        Prop::PlaylistPos => s.queue_pos = v.as_i64().filter(|p| *p >= 0).map(|p| p as usize),
+        Prop::Volume => s.volume = v.as_f64().unwrap_or(s.volume),
+        Prop::Mute => s.muted = v.as_bool().unwrap_or(false),
+        Prop::Speed => s.speed = v.as_f64().unwrap_or(1.0),
+        Prop::Aid => s.aid = opt_id(v),
+        Prop::Sid => s.sid = opt_id(v),
+        Prop::Vid => {
+            s.vid = opt_id(v);
+            s.recompute_kind();
+        }
+        Prop::LoopFile => {
+            s.loop_file = loop_on(v);
+            s.recompute_loop();
+        }
+        Prop::LoopPlaylist => {
+            s.loop_playlist = loop_on(v);
+            s.recompute_loop();
+        }
+        Prop::Shuffle => s.shuffle = v.as_bool().unwrap_or(false),
+        Prop::Dwidth => s.width = v.as_i64().unwrap_or(0),
+        Prop::Dheight => s.height = v.as_i64().unwrap_or(0),
+        Prop::HwdecCurrent => s.hwdec = v.as_str().unwrap_or("").to_string(),
+        Prop::VoConfigured => s.vo_configured = v.as_bool().unwrap_or(false),
+        Prop::AlbumArt => {
+            s.albumart = v.as_bool().unwrap_or(false);
+            s.recompute_kind();
+        }
+        Prop::CoreIdle => {}
+    }
+}
+
+/// A path as shown to people: the file name.
+pub fn display_name(path: &PathBuf) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prop(p: Prop, v: Node) -> Event {
+        Event::PropertyChange {
+            reply: p as u64,
+            name: String::new(),
+            value: v,
+        }
+    }
+
+    #[test]
+    fn load_play_pause_end() {
+        let mut s = PlayerState::new();
+        reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(true)));
+        assert_eq!(s.phase, Phase::Idle);
+        reduce(&mut s, &prop(Prop::Path, Node::str("C:\\v\\a.mkv")));
+        reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(false)));
+        let fx = reduce(&mut s, &Event::StartFile { entry_id: 1 });
+        assert!(fx.contains(&Effect::FileStarted));
+        assert_eq!(s.phase, Phase::Loading);
+        reduce(&mut s, &Event::FileLoaded);
+        reduce(&mut s, &Event::PlaybackRestart);
+        assert_eq!(s.phase, Phase::Playing);
+        reduce(&mut s, &prop(Prop::Pause, Node::Flag(true)));
+        assert_eq!(s.phase, Phase::Paused);
+        reduce(&mut s, &prop(Prop::Pause, Node::Flag(false)));
+        let fx = reduce(&mut s, &prop(Prop::EofReached, Node::Flag(true)));
+        assert!(fx.contains(&Effect::QueueEnded));
+        assert_eq!(s.phase, Phase::Ended);
+        assert_eq!(s.display_title(), "a");
+    }
+
+    #[test]
+    fn failure_is_reported_and_sticky_while_idle() {
+        let mut s = PlayerState::new();
+        reduce(&mut s, &prop(Prop::Path, Node::str("x.mp4")));
+        reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(false)));
+        reduce(&mut s, &Event::StartFile { entry_id: 1 });
+        let fx = reduce(
+            &mut s,
+            &Event::EndFile {
+                reason: EndReason::Error,
+                error: -13,
+                entry_id: 1,
+                insert_id: 0,
+                insert_count: 0,
+            },
+        );
+        assert!(matches!(fx[0], Effect::Failed { .. }));
+        reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(true)));
+        assert_eq!(s.phase, Phase::Failed);
+    }
+
+    #[test]
+    fn tracks_and_kind() {
+        let mut s = PlayerState::new();
+        let tracks = Node::Array(vec![
+            Node::Map(vec![
+                ("id".into(), Node::Int64(1)),
+                ("type".into(), Node::str("video")),
+                ("codec".into(), Node::str("mjpeg")),
+                ("albumart".into(), Node::Flag(true)),
+                ("selected".into(), Node::Flag(true)),
+            ]),
+            Node::Map(vec![
+                ("id".into(), Node::Int64(1)),
+                ("type".into(), Node::str("audio")),
+                ("codec".into(), Node::str("flac")),
+                ("lang".into(), Node::str("eng")),
+                ("demux-channel-count".into(), Node::Int64(6)),
+                ("selected".into(), Node::Flag(true)),
+            ]),
+        ]);
+        reduce(&mut s, &prop(Prop::TrackList, tracks));
+        assert_eq!(s.kind, MediaKind::Audio);
+        assert_eq!(s.tracks[1].label(), "English · FLAC 5.1");
+    }
+}
