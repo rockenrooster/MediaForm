@@ -1,0 +1,13 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "always_on_top": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "remember": ["window_rect"] },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "topmost_requested": true, "paused": false } },
+  { "expect": { "window_rect.2": { "min": 380, "max": 420 }, "window_rect.3": { "min": 210, "max": 240 } } },
+  { "shot": "mini" },
+  { "key": "Esc" }, { "wait": { "mode": "Normal", "topmost_requested": false, "paused": false, "window_rect": { "eq_saved": "window_rect" } } },
+  { "click": "mini" }, { "wait": { "mode": "Mini" } },
+  { "dblclick": [60, 60] }, { "wait": { "mode": "Normal", "paused": false, "window_rect": { "eq_saved": "window_rect" } } },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "client.0": { "max": 420 } } },
+  { "move": [192, 108] }, { "sleep": 200 }, { "click": "miniback" }, { "wait": { "mode": "Normal" } },
+  { "expect": { "paused": false } }
+] }

@@ -42,6 +42,7 @@ struct Session {
     child: Child,
     hwnd: HWND,
     seq: usize,
+    saved: serde_json::Map<String, Value>,
     dpi: Option<u32>,
     exit_code: Option<i32>,
 }
@@ -114,6 +115,7 @@ impl Session {
             child,
             hwnd: HWND::default(),
             seq: 0,
+            saved: serde_json::Map::new(),
             dpi,
             exit_code: None,
         };
@@ -264,8 +266,21 @@ fn lookup<'a>(dump: &'a Value, path: &str) -> Option<&'a Value> {
     Some(cur)
 }
 
-fn holds(dump: &Value, path: &str, want: &Value) -> Result<(), String> {
+fn holds(
+    dump: &Value,
+    path: &str,
+    want: &Value,
+    saved: &serde_json::Map<String, Value>,
+) -> Result<(), String> {
     let got = lookup(dump, path).cloned().unwrap_or(Value::Null);
+    if let Some(name) = want.get("eq_saved").and_then(Value::as_str) {
+        let s = saved.get(name).cloned().unwrap_or(Value::Null);
+        return if s == got {
+            Ok(())
+        } else {
+            Err(format!("{path} is {got}, remembered {name} was {s}"))
+        };
+    }
     let ok = match want {
         Value::Object(o)
             if o.keys().all(|k| {
@@ -404,6 +419,7 @@ const OPS: &[&str] = &[
     "independent",
     "pixel",
     "click-row",
+    "remember",
 ];
 
 fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -> Result<(), String> {
@@ -425,7 +441,10 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             let conds = arg.as_object().ok_or("wait needs an object")?;
             loop {
                 let d = s.dump(env)?;
-                let failed: Vec<String> = conds.iter().filter_map(|(p, v)| holds(&d, p, v).err()).collect();
+                let failed: Vec<String> = conds
+                    .iter()
+                    .filter_map(|(p, v)| holds(&d, p, v, &s.saved).err())
+                    .collect();
                 if failed.is_empty() {
                     break;
                 }
@@ -433,6 +452,13 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                     return Err(failed.join("; "));
                 }
                 std::thread::sleep(Duration::from_millis(40));
+            }
+        }
+        "remember" => {
+            let d = s.dump(env)?;
+            for p in arg.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                s.saved
+                    .insert(p.to_string(), lookup(&d, p).cloned().unwrap_or(Value::Null));
             }
         }
         "click-row" => {

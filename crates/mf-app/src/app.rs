@@ -2322,10 +2322,12 @@ impl App {
                 // SAFETY: tracking leave for our own window.
                 let _ = unsafe { TrackMouseEvent(&mut tme) };
             }
-            if self.mode == Mode::Mini {
-                self.mini_hover = true;
-                self.relayout();
-            }
+        }
+        // Any movement over the mini player shows its controls, also when the pointer was already inside
+        // the window as it shrank (no new entry, so no leave/enter pair).
+        if self.mode == Mode::Mini && !self.mini_hover {
+            self.mini_hover = true;
+            self.relayout();
         }
         if moved {
             self.ix.last_activity = Instant::now();
