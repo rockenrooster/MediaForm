@@ -228,8 +228,12 @@ fn render_thread(
     handle_rx: mpsc::Receiver<Handle>,
     ctx_done: mpsc::Sender<Result<(), String>>,
 ) {
+    crate::dev::mark("v.dev0");
     let dev = match create_video_device(true) {
-        Ok(d) => d,
+        Ok(d) => {
+            crate::dev::mark("v.dev");
+            d
+        }
         Err(e) => {
             let msg = format!("The video device could not be created: {e}");
             let _ = ctx_done.send(Err(msg.clone()));
@@ -251,6 +255,7 @@ fn render_thread(
         },
     };
     drop(handle);
+    crate::dev::mark("v.ctx");
     let cb = shared.clone();
     ctx.set_update_callback(move || cb.signal(|s| s.update = true));
     let _ = ctx_done.send(Ok(()));

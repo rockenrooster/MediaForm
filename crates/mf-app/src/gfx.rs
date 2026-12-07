@@ -1,6 +1,10 @@
 //! The interface's graphics (plans/02-ui.md §3): its own D3D11 device, Direct2D, DirectWrite and a
 //! DirectComposition tree on the window. Layers are composition surfaces redrawn only when dirty.
 //! All coordinates are physical pixels; the Direct2D context always runs at 96 DPI.
+//!
+//! Start-up order matters (DEC-017): D3D11 device creations serialise in the driver, so the composition
+//! device is created without a rendering device (cheap: the window can be shown at once) and the interface's
+//! D3D11 device and Direct2D are attached later, after the video path's own GPU set-up.
 
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Win32::Foundation::{HMODULE, HWND, POINT};
@@ -19,8 +23,8 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
 };
 use windows::Win32::Graphics::DirectComposition::{
-    DCompositionCreateDevice3, IDCompositionDesktopDevice, IDCompositionSurface, IDCompositionTarget,
-    IDCompositionVisual2,
+    DCompositionCreateDevice3, IDCompositionDesktopDevice, IDCompositionSurface, IDCompositionSurfaceFactory,
+    IDCompositionTarget, IDCompositionVisual2,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
@@ -101,17 +105,50 @@ pub const TRANSPARENT: D2D1_COLOR_F = D2D1_COLOR_F {
     a: 0.0,
 };
 
-// Every device object is held so that it lives as long as the window (the target in particular).
-#[allow(dead_code)]
 pub struct Gfx {
-    pub d3d: ID3D11Device,
-    pub d2d_factory: ID2D1Factory1,
-    pub d2d: ID2D1Device,
     pub dcomp: IDCompositionDesktopDevice,
-    pub target: IDCompositionTarget,
+    // Held so that the tree stays on the window.
+    _target: IDCompositionTarget,
     pub root: IDCompositionVisual2,
     pub dwrite: IDWriteFactory,
-    pub warp: bool,
+    renderer: Option<Renderer>,
+}
+
+/// The interface's rendering device and what is made from it; every object is held for the window's life.
+struct Renderer {
+    _parts: RendererParts,
+    surfaces: IDCompositionSurfaceFactory,
+    warp: bool,
+}
+
+/// The interface's D3D11 device and Direct2D on it, made on a worker thread (creating a device takes tens of
+/// milliseconds) and handed to the UI thread whole.
+pub struct RendererParts {
+    _d3d: ID3D11Device,
+    _d2d_factory: ID2D1Factory1,
+    d2d: ID2D1Device,
+    warp: bool,
+}
+
+// SAFETY: D3D11 devices are free-threaded. The Direct2D objects come from a single-threaded factory, which
+// needs only that one thread at a time uses them: the worker drops all access when it hands them over.
+unsafe impl Send for RendererParts {}
+
+/// Creates the interface's D3D11 device (hardware, else WARP) and Direct2D on it. Any thread.
+pub fn create_renderer_parts() -> Result<RendererParts> {
+    let (d3d, warp) = create_ui_device()?;
+    // SAFETY: COM calls on freshly created objects.
+    unsafe {
+        let dxgi: IDXGIDevice = d3d.cast()?;
+        let d2d_factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        let d2d = d2d_factory.CreateDevice(&dxgi)?;
+        Ok(RendererParts {
+            _d3d: d3d,
+            _d2d_factory: d2d_factory,
+            d2d,
+            warp,
+        })
+    }
 }
 
 fn create_ui_device() -> Result<(ID3D11Device, bool)> {
@@ -142,29 +179,46 @@ fn create_ui_device() -> Result<(ID3D11Device, bool)> {
 }
 
 impl Gfx {
+    /// The composition tree and DirectWrite only; surfaces can be created once `attach_renderer` ran.
     pub fn new(hwnd: HWND) -> Result<Gfx> {
-        let (d3d, warp) = create_ui_device()?;
         // SAFETY: COM calls on freshly created objects, on the UI thread.
         unsafe {
-            let dxgi: IDXGIDevice = d3d.cast()?;
-            let d2d_factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let d2d = d2d_factory.CreateDevice(&dxgi)?;
-            let dcomp: IDCompositionDesktopDevice = DCompositionCreateDevice3(&d2d)?;
+            let dcomp: IDCompositionDesktopDevice =
+                DCompositionCreateDevice3(None::<&windows::core::IUnknown>)?;
             let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
             let root = dcomp.CreateVisual()?;
             target.SetRoot(&root)?;
             let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             Ok(Gfx {
-                d3d,
-                d2d_factory,
-                d2d,
                 dcomp,
-                target,
+                _target: target,
                 root,
                 dwrite,
-                warp,
+                renderer: None,
             })
         }
+    }
+
+    /// Takes the renderer made by `create_renderer_parts`; layers get surfaces at their next `set_size`.
+    pub fn attach_renderer(&mut self, parts: RendererParts) -> Result<()> {
+        // SAFETY: COM call on the UI thread.
+        let surfaces = unsafe { self.dcomp.CreateSurfaceFactory(&parts.d2d)? };
+        let warp = parts.warp;
+        self.renderer = Some(Renderer {
+            _parts: parts,
+            surfaces,
+            warp,
+        });
+        Ok(())
+    }
+
+    pub fn has_renderer(&self) -> bool {
+        self.renderer.is_some()
+    }
+
+    /// The interface draws with WARP (no usable hardware device).
+    pub fn warp(&self) -> bool {
+        self.renderer.as_ref().map(|r| r.warp).unwrap_or(false)
     }
 
     pub fn visual(&self) -> Result<IDCompositionVisual2> {
@@ -335,16 +389,17 @@ impl Layer {
         self.w = w;
         self.h = h;
         self.dirty = true;
-        if w == 0 || h == 0 {
+        let Some(r) = gfx.renderer.as_ref().filter(|_| w > 0 && h > 0) else {
+            // No size, or no renderer yet: the layer is drawn once both exist.
             self.surface = None;
             // SAFETY: COM call on the UI thread.
             unsafe { self.visual.SetContent(None)? };
             return Ok(());
-        }
+        };
         // SAFETY: COM calls on the UI thread.
         unsafe {
             let s =
-                gfx.dcomp
+                r.surfaces
                     .CreateSurface(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)?;
             self.visual.SetContent(&s)?;
             self.surface = Some(s);
@@ -363,10 +418,10 @@ impl Layer {
     /// Redraws the whole surface: clears it to transparent, then calls `f` with a context whose
     /// origin is the surface's top-left corner.
     pub fn draw(&mut self, f: impl FnOnce(&Painter)) -> Result<()> {
-        self.dirty = false;
         let Some(surface) = &self.surface else {
             return Ok(());
         };
+        self.dirty = false;
         let mut offset = POINT::default();
         // SAFETY: BeginDraw/EndDraw pairing on the UI thread; drawing is clipped to our rectangle
         // inside the atlas at `offset`.

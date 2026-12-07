@@ -117,3 +117,10 @@ pub fn hiword(v: usize) -> u16 {
 pub fn point_from_lparam(lp: isize) -> (i32, i32) {
     ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32)
 }
+
+/// `MEDIAFORM_DEV_DPI` (96-480): lay a development instance out at another scale (plans/04-quality.md §5.2).
+pub fn dev_dpi() -> Option<u32> {
+    std::env::var_os("MEDIAFORM_DEV")?;
+    let v: u32 = std::env::var("MEDIAFORM_DEV_DPI").ok()?.parse().ok()?;
+    (96..=480).contains(&v).then_some(v)
+}

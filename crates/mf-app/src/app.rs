@@ -165,6 +165,9 @@ pub struct App {
     offscreen: bool,
     last_click: Option<Instant>,
     dbl_pending_pause: bool,
+    post_started: bool,
+    renderer_requested: bool,
+    renderer_slot: Arc<Mutex<Option<(Result<crate::gfx::RendererParts, String>, Option<Color>)>>>,
 }
 
 macro_rules! ctx {
@@ -349,6 +352,58 @@ impl App {
         let _ = self.layers.empty.set_size(&self.gfx, ew, h);
         self.layers.empty.set_offset(((w - ew) / 2) as f32, 0.0);
         self.video.resize(w, h);
+        self.dirty_all = true;
+    }
+
+    /// Starts making the interface's renderer on a worker thread (DEC-017). Until it is attached the window
+    /// shows its backdrop and, once it arrives, the video.
+    fn ensure_renderer(&mut self) {
+        if self.gfx.has_renderer() || self.renderer_requested {
+            return;
+        }
+        self.renderer_requested = true;
+        let slot = self.renderer_slot.clone();
+        let hwnd = self.hwnd_slot.clone();
+        let spawned = std::thread::Builder::new()
+            .name("mf-ui-device".into())
+            .spawn(move || {
+                let parts = crate::gfx::create_renderer_parts().map_err(|e| e.to_string());
+                // The accent colour comes before the first draw so that it never changes in view.
+                let accent = crate::platform::accent_color();
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((parts, accent));
+                let h = hwnd.load(Ordering::SeqCst);
+                // SAFETY: posting to our own window.
+                let _ = unsafe { PostMessageW(Some(HWND(h as *mut _)), msg::RENDERER, WPARAM(0), LPARAM(0)) };
+            });
+        if spawned.is_err() {
+            mf_core::log::error("the interface's graphics thread could not start");
+        }
+    }
+
+    fn renderer_ready(&mut self) {
+        let Some((parts, accent)) = self
+            .renderer_slot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        else {
+            return;
+        };
+        match parts.and_then(|p| self.gfx.attach_renderer(p).map_err(|e| e.to_string())) {
+            Ok(()) => {}
+            Err(e) => {
+                mf_core::log::error(&format!("the interface's graphics could not start: {e}"));
+                return;
+            }
+        }
+        dev::mark("renderer");
+        if self.gfx.warp() {
+            mf_core::log::info("interface: drawing with WARP");
+        }
+        if let Some(a) = accent {
+            self.accent = a;
+        }
+        self.place_layers();
         self.dirty_all = true;
     }
 
@@ -767,6 +822,7 @@ impl App {
             Some(Err(e)) => {
                 mf_core::log::error(&e);
                 self.failed = Some(e);
+                self.ensure_renderer();
                 self.relayout();
             }
             None => {}
@@ -894,6 +950,16 @@ impl App {
         } else if matches!(self.state.phase, Phase::Playing | Phase::Paused | Phase::Ended) {
             self.set_spinner(false);
         }
+        // Files without a picture, failures and messages need the interface before any first frame.
+        if !self.gfx.has_renderer()
+            && (self.failed.is_some()
+                || self.ix.toast.is_some()
+                || self.state.phase == Phase::Ended
+                || (self.state.kind == MediaKind::Audio
+                    && matches!(self.state.phase, Phase::Playing | Phase::Paused)))
+        {
+            self.ensure_renderer();
+        }
         if relayout {
             self.relayout();
         } else if changed {
@@ -941,20 +1007,24 @@ impl App {
                                     ("cpu_ms", format!("{cpu:.1}")),
                                     ("private_kb", private_kb.to_string()),
                                     ("working_set_kb", ws_kb.to_string()),
+                                    ("marks", format!("[{}]", dev::marks_text())),
                                 ],
                             );
                         }
-                        // Work kept off the start-up path runs once the picture is up.
+                        // The interface's renderer and other work kept off the start-up path run once the
+                        // picture is committed (this message's flush), from the posted message.
                         // SAFETY: a posted message to our own window.
                         let _ =
                             unsafe { PostMessageW(Some(self.hwnd), msg::TASK_DONE, WPARAM(1), LPARAM(0)) };
                     }
                 }
                 VideoEvent::DeviceLost => {
+                    self.ensure_renderer();
                     mf_core::log::error("video device lost");
                     self.toast("The graphics driver restarted. Reopen the file to continue.");
                 }
                 VideoEvent::Failed(e) => {
+                    self.ensure_renderer();
                     mf_core::log::error(&e);
                     self.toast(e);
                 }
@@ -2542,7 +2612,7 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_DPICHANGED => {
-                self.m = Metrics::new(win::hiword(wp.0) as u32);
+                self.m = Metrics::new(win::dev_dpi().unwrap_or(win::hiword(wp.0) as u32));
                 if let Ok(f) = Fonts::new(&self.gfx, &self.m) {
                     self.fonts = f;
                 }
@@ -2728,12 +2798,15 @@ impl App {
                 self.flush();
                 Some(LRESULT(0))
             }
+            msg::RENDERER => {
+                self.renderer_ready();
+                self.flush();
+                Some(LRESULT(0))
+            }
             msg::TASK_DONE => {
-                if wp.0 == 1 {
-                    if let Some(a) = crate::platform::accent_color() {
-                        self.accent = a;
-                        self.dirty_all = true;
-                    }
+                if wp.0 == 1 && !self.post_started {
+                    self.post_started = true;
+                    self.ensure_renderer();
                     // The exact Pictures folder (it may be redirected) is only known after the shell loads.
                     if let (Some(dir), Some(p)) =
                         (crate::platform::pictures_dir_exact(), self.player.as_mut())
@@ -2770,6 +2843,12 @@ impl App {
             }
             msg::TIMER_HIDE => {
                 self.update_bars();
+            }
+            msg::TIMER_POST_START => {
+                // SAFETY: a one-shot timer; stop it and run the deferred start-up work.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_POST_START) };
+                // SAFETY: posting to our own window.
+                let _ = unsafe { PostMessageW(Some(self.hwnd), msg::TASK_DONE, WPARAM(1), LPARAM(0)) };
             }
             msg::TIMER_TOAST => {
                 if self
@@ -3048,6 +3127,7 @@ fn saved_rect(settings: &Settings) -> Option<(RECT, bool)> {
 }
 
 pub fn run(args: Args) -> i32 {
+    dev::mark("run");
     let paths = Paths::from_env();
     let _ = paths.ensure();
     mf_core::log::init(&paths.logs());
@@ -3080,6 +3160,7 @@ pub fn run(args: Args) -> i32 {
         slot.clone(),
         hwnd_slot.clone(),
     );
+    dev::mark("threads");
 
     let offscreen = paths.dev.is_some() && std::env::var("MEDIAFORM_DEV_OFFSCREEN").as_deref() == Ok("1");
     win::set_offscreen(offscreen);
@@ -3136,6 +3217,7 @@ pub fn run(args: Args) -> i32 {
             Err(_) => return 1,
         }
     };
+    dev::mark("created");
     hwnd_slot.store(hwnd.0 as isize, Ordering::SeqCst);
     video.set_hwnd(hwnd);
     // SAFETY: attributes of our own window (ignored on systems without them).
@@ -3163,6 +3245,7 @@ pub fn run(args: Args) -> i32 {
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
         DragAcceptFiles(hwnd, true);
     }
+    dev::mark("dwm");
     let gfx = match Gfx::new(hwnd) {
         Ok(g) => g,
         Err(e) => {
@@ -3170,8 +3253,10 @@ pub fn run(args: Args) -> i32 {
             return 1;
         }
     };
-    let m = Metrics::new(win::dpi(hwnd));
+    dev::mark("gfx");
+    let m = Metrics::new(crate::win::dev_dpi().unwrap_or_else(|| win::dpi(hwnd)));
     let Ok(fonts) = Fonts::new(&gfx, &m) else { return 1 };
+    dev::mark("fonts");
     let layers = match (|| -> windows::core::Result<Layers> {
         Ok(Layers {
             bg: Layer::new(&gfx)?,
@@ -3244,6 +3329,9 @@ pub fn run(args: Args) -> i32 {
         offscreen,
         last_click: None,
         dbl_pending_pause: false,
+        post_started: false,
+        renderer_requested: false,
+        renderer_slot: Arc::new(Mutex::new(None)),
     };
     if has_file && !args.append {
         app.loadfile_at = Some(Instant::now());
@@ -3260,6 +3348,7 @@ pub fn run(args: Args) -> i32 {
         app.toast("Settings could not be read; the defaults are used.");
     }
     app.flush();
+    dev::mark("flush");
     let show_max = saved.map(|(_, m)| m).unwrap_or(false);
     let on_top = app.settings.always_on_top;
     APP.with(|c| *c.borrow_mut() = Some(app));
@@ -3286,8 +3375,15 @@ pub fn run(args: Args) -> i32 {
         }
     }
     win::run_deferred();
+    dev::mark("shown");
+    // SAFETY: a one-shot timer: the interface's renderer and start-up work that waits, in case no first
+    // frame triggers them earlier.
+    unsafe { SetTimer(Some(hwnd), msg::TIMER_POST_START, 600, None) };
     with_app(|app| {
         app.window_ms = dev::process_now().0;
+        if !has_file || args.append {
+            app.ensure_renderer();
+        }
         if app.engine_slot.lock().map(|s| s.is_some()).unwrap_or(false) {
             app.engine_ready();
         }

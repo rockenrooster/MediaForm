@@ -15,6 +15,8 @@ pub const TASK_DONE: u32 = WM_APP + 4;
 pub const RELAYOUT: u32 = WM_APP + 5;
 /// Media-key or taskbar command from another thread.
 pub const COMMAND: u32 = WM_APP + 6;
+/// The interface's renderer is ready (result in the app's renderer slot).
+pub const RENDERER: u32 = WM_APP + 7;
 
 /// Timer ids.
 pub const TIMER_POSITION: usize = 1;
@@ -26,3 +28,5 @@ pub const TIMER_THUMB: usize = 6;
 pub const TIMER_TOOLTIP: usize = 7;
 pub const TIMER_UPDATE: usize = 8;
 pub const TIMER_MISC: usize = 9;
+/// One-shot: start-up work that may wait (accent colour, exact folders) when no first frame triggers it.
+pub const TIMER_POST_START: usize = 10;

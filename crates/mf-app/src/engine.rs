@@ -58,11 +58,14 @@ fn start(
     ctx_rx: mpsc::Receiver<Result<(), String>>,
 ) -> Result<EngineReady, String> {
     let t0 = Instant::now();
+    crate::dev::mark("e.load0");
     loader::load(&[]).map_err(|e| e.to_string())?;
+    crate::dev::mark("e.loaded");
     let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let t1 = Instant::now();
     let started = start_core(&cfg, Some("warn")).map_err(|e: StartError| e.to_string())?;
     let mut player = Player::new(started.handle.clone()).map_err(|e| e.to_string())?;
+    crate::dev::mark("e.started");
     let start_ms = t1.elapsed().as_secs_f64() * 1000.0;
     let _ = handle_tx.send(started.handle.clone());
     let render_error = match ctx_rx.recv_timeout(Duration::from_secs(15)) {
@@ -71,6 +74,7 @@ fn start(
         Err(_) => Some("The video renderer did not start in time.".to_string()),
     };
     let mut loadfile_at = None;
+    crate::dev::mark("e.ctx");
     if !files.is_empty() {
         loadfile_at = Some(Instant::now());
         player.open(&files, OpenMode::Replace);

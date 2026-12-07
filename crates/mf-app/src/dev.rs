@@ -66,3 +66,25 @@ pub fn timing_line(path: &Path, fields: &[(&str, String)]) {
         let _ = f.write_all(line.as_bytes());
     }
 }
+
+/// Named start-up marks (milliseconds since process creation), development instances only.
+static MARKS: std::sync::Mutex<Vec<(&'static str, f64)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn mark(name: &'static str) {
+    static DEV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *DEV.get_or_init(|| std::env::var_os("MEDIAFORM_DEV").is_some()) {
+        let t = process_now().0;
+        MARKS.lock().unwrap_or_else(|e| e.into_inner()).push((name, t));
+    }
+}
+
+/// The marks as "name=ms name=ms" for the timing line.
+pub fn marks_text() -> String {
+    MARKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|(n, t)| format!("{n}={t:.1}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
