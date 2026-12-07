@@ -22,6 +22,7 @@ workspace = true
 features = [
     "Foundation",
     "Foundation_Collections",
+    "Media",
     "Media_Control",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",

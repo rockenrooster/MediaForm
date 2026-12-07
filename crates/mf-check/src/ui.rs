@@ -46,7 +46,7 @@ struct Session {
     exit_code: Option<i32>,
 }
 
-fn repo_root() -> PathBuf {
+pub fn repo_root() -> PathBuf {
     let mut d = std::env::current_dir().unwrap_or_default();
     loop {
         if d.join("engine").join("engine.lock.json").exists() {

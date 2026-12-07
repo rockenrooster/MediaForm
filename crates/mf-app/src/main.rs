@@ -11,6 +11,8 @@ mod gfx;
 mod instance;
 mod msg;
 mod platform;
+mod smtc;
+mod taskbar;
 mod ui;
 mod video;
 mod views;

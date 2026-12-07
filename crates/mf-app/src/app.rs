@@ -177,6 +177,11 @@ pub struct App {
     burst_anchor: Vec<String>,
     burst_started: Option<Instant>,
     burst_last: Option<Instant>,
+    smtc: Option<crate::smtc::Smtc>,
+    taskbar: Option<crate::taskbar::Taskbar>,
+    taskbar_ready: bool,
+    keep: mf_core::power::Keep,
+    minimized: bool,
     handover_at: Option<Instant>,
     renderer_requested: bool,
     renderer_slot: Arc<Mutex<Option<(Result<crate::gfx::RendererParts, String>, Option<Color>)>>>,
@@ -238,6 +243,12 @@ fn animations_enabled() -> bool {
 const COPY_OPEN: usize = 0x4D46_0001;
 const COPY_APPEND: usize = 0x4D46_0002;
 const COPY_DEV_DROP: usize = 0x4D46_0100;
+
+fn taskbar_created_message() -> u32 {
+    static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    // SAFETY: registering a message name.
+    *ID.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) })
+}
 
 fn key_message() -> u32 {
     static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -885,6 +896,13 @@ impl App {
                     relayout = true;
                 }
                 Effect::FileLoaded => {
+                    // Media keys and the overlay, made on the first loaded file. Off-screen test instances
+                    // leave the owner's overlay alone unless MEDIAFORM_DEV_SMTC=1 (the smtc-probe gate).
+                    if self.smtc.is_none()
+                        && (!self.offscreen || std::env::var("MEDIAFORM_DEV_SMTC").as_deref() == Ok("1"))
+                    {
+                        self.smtc = crate::smtc::Smtc::new(self.hwnd);
+                    }
                     let path = self.state.path.clone();
                     if self.user_opened.remove(&path.to_lowercase()) {
                         self.settings.add_recent(&path);
@@ -1000,6 +1018,10 @@ impl App {
         } else if changed {
             self.mark_ui();
         }
+        if let Some(s) = self.smtc.as_mut() {
+            s.update(&self.state);
+        }
+        self.sync_shell();
         self.update_bars();
         self.sync_position_timer();
     }
@@ -2034,6 +2056,40 @@ impl App {
         }
     }
 
+    /// The taskbar's play button and the power request follow the player (M4.3, M4.5).
+    fn sync_shell(&mut self) {
+        let playing = self.state.phase == Phase::Playing;
+        if let Some(t) = self.taskbar.as_mut() {
+            t.update(self.hwnd, playing);
+        }
+        let keep = mf_core::power::keep_awake(self.state.phase, self.state.kind, self.minimized);
+        if keep != self.keep {
+            use windows::Win32::System::Power::{
+                ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+            };
+            let flags = match keep {
+                mf_core::power::Keep::Nothing => ES_CONTINUOUS,
+                mf_core::power::Keep::System => ES_CONTINUOUS | ES_SYSTEM_REQUIRED,
+                mf_core::power::Keep::Display => ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED,
+            };
+            // SAFETY: a power request for this (the UI) thread; replaced on the next change.
+            unsafe { SetThreadExecutionState(flags) };
+            self.keep = keep;
+        }
+    }
+
+    fn make_taskbar(&mut self) {
+        if self.taskbar.is_some() || !self.taskbar_ready || !self.post_started {
+            return;
+        }
+        crate::platform::com_sta();
+        // SAFETY: plain metrics query.
+        let size = unsafe { windows::Win32::UI::HiDpi::GetSystemMetricsForDpi(SM_CXSMICON, self.m.dpi) }
+            .max(16) as u32;
+        self.taskbar = crate::taskbar::Taskbar::new(self.hwnd, size);
+        self.sync_shell();
+    }
+
     fn arm_burst(&self) {
         // SAFETY: (re)starting our own timer.
         unsafe { SetTimer(Some(self.hwnd), msg::TIMER_COALESCE, 250, None) };
@@ -2790,6 +2846,8 @@ impl App {
                     win::hiword(lp.0 as usize) as u32,
                 );
                 let minimized = wp.0 as u32 == SIZE_MINIMIZED;
+                self.minimized = minimized;
+                self.sync_shell();
                 if !self.offscreen {
                     self.maximized = wp.0 as u32 == SIZE_MAXIMIZED;
                 }
@@ -3010,6 +3068,34 @@ impl App {
                 self.flush();
                 Some(LRESULT(0))
             }
+            msg::COMMAND => {
+                use crate::smtc;
+                match wp.0 {
+                    smtc::PLAY if self.state.phase == Phase::Ended => self.run(Cmd::TogglePause),
+                    smtc::PLAY => {
+                        if let Some(p) = self.player.as_mut() {
+                            p.set("pause", Node::Flag(false));
+                        }
+                    }
+                    smtc::PAUSE => {
+                        if let Some(p) = self.player.as_mut() {
+                            p.set("pause", Node::Flag(true));
+                        }
+                    }
+                    smtc::STOP => {
+                        if let Some(p) = self.player.as_mut() {
+                            p.set("pause", Node::Flag(true));
+                            p.seek_absolute(0.0, true);
+                        }
+                    }
+                    smtc::NEXT => self.run(Cmd::Next),
+                    smtc::PREVIOUS => self.run(Cmd::Prev),
+                    smtc::SEEK => self.run(Cmd::SeekTo(lp.0 as f64 / 1000.0, true)),
+                    _ => {}
+                }
+                self.flush();
+                Some(LRESULT(0))
+            }
             msg::FORWARDED => {
                 self.take_forwarded();
                 self.flush();
@@ -3024,6 +3110,7 @@ impl App {
                 if wp.0 == 1 && !self.post_started {
                     self.post_started = true;
                     self.ensure_renderer();
+                    self.make_taskbar();
                     // The exact Pictures folder (it may be redirected) is only known after the shell loads.
                     if let (Some(dir), Some(p)) =
                         (crate::platform::pictures_dir_exact(), self.player.as_mut())
@@ -3041,6 +3128,23 @@ impl App {
             WM_DESTROY => {
                 // SAFETY: ends the message loop.
                 unsafe { PostQuitMessage(0) };
+                Some(LRESULT(0))
+            }
+            other if other == taskbar_created_message() => {
+                // Also sent again when Explorer restarts: the buttons are made anew.
+                self.taskbar_ready = true;
+                self.taskbar = None;
+                self.make_taskbar();
+                Some(LRESULT(0))
+            }
+            WM_COMMAND if win::hiword(wp.0) as u32 == windows::Win32::UI::Shell::THBN_CLICKED => {
+                match win::loword(wp.0) as u32 {
+                    crate::taskbar::ID_PREV => self.run(Cmd::Prev),
+                    crate::taskbar::ID_PLAY => self.run(Cmd::TogglePause),
+                    crate::taskbar::ID_NEXT => self.run(Cmd::Next),
+                    _ => {}
+                }
+                self.flush();
                 Some(LRESULT(0))
             }
             other if other == dump_message() => {
@@ -3420,6 +3524,14 @@ pub fn run(args: Args) -> i32 {
     if settings.single_window {
         crate::instance::create_ipc_window(paths.dev.as_deref());
     }
+    // The identity the taskbar and the media overlay use (plans/03-platform-release.md §2).
+    let aumid = match &paths.dev {
+        Some(n) => mf_win::to_wide(format!("MediaForm.Dev.{n}")),
+        None => mf_win::to_wide("MediaForm.App"),
+    };
+    // SAFETY: a NUL-terminated id for this process.
+    let _ =
+        unsafe { windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(PCWSTR(aumid.as_ptr())) };
     let _ = paths.ensure();
     mf_core::log::init(&paths.logs());
     mf_core::log::install_panic_hook();
@@ -3626,6 +3738,11 @@ pub fn run(args: Args) -> i32 {
         burst_anchor: Vec::new(),
         burst_started: None,
         burst_last: None,
+        smtc: None,
+        taskbar: None,
+        taskbar_ready: false,
+        keep: mf_core::power::Keep::Nothing,
+        minimized: false,
         handover_at: None,
         renderer_requested: false,
         renderer_slot: Arc::new(Mutex::new(None)),

@@ -7,6 +7,7 @@ mod mfdecode;
 mod offscreen;
 mod play;
 mod shot;
+mod smtc_probe;
 mod ui;
 mod util;
 mod wav;
@@ -48,6 +49,7 @@ fn main() {
         Some("doctor") => doctor::run(json.as_deref()),
         Some("firstframe") => firstframe::run(&args[1..]),
         Some("ui") => ui::run(&rest[1..], json.as_deref()),
+        Some("smtc-probe") => smtc_probe::run(&ui::repo_root()),
         Some("mfdecode") => {
             let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
             mfdecode::run(&dir, json.as_deref())

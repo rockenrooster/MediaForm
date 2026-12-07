@@ -28,7 +28,7 @@ use crate::win;
 
 const CF_UNICODETEXT: u32 = 13;
 
-fn com_sta() {
+pub fn com_sta() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
         // SAFETY: initialises COM on the UI thread (the only thread that calls in here).

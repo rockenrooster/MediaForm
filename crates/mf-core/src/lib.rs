@@ -11,6 +11,7 @@ pub mod natural;
 pub mod options;
 pub mod paths;
 pub mod player;
+pub mod power;
 pub mod props;
 pub mod resume;
 pub mod settings;
