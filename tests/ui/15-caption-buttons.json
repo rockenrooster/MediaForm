@@ -1,0 +1,6 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "maximized": false }, "timeout": 8000 },
+  { "nc": "max" }, { "wait": { "maximized": true } },
+  { "nc": "max" }, { "wait": { "maximized": false } },
+  { "nc": "close" }, { "exited": true }
+] }

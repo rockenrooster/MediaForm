@@ -7,6 +7,7 @@ pub mod filetypes;
 pub mod format;
 pub mod lang;
 pub mod log;
+pub mod natural;
 pub mod options;
 pub mod paths;
 pub mod player;

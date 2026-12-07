@@ -17,6 +17,8 @@ pub const RELAYOUT: u32 = WM_APP + 5;
 pub const COMMAND: u32 = WM_APP + 6;
 /// The interface's renderer is ready (result in the app's renderer slot).
 pub const RENDERER: u32 = WM_APP + 7;
+/// A later launch handed over paths (see `instance`).
+pub const FORWARDED: u32 = WM_APP + 8;
 
 /// Timer ids.
 pub const TIMER_POSITION: usize = 1;

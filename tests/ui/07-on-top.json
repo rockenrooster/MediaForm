@@ -1,0 +1,7 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "always_on_top": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "topmost_requested": false }, "timeout": 8000 },
+  { "key": "Ctrl+T" }, { "wait": { "on_top": true, "topmost_requested": true } },
+  { "key": "F" }, { "wait": { "mode": "Fullscreen" } },
+  { "key": "F" }, { "wait": { "mode": "Normal", "topmost_requested": true } },
+  { "key": "Ctrl+T" }, { "wait": { "on_top": false, "topmost_requested": false } }
+] }

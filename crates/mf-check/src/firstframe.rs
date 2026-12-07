@@ -27,7 +27,7 @@ use windows::core::BOOL;
 const PW_RENDERFULLCONTENT: u32 = 2;
 
 /// Visible top-level windows of a process.
-fn process_windows(pid: u32) -> Vec<HWND> {
+pub(crate) fn process_windows(pid: u32) -> Vec<HWND> {
     unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
         let state = lp.0 as *mut (u32, Vec<HWND>);
         let mut owner = 0u32;

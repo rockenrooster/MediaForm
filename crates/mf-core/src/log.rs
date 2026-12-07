@@ -66,6 +66,49 @@ pub fn warn(text: &str) {
     write("warn", text);
 }
 
+/// Errors also go to `error.log`, which stays empty in a healthy run (plans/04-quality.md G2.5).
 pub fn error(text: &str) {
     write("error", text);
+    let path = SINK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|s| s.path.with_file_name("error.log"));
+    if let Some(p) = path {
+        append_error(&p, text);
+    }
+}
+
+const MAX_ERROR_BYTES: u64 = 1024 * 1024;
+
+fn append_error(path: &Path, text: &str) {
+    if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > MAX_ERROR_BYTES {
+        return;
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = write!(
+            f,
+            "{}.{:03} [{}] {}\r\n",
+            now.as_secs(),
+            now.subsec_millis(),
+            std::thread::current().name().unwrap_or("?"),
+            text.trim_end()
+        );
+    }
+}
+
+/// Writes panics to `error.log` before the process ends (release builds abort on panic, M1.4).
+pub fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let text = format!("panic: {info}");
+        // A panic while the log was locked must not wait on it.
+        let path = match SINK.try_lock() {
+            Ok(g) => g.as_ref().map(|s| s.path.with_file_name("error.log")),
+            Err(_) => None,
+        };
+        if let Some(p) = path {
+            append_error(&p, &text);
+        }
+    }));
 }

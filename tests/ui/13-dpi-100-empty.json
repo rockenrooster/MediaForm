@@ -1,0 +1,6 @@
+{ "launch": { "args": [], "dpi": 96 }, "steps": [
+  { "wait": { "phase": "Idle", "renderer": true, "dpi": 96 }, "timeout": 8000 },
+  { "expect": { "controls.openfile.enabled": true } },
+  { "shot": "empty" },
+  { "key": "Tab" }, { "wait": { "focus": { "not": null } } }, { "shot": "focus" }
+] }

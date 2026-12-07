@@ -1,0 +1,13 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "key": "F" }, { "wait": { "mode": "Fullscreen", "window_rect": { "eq_path": "monitor_rect" } } },
+  { "shot": "fullscreen" },
+  { "key": "Esc" }, { "wait": { "mode": "Normal", "window_rect": { "ne_path": "monitor_rect" } } },
+  { "key": "F11" }, { "wait": { "mode": "Fullscreen" } },
+  { "key": "F11" }, { "wait": { "mode": "Normal" } },
+  { "click": "fullscreen" }, { "wait": { "mode": "Fullscreen", "window_rect": { "eq_path": "monitor_rect" } } },
+  { "click": "fullscreen" }, { "wait": { "mode": "Normal" } },
+  { "expect": { "paused": false } },
+  { "dblclick": [640, 330] }, { "wait": { "mode": "Fullscreen", "paused": false } },
+  { "dblclick": [640, 330] }, { "wait": { "mode": "Normal", "paused": false } }
+] }

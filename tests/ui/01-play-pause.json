@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "click": "playpause" }, { "wait": { "paused": true } },
+  { "click": "playpause" }, { "wait": { "paused": false } },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "key": "K" }, { "wait": { "paused": false } },
+  { "click": [640, 330] }, { "wait": { "paused": true } },
+  { "sleep": 700 },
+  { "click": [640, 330] }, { "wait": { "paused": false } }
+] }

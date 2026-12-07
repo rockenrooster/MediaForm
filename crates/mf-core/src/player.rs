@@ -157,14 +157,15 @@ impl Player {
         ])
     }
 
+    /// Exact: with long keyframe intervals a keyframe seek can land several seconds away (DEC-019).
     pub fn seek_relative(&mut self, delta: f64) -> u64 {
         let t = format!("{delta:.3}");
-        self.command(&["seek", &t, "relative"])
+        self.command(&["seek", &t, "relative+exact"])
     }
 
     pub fn seek_percent(&mut self, percent: f64) -> u64 {
         let t = format!("{:.3}", percent.clamp(0.0, 100.0));
-        self.command(&["seek", &t, "absolute-percent"])
+        self.command(&["seek", &t, "absolute-percent+exact"])
     }
 
     pub fn set_volume(&mut self, volume: f64) {
@@ -179,15 +180,19 @@ impl Player {
         self.set("speed", Node::Double(speed));
     }
 
+    /// Moving through the queue plays the new item, also from pause (DEC-019).
     pub fn next(&mut self) {
+        self.set("pause", Node::Flag(false));
         self.command(&["playlist-next"]);
     }
 
     pub fn prev(&mut self) {
+        self.set("pause", Node::Flag(false));
         self.command(&["playlist-prev"]);
     }
 
     pub fn play_index(&mut self, index: usize) {
+        self.set("pause", Node::Flag(false));
         let i = index.to_string();
         self.command(&["playlist-play-index", &i]);
     }

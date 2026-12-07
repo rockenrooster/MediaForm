@@ -6,6 +6,8 @@ mod firstframe;
 mod mfdecode;
 mod offscreen;
 mod play;
+mod shot;
+mod ui;
 mod util;
 mod wav;
 
@@ -23,7 +25,9 @@ const USAGE: &str = "usage: mfcheck <command> [options]
 commands:
   doctor [--json <file>]      engine and graphics facts, FFI layout check, start-up timing
   play <file> [--seconds N] [--sw]   real-time offscreen playback, frame counters
-  corpus [--hw] [--filter id] [--json <file>]   every corpus row through the oracles";
+  corpus [--hw] [--filter id] [--json <file>]   every corpus row through the oracles
+  firstframe [--runs N] [--env K=V] -- <exe> [args]   time to the first frame, off-screen
+  ui run <case.json | folder>... [--exe <path>] [--json <file>]   interface cases, off-screen";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -43,6 +47,7 @@ fn main() {
     let code = match rest.first().map(String::as_str) {
         Some("doctor") => doctor::run(json.as_deref()),
         Some("firstframe") => firstframe::run(&args[1..]),
+        Some("ui") => ui::run(&rest[1..], json.as_deref()),
         Some("mfdecode") => {
             let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
             mfdecode::run(&dir, json.as_deref())

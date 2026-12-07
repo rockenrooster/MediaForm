@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "move": [640, 330] }, { "wait": { "bars_visible": true, "cursor_hidden": false } },
+  { "sleep": 1800 }, { "expect": { "bars_visible": true } },
+  { "wait": { "bars_visible": false, "cursor_hidden": true }, "timeout": 2500 },
+  { "move": [600, 300] }, { "wait": { "bars_visible": true, "cursor_hidden": false }, "timeout": 500 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "sleep": 3500 }, { "expect": { "bars_visible": true } },
+  { "shot": "paused-bars" }
+] }

@@ -566,16 +566,18 @@ impl Painter<'_> {
 
     /// A vertical gradient from `top` to `bottom` filling `r`.
     pub fn vgradient(&self, r: Rect, top: Color, bottom: Color) {
-        let stops = [
-            D2D1_GRADIENT_STOP {
-                position: 0.0,
-                color: top.d2d(),
-            },
-            D2D1_GRADIENT_STOP {
-                position: 1.0,
-                color: bottom.d2d(),
-            },
-        ];
+        self.vgradient_stops(r, &[(0.0, top), (1.0, bottom)]);
+    }
+
+    /// A vertical gradient through `stops` (position 0..1 from the top of `r`, colour).
+    pub fn vgradient_stops(&self, r: Rect, stops: &[(f32, Color)]) {
+        let stops: Vec<D2D1_GRADIENT_STOP> = stops
+            .iter()
+            .map(|(p, c)| D2D1_GRADIENT_STOP {
+                position: *p,
+                color: c.d2d(),
+            })
+            .collect();
         // SAFETY: resources created and used inside BeginDraw/EndDraw.
         unsafe {
             let rt: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget = self.dc;

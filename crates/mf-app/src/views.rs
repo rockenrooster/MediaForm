@@ -559,10 +559,14 @@ fn focus_ring(p: &Painter, c: &Ctx, ctl: &Control, origin: (f32, f32), radius: f
 pub fn draw_top(p: &Painter, c: &Ctx) {
     let w = c.w;
     if c.has_media {
-        p.vgradient(
+        // The title row stays dark enough for white text over a white frame.
+        p.vgradient_stops(
             rect(0.0, 0.0, w, c.px(TOP_SCRIM)),
-            Color::black(0.6),
-            Color::black(0.0),
+            &[
+                (0.0, Color::black(0.72)),
+                (0.38, Color::black(0.62)),
+                (1.0, Color::black(0.0)),
+            ],
         );
     }
     let th = c.px(TOP_H);
@@ -608,7 +612,17 @@ pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
     let o = (0.0, oy);
     let w = c.w;
     let sh = c.px(BOTTOM_SCRIM);
-    p.vgradient(rect(0.0, 0.0, w, sh), Color::black(0.0), Color::black(0.78));
+    // Over a white frame everything from the seek row down stays at or below #707070 (plans/02-ui.md §11,
+    // item 4; checked by tests/ui/18-contrast-white.json).
+    p.vgradient_stops(
+        rect(0.0, 0.0, w, sh),
+        &[
+            (0.0, Color::black(0.0)),
+            (0.38, Color::black(0.64)),
+            (0.62, Color::black(0.70)),
+            (1.0, Color::black(0.80)),
+        ],
+    );
     // Audio view text (first version): title, artist and album above the bar.
     if c.st.kind == MediaKind::Audio && c.has_media {
         let x = c.px(32.0);

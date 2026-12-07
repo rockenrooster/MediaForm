@@ -1,0 +1,13 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "volume": 50, "muted": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "volume": 50 }, "timeout": 8000 },
+  { "key": "Up" }, { "wait": { "volume": 55 } },
+  { "key": "Down" }, { "key": "Down" }, { "wait": { "volume": 45 } },
+  { "wheel": [640, 330], "delta": 120 }, { "wait": { "volume": 50 } },
+  { "wheel": [640, 330], "delta": -240 }, { "wait": { "volume": 40 } },
+  { "click": "volume", "at": [0.98, 0.5] }, { "wait": { "volume": { "min": 95, "max": 100 } } },
+  { "drag": "volume", "from": 0.9, "to": 0.3 }, { "wait": { "volume": { "min": 25, "max": 35 } } },
+  { "key": "M" }, { "wait": { "muted": true } },
+  { "click": "volumebutton" }, { "wait": { "muted": false } },
+  { "close": true },
+  { "restart": true }, { "wait": { "phase": "Playing", "volume": { "min": 25, "max": 35 } }, "timeout": 8000 }
+] }

@@ -43,6 +43,9 @@ thread_local! {
 pub struct Args {
     pub files: Vec<String>,
     pub append: bool,
+    pub paths: Paths,
+    pub settings: Settings,
+    pub outcome: LoadOutcome,
 }
 
 const Z_BG: u32 = 0;
@@ -166,6 +169,15 @@ pub struct App {
     last_click: Option<Instant>,
     dbl_pending_pause: bool,
     post_started: bool,
+    offscreen_restore: Option<RECT>,
+    started_at: Instant,
+    own_files: Vec<String>,
+    burst_open: Vec<String>,
+    burst_append: Vec<String>,
+    burst_anchor: Vec<String>,
+    burst_started: Option<Instant>,
+    burst_last: Option<Instant>,
+    handover_at: Option<Instant>,
     renderer_requested: bool,
     renderer_slot: Arc<Mutex<Option<(Result<crate::gfx::RendererParts, String>, Option<Color>)>>>,
 }
@@ -219,6 +231,18 @@ fn animations_enabled() -> bool {
         )
     };
     on.as_bool()
+}
+
+/// `WM_COPYDATA` kinds: paths separated by NUL. Open and append come from a second launch (M4.1); the drop
+/// is a development hook that stands in for `WM_DROPFILES` (whose handle cannot cross processes).
+const COPY_OPEN: usize = 0x4D46_0001;
+const COPY_APPEND: usize = 0x4D46_0002;
+const COPY_DEV_DROP: usize = 0x4D46_0100;
+
+fn key_message() -> u32 {
+    static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    // SAFETY: registering a message name.
+    *ID.get_or_init(|| unsafe { RegisterWindowMessageW(w!("MediaForm.Key")) })
 }
 
 fn dump_message() -> u32 {
@@ -879,6 +903,10 @@ impl App {
                 }
                 Effect::PlaybackRestarted => {
                     self.set_spinner(false);
+                    // The position is polled only while playing; after a seek it is asked for once.
+                    if let Some(p) = self.player.as_mut() {
+                        p.request_position();
+                    }
                     changed = true;
                 }
                 Effect::Failed { message } => {
@@ -950,6 +978,13 @@ impl App {
         } else if matches!(self.state.phase, Phase::Playing | Phase::Paused | Phase::Ended) {
             self.set_spinner(false);
         }
+        // The last item failed and the engine went idle: the error view, not only a toast.
+        if self.state.phase == Phase::Failed && self.state.idle && self.failed.is_none() {
+            if let Some(m) = self.state.error.clone() {
+                self.failed = Some(mf_core::errors::refine(m, &self.state.path));
+                relayout = true;
+            }
+        }
         // Files without a picture, failures and messages need the interface before any first frame.
         if !self.gfx.has_renderer()
             && (self.failed.is_some()
@@ -989,6 +1024,17 @@ impl App {
                     ));
                 }
                 VideoEvent::FirstFrame { at } => {
+                    if let Some(t) = self.handover_at.take() {
+                        if self.paths.dev.is_some() {
+                            dev::timing_line(
+                                &self.paths.dev_timing_log(),
+                                &[(
+                                    "handover_first_frame_ms",
+                                    format!("{:.1}", at.saturating_duration_since(t).as_secs_f64() * 1000.0),
+                                )],
+                            );
+                        }
+                    }
                     if !self.first_frame_logged {
                         self.first_frame_logged = true;
                         if self.paths.dev.is_some() {
@@ -1142,6 +1188,8 @@ impl App {
                 if let Some(p) = self.player.as_mut() {
                     p.set_speed(SPEEDS[i]);
                 }
+                // Taken at once, so that quick presses step from the requested value (the engine confirms).
+                self.state.speed = SPEEDS[i];
                 if !self.ix.bars_visible {
                     self.toast(format!("Speed {}", mf_core::format::speed(SPEEDS[i])));
                 }
@@ -1150,6 +1198,7 @@ impl App {
                 if let Some(p) = self.player.as_mut() {
                     p.set_speed(1.0);
                 }
+                self.state.speed = 1.0;
                 if !self.ix.bars_visible {
                     self.toast("Speed 1×");
                 }
@@ -1214,6 +1263,38 @@ impl App {
                     // SAFETY: minimising our own window.
                     let _ = unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
                 });
+            }
+            Cmd::MaximizeToggle if self.offscreen => {
+                // Test instances never touch a real monitor: maximising is emulated on the off-screen one.
+                let hwnd = self.hwnd;
+                let to = if self.maximized {
+                    self.offscreen_restore.take()
+                } else {
+                    let mut r = RECT::default();
+                    // SAFETY: plain query.
+                    let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+                    self.offscreen_restore = Some(r);
+                    Some(win::monitor_rects(hwnd).1)
+                };
+                self.maximized = !self.maximized;
+                if let Some(r) = to {
+                    win::defer(move || {
+                        // SAFETY: moving our own window without activating it.
+                        let _ = unsafe {
+                            SetWindowPos(
+                                hwnd,
+                                None,
+                                r.left,
+                                r.top,
+                                r.right - r.left,
+                                r.bottom - r.top,
+                                SWP_NOZORDER | SWP_NOACTIVATE,
+                            )
+                        };
+                    });
+                }
+                self.update_frame_info();
+                self.relayout();
             }
             Cmd::MaximizeToggle => {
                 let hwnd = self.hwnd;
@@ -1892,6 +1973,8 @@ impl App {
         for f in &files {
             self.user_opened.insert(f.to_lowercase());
         }
+        // Anything opened after start-up ends the chance of a hand-over joining the first launch.
+        self.own_files.clear();
         self.failed = None;
         self.first_frame_logged = true;
         if mode == OpenMode::Replace {
@@ -1903,6 +1986,115 @@ impl App {
         }
         self.loadfile_at = Some(Instant::now());
         self.relayout();
+    }
+
+    /// Takes hand-overs (plans/03-platform-release.md §1). A new set opens at once; launches that follow
+    /// within 250 ms of the previous one (1.5 s at most) belong to the same Explorer selection and are folded
+    /// into it when the burst ends, so the queue becomes exactly the selection.
+    fn take_forwarded(&mut self) {
+        for f in crate::instance::take() {
+            if f.paths.is_empty() {
+                self.bring_to_front();
+                continue;
+            }
+            if f.append {
+                self.burst_append.extend(f.paths);
+                self.arm_burst();
+                continue;
+            }
+            let in_burst = self
+                .burst_last
+                .map(|t| f.at.duration_since(t) < Duration::from_millis(250))
+                .unwrap_or(false)
+                && self
+                    .burst_started
+                    .map(|t| f.at.duration_since(t) < Duration::from_millis(1500))
+                    .unwrap_or(false);
+            let joins_own_launch = !self.own_files.is_empty()
+                && f.at.duration_since(self.started_at) < Duration::from_millis(1500);
+            if in_burst || joins_own_launch {
+                if !in_burst {
+                    self.burst_anchor = std::mem::take(&mut self.own_files);
+                    self.burst_started = Some(self.started_at);
+                }
+                self.burst_last = Some(f.at);
+                self.burst_open.extend(f.paths);
+                self.arm_burst();
+            } else {
+                let mut files = f.paths;
+                mf_core::natural::sort_unique(&mut files);
+                self.open(files.clone(), OpenMode::Replace);
+                self.handover_at = Some(f.at);
+                self.burst_anchor = files;
+                self.burst_started = Some(f.at);
+                self.burst_last = Some(f.at);
+                self.arm_burst();
+                self.bring_to_front();
+            }
+        }
+    }
+
+    fn arm_burst(&self) {
+        // SAFETY: (re)starting our own timer.
+        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_COALESCE, 250, None) };
+    }
+
+    /// The burst is over: fold its later arrivals into the set that is playing.
+    fn flush_burst(&mut self) {
+        self.burst_started = None;
+        self.burst_last = None;
+        let anchor = std::mem::take(&mut self.burst_anchor);
+        let arrivals = std::mem::take(&mut self.burst_open);
+        let mut append = std::mem::take(&mut self.burst_append);
+        if !arrivals.is_empty() {
+            let mut all = anchor;
+            all.extend(arrivals);
+            mf_core::natural::sort_unique(&mut all);
+            let current = if self.state.path.is_empty() {
+                all[0].clone()
+            } else {
+                self.state.path.clone()
+            };
+            let k = all.iter().position(|p| p.eq_ignore_ascii_case(&current));
+            match (self.player.as_mut(), k) {
+                (Some(p), Some(k)) => {
+                    // Keeps the playing entry and drops the folder siblings the engine queued.
+                    p.command(&["playlist-clear"]);
+                    for f in all.iter().filter(|f| !f.eq_ignore_ascii_case(&current)) {
+                        p.command(&["loadfile", f, "append"]);
+                    }
+                    if k > 0 {
+                        p.command(&["playlist-move", "0", &(k + 1).to_string()]);
+                    }
+                    for f in &all {
+                        self.user_opened.insert(f.to_lowercase());
+                    }
+                }
+                _ => self.open(all, OpenMode::Replace),
+            }
+            self.bring_to_front();
+        }
+        if !append.is_empty() {
+            mf_core::natural::sort_unique(&mut append);
+            self.open(append, OpenMode::Append);
+            self.bring_to_front();
+        }
+    }
+    /// Restores and raises the window after a hand-over (never for off-screen test instances).
+    fn bring_to_front(&self) {
+        if self.offscreen {
+            return;
+        }
+        let hwnd = self.hwnd;
+        win::defer(move || {
+            // SAFETY: our own window; the launching process allowed us the foreground.
+            unsafe {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
+                let _ = SetForegroundWindow(hwnd);
+            }
+        });
     }
 
     fn open_dialog(&mut self, folder: bool) {
@@ -2363,7 +2555,7 @@ impl App {
         self.run(Cmd::ToggleFullscreen);
     }
 
-    fn on_wheel(&mut self, delta: i16, horizontal: bool) {
+    fn on_wheel(&mut self, delta: i16, horizontal: bool, shift: bool) {
         let steps = delta as f64 / 120.0;
         let (x, y) = self.ix.pointer;
         let px48 = self.px(48.0);
@@ -2374,8 +2566,6 @@ impl App {
                 return;
             }
         }
-        // SAFETY: plain key-state query.
-        let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
         if horizontal {
             self.run(Cmd::SeekBy(steps * 5.0));
         } else if shift {
@@ -2393,6 +2583,10 @@ impl App {
                 GetKeyState(VK_SHIFT.0 as i32) < 0,
             )
         };
+        self.key(vk, ctrl, shift)
+    }
+
+    fn key(&mut self, vk: u16, ctrl: bool, shift: bool) -> bool {
         self.ix.keyboard_used = true;
         let k = VIRTUAL_KEY(vk);
         if k == VK_TAB {
@@ -2515,9 +2709,13 @@ impl App {
             }
             DragFinish(hdrop);
         }
-        files.sort_by_key(|f| f.to_lowercase());
         // SAFETY: plain key-state query.
         let append = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+        self.dropped(files, append);
+    }
+
+    fn dropped(&mut self, mut files: Vec<String>, append: bool) {
+        files.sort_by_key(|f| f.to_lowercase());
         self.ix.drop_hover = None;
         self.open(
             files,
@@ -2537,7 +2735,8 @@ impl App {
             WM_NCHITTEST => frame::nchittest(self.hwnd, wp, lp),
             WM_NCMOUSEMOVE => {
                 let id = hit_code_id(wp.0 as u32);
-                if id.is_some() {
+                // Off-screen test instances: the real cursor is elsewhere, so a leave would come at once.
+                if id.is_some() && !self.offscreen {
                     let mut tme = TRACKMOUSEEVENT {
                         cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
                         dwFlags: TME_LEAVE | TME_NONCLIENT,
@@ -2591,7 +2790,9 @@ impl App {
                     win::hiword(lp.0 as usize) as u32,
                 );
                 let minimized = wp.0 as u32 == SIZE_MINIMIZED;
-                self.maximized = wp.0 as u32 == SIZE_MAXIMIZED;
+                if !self.offscreen {
+                    self.maximized = wp.0 as u32 == SIZE_MAXIMIZED;
+                }
                 self.video.set_hidden(minimized || !self.picture_shown());
                 if !minimized && w > 0 && h > 0 {
                     self.size = (w, h);
@@ -2644,8 +2845,17 @@ impl App {
                 } else {
                     (480.0, 270.0)
                 };
-                mmi.ptMinTrackSize.x = self.px(mw) as i32;
-                mmi.ptMinTrackSize.y = self.px(mh) as i32;
+                // The minimum is for the content (plans/02-ui.md §2); the frame comes on top.
+                let (mut wr, mut cr) = (RECT::default(), RECT::default());
+                // SAFETY: plain queries on our own window.
+                unsafe {
+                    let _ = GetWindowRect(self.hwnd, &mut wr);
+                    let _ = GetClientRect(self.hwnd, &mut cr);
+                }
+                let fx = ((wr.right - wr.left) - (cr.right - cr.left)).max(0);
+                let fy = ((wr.bottom - wr.top) - (cr.bottom - cr.top)).max(0);
+                mmi.ptMinTrackSize.x = self.px(mw) as i32 + fx;
+                mmi.ptMinTrackSize.y = self.px(mh) as i32 + fy;
                 Some(LRESULT(0))
             }
             WM_SIZING if self.mode == Mode::Mini => {
@@ -2746,7 +2956,9 @@ impl App {
             }
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
                 let delta = win::hiword(wp.0) as i16;
-                self.on_wheel(delta, msg_id == WM_MOUSEHWHEEL);
+                // The key state comes with the message (MK_SHIFT), not from the keyboard.
+                let shift = win::loword(wp.0) & 0x0004 != 0;
+                self.on_wheel(delta, msg_id == WM_MOUSEHWHEEL, shift);
                 self.flush();
                 Some(LRESULT(0))
             }
@@ -2798,6 +3010,11 @@ impl App {
                 self.flush();
                 Some(LRESULT(0))
             }
+            msg::FORWARDED => {
+                self.take_forwarded();
+                self.flush();
+                Some(LRESULT(0))
+            }
             msg::RENDERER => {
                 self.renderer_ready();
                 self.flush();
@@ -2827,7 +3044,50 @@ impl App {
                 Some(LRESULT(0))
             }
             other if other == dump_message() => {
-                self.dump();
+                self.dump(wp.0);
+                Some(LRESULT(1))
+            }
+            // Development instances only: a key with its modifiers (bit 0 Ctrl, bit 1 Shift), for mfcheck ui.
+            other if other == key_message() && self.paths.dev.is_some() => {
+                let handled = self.key(wp.0 as u16, lp.0 & 1 != 0, lp.0 & 2 != 0);
+                self.flush();
+                Some(LRESULT(handled as isize))
+            }
+            WM_COPYDATA => {
+                // SAFETY: the system keeps the block valid for the duration of this message.
+                let (kind, text) = unsafe {
+                    let cds = &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
+                    let n = cds.cbData as usize / 2;
+                    let s = if cds.lpData.is_null() || n == 0 {
+                        String::new()
+                    } else {
+                        String::from_utf16_lossy(std::slice::from_raw_parts(cds.lpData as *const u16, n))
+                    };
+                    (cds.dwData, s)
+                };
+                let mut lines: Vec<String> = text
+                    .split('\0')
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                match kind {
+                    COPY_OPEN | COPY_APPEND if !lines.is_empty() => {
+                        self.open(
+                            lines,
+                            if kind == COPY_APPEND {
+                                OpenMode::Append
+                            } else {
+                                OpenMode::Replace
+                            },
+                        );
+                    }
+                    COPY_DEV_DROP if self.paths.dev.is_some() && !lines.is_empty() => {
+                        let append = lines.remove(0) == "append";
+                        self.dropped(lines, append);
+                    }
+                    _ => return Some(LRESULT(0)),
+                }
+                self.flush();
                 Some(LRESULT(1))
             }
             _ => None,
@@ -2843,6 +3103,11 @@ impl App {
             }
             msg::TIMER_HIDE => {
                 self.update_bars();
+            }
+            msg::TIMER_COALESCE => {
+                // SAFETY: stopping our own timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_COALESCE) };
+                self.flush_burst();
             }
             msg::TIMER_POST_START => {
                 // SAFETY: a one-shot timer; stop it and run the deferred start-up work.
@@ -2967,7 +3232,7 @@ impl App {
         });
     }
 
-    fn dump(&mut self) {
+    fn dump(&mut self, seq: usize) {
         if self.paths.dev.is_none() {
             return;
         }
@@ -2996,6 +3261,13 @@ impl App {
             }
         }
         let bars = self.ix.bars_visible || !self.has_media();
+        let mut wr = RECT::default();
+        // SAFETY: plain queries on our own window.
+        let topmost = unsafe {
+            let _ = GetWindowRect(self.hwnd, &mut wr);
+            GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0
+        };
+        let (mr, _) = win::monitor_rects(self.hwnd);
         let controls: Vec<_> = self
             .controls
             .iter()
@@ -3010,6 +3282,7 @@ impl App {
             })
             .collect();
         let body = serde_json::json!({
+            "seq": seq,
             "phase": format!("{:?}", self.state.phase),
             "path": self.state.path,
             "title": self.title,
@@ -3040,6 +3313,13 @@ impl App {
             "failed": self.failed,
             "video_frames_presented": self.video.frames(),
             "client": [self.size.0, self.size.1],
+            "window_rect": [wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top],
+            "monitor_rect": [mr.left, mr.top, mr.right - mr.left, mr.bottom - mr.top],
+            "topmost": topmost,
+            "topmost_requested": self.settings.always_on_top || self.mode == Mode::Mini,
+            "cursor_hidden": !self.ix.bars_visible && self.picture_shown() && self.mode != Mode::Mini,
+            "renderer": self.gfx.has_renderer(),
+            "queue_items": self.state.queue.iter().map(|q| q.display()).collect::<Vec<_>>(),
             "dpi": self.m.dpi,
             "controls": controls,
             "counters": counters,
@@ -3128,11 +3408,22 @@ fn saved_rect(settings: &Settings) -> Option<(RECT, bool)> {
 
 pub fn run(args: Args) -> i32 {
     dev::mark("run");
-    let paths = Paths::from_env();
+    let Args {
+        files: arg_files,
+        append: arg_append,
+        paths,
+        settings,
+        outcome,
+    } = args;
+    let args = (arg_files, arg_append);
+    // Later launches look for this window: it exists before anything slow (plans/03-platform-release.md §1).
+    if settings.single_window {
+        crate::instance::create_ipc_window(paths.dev.as_deref());
+    }
     let _ = paths.ensure();
     mf_core::log::init(&paths.logs());
+    mf_core::log::install_panic_hook();
     mf_core::log::info(&format!("MediaForm {} starting", env!("APP_VERSION")));
-    let (settings, outcome) = Settings::load(&paths.settings_file());
     let mut cfg = EngineConfig::new(
         paths.watch_later(),
         paths.shader_cache(),
@@ -3146,12 +3437,8 @@ pub fn run(args: Args) -> i32 {
     let video = VideoOutput::spawn((1280, 720), handle_rx, ctx_tx);
     let slot: engine::Slot = Arc::new(Mutex::new(None));
     let hwnd_slot = Arc::new(AtomicIsize::new(0));
-    let has_file = !args.files.is_empty();
-    let first_files = if args.append {
-        Vec::new()
-    } else {
-        args.files.clone()
-    };
+    let has_file = !args.0.is_empty();
+    let first_files = if args.1 { Vec::new() } else { args.0.clone() };
     engine::spawn(
         cfg,
         first_files,
@@ -3218,6 +3505,7 @@ pub fn run(args: Args) -> i32 {
         }
     };
     dev::mark("created");
+    crate::instance::set_main(hwnd);
     hwnd_slot.store(hwnd.0 as isize, Ordering::SeqCst);
     video.set_hwnd(hwnd);
     // SAFETY: attributes of our own window (ignored on systems without them).
@@ -3313,7 +3601,7 @@ pub fn run(args: Args) -> i32 {
         settings,
         settings_dirty: false,
         pending_open: Vec::new(),
-        user_opened: args.files.iter().map(|f| f.to_lowercase()).collect(),
+        user_opened: args.0.iter().map(|f| f.to_lowercase()).collect(),
         failed: None,
         update_dot: false,
         mini_hover: false,
@@ -3330,13 +3618,23 @@ pub fn run(args: Args) -> i32 {
         last_click: None,
         dbl_pending_pause: false,
         post_started: false,
+        offscreen_restore: None,
+        started_at: Instant::now(),
+        own_files: Vec::new(),
+        burst_open: Vec::new(),
+        burst_append: Vec::new(),
+        burst_anchor: Vec::new(),
+        burst_started: None,
+        burst_last: None,
+        handover_at: None,
         renderer_requested: false,
         renderer_slot: Arc::new(Mutex::new(None)),
     };
-    if has_file && !args.append {
+    if has_file && !args.1 {
         app.loadfile_at = Some(Instant::now());
-    } else if args.append {
-        app.pending_open = args.files.clone();
+        app.own_files = args.0.clone();
+    } else if args.1 {
+        app.pending_open = args.0.clone();
     }
     app.state.volume = app.settings.volume;
     app.state.muted = app.settings.muted;
@@ -3381,9 +3679,11 @@ pub fn run(args: Args) -> i32 {
     unsafe { SetTimer(Some(hwnd), msg::TIMER_POST_START, 600, None) };
     with_app(|app| {
         app.window_ms = dev::process_now().0;
-        if !has_file || args.append {
+        if !has_file || args.1 {
             app.ensure_renderer();
         }
+        // Hand-overs that arrived while the window was being made.
+        app.take_forwarded();
         if app.engine_slot.lock().map(|s| s.is_some()).unwrap_or(false) {
             app.engine_ready();
         }

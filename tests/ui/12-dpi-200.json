@@ -1,0 +1,8 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "dpi": 192, "size": [2000, 1200] }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "dpi": 192 }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "paused": true } }, { "move": [1000, 600] },
+  { "expect": { "controls.playpause.w": { "min": 94, "max": 98 } } },
+  { "shot": "bars" },
+  { "click": "more" }, { "wait": { "flyout": "More/Main" } }, { "shot": "more" },
+  { "key": "Esc" }, { "wait": { "flyout": null } }
+] }

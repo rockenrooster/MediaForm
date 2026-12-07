@@ -1,0 +1,8 @@
+{ "launch": { "args": ["{corpus}/paths/name with spaces #1 & 50% 'q'.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "title": "name with spaces #1 & 50% 'q'" }, "timeout": 8000 },
+  { "drop": ["{corpus}/paths/映画 ünïcödé 🎬.mkv"] }, { "wait": { "phase": "Playing", "title": "映画 ünïcödé 🎬", "queue": 1 } },
+  { "drop": ["{corpus}/video/h264.mp4", "{corpus}/video/h264.mkv"], "append": true }, { "wait": { "queue": 3, "queue_pos": 0 } },
+  { "drop": ["{corpus}/video/vp9.webm", "{corpus}/video/av1.mkv"] }, { "wait": { "queue": 2, "queue_items.0": "av1.mkv", "queue_pos": 0 } },
+  { "second-launch": ["--append", "{corpus}/video/h264.mov"] }, { "wait": { "queue": 3, "queue_items.2": "h264.mov" } },
+  { "second-launch": ["{corpus}/video/hevc.mp4"] }, { "wait": { "queue": 1, "queue_items.0": "hevc.mp4", "phase": "Playing" } }
+] }

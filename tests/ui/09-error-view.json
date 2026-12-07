@@ -1,0 +1,6 @@
+{ "launch": { "args": ["{corpus}/fail/not-media.mkv"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "failed": { "not": null }, "renderer": true }, "timeout": 8000 },
+  { "shot": "error" },
+  { "drop": ["{corpus}/video/h264.mp4"] }, { "wait": { "failed": null, "phase": "Playing" } },
+  { "drop": ["{corpus}/fail/empty.mp4"] }, { "wait": { "failed": { "not": null } } }
+] }

@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4", "{corpus}/video/h264.mkv", "{corpus}/video/vp9.webm"] }, "steps": [
+  { "wait": { "phase": "Playing", "queue": 3, "queue_pos": 0 }, "timeout": 8000 },
+  { "click": "next" }, { "wait": { "queue_pos": 1, "phase": "Playing" } },
+  { "key": "N" }, { "wait": { "queue_pos": 2 } },
+  { "key": "P" }, { "wait": { "queue_pos": 1 } },
+  { "key": "PageDown" }, { "wait": { "queue_pos": 2 } },
+  { "key": "PageUp" }, { "wait": { "queue_pos": 1 } },
+  { "click": "prev" }, { "wait": { "queue_pos": 0 } },
+  { "expect": { "queue_items": { "len": 3 }, "queue_items.0": "h264.mp4", "queue_items.2": "vp9.webm" } }
+] }
