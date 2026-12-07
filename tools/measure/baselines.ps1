@@ -25,6 +25,7 @@ $perf = Join-Path $root "tools\corpus\out\perf"
 $mfcheck = Join-Path $root "target\release\mfcheck.exe"
 $engine = Join-Path $root "engine\bin"
 # Comparison players run as isolated copies (portable VLC, portable mpv): nothing touches the owner's settings.
+# Every player decodes sound but sends it to a null output, so nothing is heard and the comparison stays fair (DEC-023).
 $vlc = Join-Path $root "tools\floor\vlc\vlc.exe"
 if (-not (Test-Path $vlc)) { throw "Make the portable VLC copy first: copy the VLC program folder to tools\floor\vlc and create tools\floor\vlc\portable." }
 Add-Type -Path (Join-Path $root "tools\probe\WinProbe.cs") -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core, System.Runtime.InteropServices, System.Runtime, System.Collections
@@ -39,8 +40,8 @@ if (-not (Test-Path $play1080)) {
 
 $players = @(
     @{ Name = "MediaForm"; Exe = $mf; Args = @(); Env = @{ MEDIAFORM_DEV = "bench"; MEDIAFORM_DEV_OFFSCREEN = "1"; MEDIAFORM_ENGINE_DIR = $engine }; Pause = "key"; IdleArgs = @() },
-    @{ Name = "mpv-floor"; Exe = $mpv; Args = @("--no-config", "--hwdec=auto", "--geometry=1280x720+$offX+$offY"); Env = @{}; Pause = "--pause"; IdleArgs = @("--idle=yes", "--force-window=yes") },
-    @{ Name = "VLC"; Exe = $vlc; Args = @("--no-qt-privacy-ask", "--no-one-instance"); Env = @{}; Pause = "--start-paused"; IdleArgs = @() }
+    @{ Name = "mpv-floor"; Exe = $mpv; Args = @("--no-config", "--hwdec=auto", "--ao=null", "--geometry=1280x720+$offX+$offY"); Env = @{}; Pause = "--pause"; IdleArgs = @("--idle=yes", "--force-window=yes") },
+    @{ Name = "VLC"; Exe = $vlc; Args = @("--no-qt-privacy-ask", "--no-one-instance", "--aout=adummy"); Env = @{}; Pause = "--start-paused"; IdleArgs = @() }
 )
 foreach ($p in $players) { $p.Version = (Get-Item $p.Exe).VersionInfo.ProductVersion }
 

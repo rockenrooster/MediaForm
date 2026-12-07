@@ -78,6 +78,8 @@ fn start(size: (u32, u32), hw: bool) -> Result<Session, String> {
     );
     cfg.hwdec = hw;
     cfg.resume = false;
+    // Checks never play through the speakers (owner request, DEC-023).
+    cfg.extra.push(("ao".into(), "null".into()));
     cfg.queue_folder = false;
     let started = start_core(&cfg, Some("error")).map_err(|e| e.to_string())?;
     let handle = started.handle.clone();

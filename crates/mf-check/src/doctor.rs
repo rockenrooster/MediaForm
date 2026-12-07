@@ -37,6 +37,8 @@ pub fn run(json_out: Option<&Path>) -> i32 {
     let cold = util::fresh_scratch("doctor-shader-cache");
     let watch = util::fresh_scratch("doctor-watch-later");
     let mut cfg = EngineConfig::new(watch, cold.clone(), util::scratch("doctor-shots"));
+    // Checks never play through the speakers (owner request, DEC-023).
+    cfg.extra.push(("ao".into(), "null".into()));
     cfg.resume = false;
     cfg.queue_folder = false;
     let started = match start_core(&cfg, Some("v")) {

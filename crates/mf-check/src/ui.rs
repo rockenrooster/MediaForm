@@ -927,3 +927,244 @@ pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
     }
     if passed == cases.len() { 0 } else { 1 }
 }
+
+/// GDI and USER objects of a process.
+fn gui_objects(c: &Child) -> (u32, u32) {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::{GR_GDIOBJECTS, GR_USEROBJECTS, GetGuiResources};
+    let h = HANDLE(c.as_raw_handle());
+    // SAFETY: the child's handle is open while `c` lives.
+    unsafe {
+        (
+            GetGuiResources(h, GR_GDIOBJECTS),
+            GetGuiResources(h, GR_USEROBJECTS),
+        )
+    }
+}
+
+fn handle_count(c: &Child) -> u32 {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    let mut n = 0u32;
+    // SAFETY: the child's handle is open while `c` lives.
+    let _ = unsafe {
+        windows::Win32::System::Threading::GetProcessHandleCount(HANDLE(c.as_raw_handle()), &mut n)
+    };
+    n
+}
+
+/// `mfcheck ui soak --minutes N` (G2.5, G5.4): random opens, seeks, keys, fullscreen and resizes against an off-screen
+/// instance; samples private bytes, handles, GDI and USER objects. After the warm-up (a fifth of the run, at most two
+/// minutes) private bytes may grow by at most 5 MB and the object counts stay within ±8; error.log stays empty.
+/// `--opens N` instead opens N files one after another, each waited for, and applies the same limits.
+pub fn soak(args: &[String]) -> i32 {
+    let root = repo_root();
+    let minutes: f64 = args
+        .iter()
+        .position(|a| a == "--minutes")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10.0);
+    let opens: Option<usize> = args
+        .iter()
+        .position(|a| a == "--opens")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok());
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
+    let localappdata = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let env = Env {
+        exe: root.join("target").join("release").join("MediaForm.exe"),
+        shots: root.join("scoreboard").join("local").join("shots").join("ui"),
+        roaming: appdata.join(format!("MediaForm.{INSTANCE}")),
+        local: localappdata.join(format!("MediaForm.{INSTANCE}")),
+        root,
+    };
+    clear_data(&env);
+    let error_log = env.roaming.join("logs").join("error.log");
+    let _ = std::fs::remove_file(&error_log);
+    let corpus = env.root.join("tools").join("corpus").join("out");
+    let mut files: Vec<String> = Vec::new();
+    for d in ["video", "audio", "tracks", "perf", "ui"] {
+        for e in std::fs::read_dir(corpus.join(d)).into_iter().flatten().flatten() {
+            let p = e.path();
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if p.is_file() && !name.ends_with(".log") && !name.contains("2160p") {
+                files.push(p.to_string_lossy().into_owned());
+            }
+        }
+    }
+    files.sort();
+    let case = json!({ "launch": { "args": [files[0].clone()], "settings": { "resume": false } } });
+    let mut s = match Session::launch(&env, &case) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("FAIL soak: {e}");
+            return 1;
+        }
+    };
+    let mut rng = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = move |n: usize| -> usize {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        (rng % n.max(1) as u64) as usize
+    };
+    let total = if opens.is_some() {
+        f64::INFINITY
+    } else {
+        minutes * 60.0
+    };
+    let warmup = if let Some(n) = opens {
+        (n / 5).max(1) as f64
+    } else {
+        (total / 5.0).min(120.0)
+    };
+    let t0 = Instant::now();
+    let mut baseline: Option<(f64, u32, u32, u32)> = None;
+    let mut last = (0.0, 0u32, 0u32, 0u32);
+    let (mut actions, mut opened) = (0u64, 0usize);
+    let sample = |s: &mut Session, env: &Env| -> Result<(f64, u32, u32, u32), String> {
+        let d = s.dump(env)?;
+        let (gdi, user) = gui_objects(&s.child);
+        Ok((
+            d["private_kb"].as_f64().unwrap_or(0.0) / 1024.0,
+            handle_count(&s.child),
+            gdi,
+            user,
+        ))
+    };
+    loop {
+        let elapsed = t0.elapsed().as_secs_f64();
+        let progress = match opens {
+            Some(_) => opened as f64,
+            None => elapsed,
+        };
+        if baseline.is_none() && progress >= warmup {
+            std::thread::sleep(Duration::from_secs(2));
+            match sample(&mut s, &env) {
+                Ok(v) => baseline = Some(v),
+                Err(e) => {
+                    println!("FAIL soak: {e}");
+                    return 1;
+                }
+            }
+        }
+        if opens.map(|n| opened >= n).unwrap_or(elapsed >= total) {
+            break;
+        }
+        let r = if opens.is_some() { 0 } else { next(100) };
+        let result = match r {
+            0..=14 => {
+                // Open a file (as a drop) and wait until it plays or fails.
+                let f = files[next(files.len())].clone();
+                opened += 1;
+                let st = json!({ "drop": [f] });
+                step(&env, "soak", &case, &mut s, &st).and_then(|_| {
+                    step(
+                        &env,
+                        "soak",
+                        &case,
+                        &mut s,
+                        &json!({ "wait": { "phase": { "not": "Loading" } }, "timeout": 8000 }),
+                    )
+                })
+            }
+            15..=44 => {
+                let keys = [
+                    "Space",
+                    "Right",
+                    "Left",
+                    "L",
+                    "J",
+                    "Up",
+                    "Down",
+                    "M",
+                    "N",
+                    "P",
+                    "5",
+                    "Home",
+                    "]",
+                    "[",
+                    "Backspace",
+                ];
+                send_key(&s, keys[next(keys.len())])
+            }
+            45..=52 => send_key(&s, "F"),
+            53..=60 => {
+                let sizes = [(1280, 720), (960, 540), (640, 400), (1600, 900)];
+                let (w, h) = sizes[next(sizes.len())];
+                s.set_client_size(w, h);
+                Ok(())
+            }
+            61..=80 => {
+                let d = s.dump(&env);
+                if let Ok(d) = d {
+                    let (w, h) = (
+                        d["client"][0].as_i64().unwrap_or(800) as i32,
+                        d["client"][1].as_i64().unwrap_or(600) as i32,
+                    );
+                    post(
+                        s.hwnd,
+                        0x0200,
+                        0,
+                        lparam_xy(next(w.max(1) as usize) as i32, next(h.max(1) as usize) as i32),
+                    );
+                }
+                Ok(())
+            }
+            81..=90 => step(
+                &env,
+                "soak",
+                &case,
+                &mut s,
+                &json!({ "move": "seek", "at": [((next(100)) as f64) / 100.0, 0.5] }),
+            )
+            .or(Ok(())),
+            _ => send_key(&s, "Esc"),
+        };
+        if let Err(e) = result {
+            println!("FAIL soak after {actions} actions: {e}");
+            return 1;
+        }
+        actions += 1;
+        if !s.running() {
+            println!("FAIL soak: MediaForm exited after {actions} actions");
+            return 1;
+        }
+        std::thread::sleep(Duration::from_millis(if opens.is_some() {
+            50
+        } else {
+            150 + next(400) as u64
+        }));
+        if actions % 20 == 0 {
+            if let Ok(v) = sample(&mut s, &env) {
+                last = v;
+            }
+        }
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    let end = sample(&mut s, &env).unwrap_or(last);
+    let _ = s.close();
+    let base = baseline.unwrap_or(end);
+    let grew = end.0 - base.0;
+    let (dh, dg, du) = (
+        end.1 as i64 - base.1 as i64,
+        end.2 as i64 - base.2 as i64,
+        end.3 as i64 - base.3 as i64,
+    );
+    let errors = std::fs::metadata(&error_log).map(|m| m.len()).unwrap_or(0);
+    let ok = grew <= 5.0 && dh.abs() <= 8 && dg.abs() <= 8 && du.abs() <= 8 && errors == 0;
+    println!(
+        "{} soak: {actions} actions, {opened} opens in {:.0} s; after warm-up: private bytes {grew:+.1} MB, handles {dh:+}, GDI {dg:+}, USER {du:+}; error.log {} bytes",
+        if ok { "PASS" } else { "FAIL" },
+        t0.elapsed().as_secs_f64(),
+        errors
+    );
+    if ok { 0 } else { 1 }
+}

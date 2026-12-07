@@ -1,5 +1,6 @@
 { "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, "steps": [
   { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "expect": { "counters.current-ao": "null" } },
   { "click": "playpause" }, { "wait": { "paused": true } },
   { "click": "playpause" }, { "wait": { "paused": false } },
   { "key": "Space" }, { "wait": { "paused": true } },

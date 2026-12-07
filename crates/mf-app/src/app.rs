@@ -3550,6 +3550,7 @@ impl App {
                 "volume",
                 "pause",
                 "watch-later-options",
+                "current-ao",
                 "seekable",
                 "partially-seekable",
             ] {
@@ -3755,6 +3756,13 @@ pub fn run(args: Args) -> i32 {
         crate::platform::pictures_dir(),
     );
     settings.engine_config(&mut cfg);
+    // Automated runs (off-screen development instances) are silent unless a test asks for sound (DEC-023).
+    if paths.dev.is_some()
+        && std::env::var("MEDIAFORM_DEV_OFFSCREEN").as_deref() == Ok("1")
+        && std::env::var("MEDIAFORM_DEV_AUDIO").as_deref() != Ok("1")
+    {
+        cfg.extra.push(("ao".to_string(), "null".to_string()));
+    }
 
     // The engine and the video device start while the window is being created.
     let (handle_tx, handle_rx) = mpsc::channel();

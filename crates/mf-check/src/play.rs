@@ -22,6 +22,8 @@ pub fn run(file: &Path, seconds: f64, hw: bool, size: (u32, u32)) -> i32 {
     );
     cfg.hwdec = hw;
     cfg.resume = false;
+    // Checks never play through the speakers (owner request, DEC-023).
+    cfg.extra.push(("ao".into(), "null".into()));
     cfg.queue_folder = false;
     let started = match start_core(&cfg, None) {
         Ok(s) => s,
