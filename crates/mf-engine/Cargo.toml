@@ -1,0 +1,12 @@
+[package]
+name = "mf-engine"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Run-time loader and FFI for libmpv-2.dll. The only place with unsafe code for the engine."
+
+[dependencies]
+
+[lints]
+workspace = true

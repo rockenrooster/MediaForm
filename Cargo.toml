@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/mf-engine", "crates/mf-core", "crates/mf-win", "crates/mf-app", "crates/mf-check"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows = "0.101"
+windows-core = "0.101"
+mf-engine = { path = "crates/mf-engine" }
+mf-core = { path = "crates/mf-core" }
+mf-win = { path = "crates/mf-win" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"
+new_without_default = "allow"
+
+# Starting point taken from FastTaskMgr; M5.6 measures "s" against 3 and records the choice.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+
+[profile.dev]
+panic = "abort"
+
+# Engine-heavy tests run faster with an optimised dependency graph.
+[profile.dev.package."*"]
+opt-level = 1

@@ -1,0 +1,18 @@
+{
+  "name": "mpv-dev-lgpl-x86_64-20261207-git-afd386480c",
+  "source": "zhongfly/mpv-winbuild",
+  "archive": "mpv-dev-lgpl-x86_64-20261207-git-afd386480c.7z",
+  "urls": [
+    "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-07-afd386480c/mpv-dev-lgpl-x86_64-20261207-git-afd386480c.7z"
+  ],
+  "sha256": "9be6211ccbe3eb44a1debcfe88de46f02976b142b152a0c661cc42f9b551d6a0",
+  "sizeBytes": 29387140,
+  "mpvVersion": "v0.42.0-269-gafd386480",
+  "mpvCommit": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
+  "dll": {
+    "name": "libmpv-2.dll",
+    "sizeBytes": 102654464,
+    "sha256": "25d731c8be2539b2400207d3fa872fd5a36b4d5e9aa930cd2282de1f9c9e16b1"
+  },
+  "minClientApi": "2.7"
+}

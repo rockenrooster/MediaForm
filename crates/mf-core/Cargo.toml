@@ -1,0 +1,15 @@
+[package]
+name = "mf-core"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "MediaForm's player logic: engine session, state reducer, queue, resume, settings, logs, updater logic. No window, no unsafe."
+
+[dependencies]
+mf-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

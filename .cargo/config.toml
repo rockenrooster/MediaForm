@@ -1,0 +1,4 @@
+# Static CRT: the exe must start on a clean Windows install with no VC++ redistributable.
+# Cargo reads this file from the current directory: run every cargo command from the repository root.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

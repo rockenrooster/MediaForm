@@ -1,0 +1,25 @@
+# Build output
+/target/
+/dist/
+/artifacts/
+
+# Engine binaries and downloads (reproduced by scripts\fetch-engine.ps1 from engine\engine.lock.json)
+/engine/bin/
+/engine/cache/
+
+# Test media and players (generated or downloaded; never committed)
+/tools/corpus/out/
+/tools/floor/
+
+# Local state that never enters git (each also carries its own .gitignore)
+/keys/
+/scoreboard/local/
+/docs/LOCAL.md
+Backup_pre-*/
+
+# Editors and OS
+.vs/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
