@@ -1517,7 +1517,12 @@ impl App {
                 }
             }
             Cmd::Frame(fwd) => {
-                if let Some(p) = self.player.as_mut() {
+                // Only once the file has started: a step while it is still starting can crash the engine (a
+                // backward step with the graphics card decoding, DEC-024).
+                let started = self.state.loaded
+                    && !self.state.seeking
+                    && matches!(self.state.phase, Phase::Playing | Phase::Paused | Phase::Ended);
+                if let (true, Some(p)) = (started, self.player.as_mut()) {
                     p.frame_step(fwd);
                 }
             }

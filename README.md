@@ -1,24 +1,67 @@
 # MediaForm
 
-A fast, light media player for Windows, written in Rust around the mpv engine. Double-click a video or
-audio file and it is playing almost at once, in a quiet window with the controls people expect and
-nothing else.
+A fast, light media player for Windows, written in Rust around the mpv engine. Double-click a video or audio
+file and it is playing almost at once, in a quiet window with the controls people expect and nothing else. It is
+meant to replace the Windows 11 Media Player app for everyday playback, not to replace VLC or MPC-HC.
 
-**Status:** in development. See [`PLAN.md`](PLAN.md) for the plan and [`docs/STATUS.md`](docs/STATUS.md)
-for where the work stands.
+**Status:** in development (milestones M0–M5 built; release engineering in progress). See [`PLAN.md`](PLAN.md) for
+the plan, [`docs/STATUS.md`](docs/STATUS.md) for where the work stands and `scoreboard\` for the measured results.
+
+## What it does
+
+- Plays the formats in the test corpus (`tools\corpus\rows.json`) with the graphics card decoding where it can:
+  H.264, HEVC (also 10-bit), AV1, VP8/VP9, MPEG-1/2/4, Theora, WMV, ProRes, MJPEG; AAC, MP3, FLAC, Opus, Vorbis,
+  WAV, WMA, ALAC, AC-3, WavPack; in MP4, MKV, WebM, MOV, AVI, FLV, TS, MPG, OGG, ASF and more.
+- One window: open a file and it replaces what is playing; several files become a queue in natural name order;
+  with "Queue the other files in the folder" on, a single file brings its folder along.
+- Remembers where you stopped in files of five minutes or more ("Resumed from 12:34 · Start over").
+- Subtitles (embedded, or a matching file next to the video, or dropped on the window), audio tracks, chapters,
+  speed, loop and shuffle, screenshots to `Pictures\MediaForm`.
+- Seek-bar previews, a mini player, full screen, always on top, the Windows media overlay and media keys, taskbar
+  buttons, per-user file-type registration (Windows Settings decides the default; MediaForm never takes it).
+- Light on the machine: the program is under 1 MB; it shows its window in about 60 ms and the first frame of a
+  1080p video in about 260 ms on the reference PC.
+
+## Keys
+
+| Key | Action |
+|---|---|
+| Space, K, click on the picture | Play / pause |
+| Double-click on the picture, F, F11 | Full screen |
+| ← / → | Back / forward 5 s (Shift: previous / next chapter) |
+| J / L | Back 10 s / forward 30 s |
+| , / . | Previous / next frame |
+| Home / End, 0–9 | Start / near the end, 0%–90% |
+| ↑ / ↓, mouse wheel | Volume |
+| M | Mute |
+| [ / ] / Backspace | Slower / faster / normal speed |
+| N / P, Page Down / Page Up | Next / previous in the queue |
+| C, V, A | Subtitles on/off, next subtitle track, next audio track |
+| Ctrl+O, Ctrl+Shift+O | Open file, open folder |
+| Q or Ctrl+L, Ctrl+, | Queue, Settings |
+| Ctrl+M, Ctrl+T, Ctrl+S | Mini player, always on top, screenshot |
+| Esc | Close a panel, leave full screen or the mini player |
+
+## Privacy
+
+MediaForm sends nothing anywhere except one update check a day to GitHub (`api.github.com`, with the user agent
+`MediaForm/<version>` and nothing about you or your PC), which you can switch off in Settings. Recent files,
+resume positions and logs stay in `%APPDATA%\MediaForm`.
 
 ## Building
 
-Windows 11 x64, Rust 1.96 (pinned in `rust-toolchain.toml`), Visual Studio Build Tools with the Windows SDK,
-7-Zip. From the repository root:
+Windows 11 x64, Rust 1.96 (pinned in `rust-toolchain.toml`), Visual Studio Build Tools with the Windows SDK, 7-Zip;
+Inno Setup 6 for the installer. From the repository root:
 
 ```powershell
-scripts\fetch-engine.ps1     # the pinned playback engine into engine\bin
+scripts\fetch-engine.ps1     # the pinned playback engine into engine\bin (fails closed on any mismatch)
 scripts\check.ps1            # format, lint, tests, privacy scan
+scripts\build.ps1 -Zip       # dist\win-x64 and the portable zip
 cargo run -p mf-check -- doctor
+cargo run -p mf-check -- ui run tests\ui    # the interface cases, off-screen and silent
 ```
 
 ## Licence
 
-MediaForm's own code is under the MIT licence (`LICENSE`). The playback engine (`libmpv-2.dll`, mpv and
-FFmpeg) is a separate library under LGPL-2.1-or-later; see `THIRD-PARTY-NOTICES.md` once releases exist.
+MediaForm's own code is under the MIT licence (`LICENSE`). The playback engine (`libmpv-2.dll`, mpv and FFmpeg)
+is a separate library under LGPL-2.1-or-later; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).

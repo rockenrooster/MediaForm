@@ -98,7 +98,7 @@ impl Session {
     }
 }
 
-pub fn run(corpus: &Path, seconds: f64, seed: u64) -> i32 {
+pub fn run(corpus: &Path, seconds: f64, seed: u64, only: Option<&str>) -> i32 {
     if let Err(e) = loader::load(&[]) {
         println!("FAIL fuzz: {e}");
         return 1;
@@ -145,7 +145,12 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64) -> i32 {
         }
     };
     let (mut commands, mut recreated, mut resized, mut fatal) = (0u64, 0u64, 0u64, 0u64);
+    // Every command is written (and flushed) before it runs, so a crash leaves the sequence that led to it.
+    let trail_path = util::scratch("fuzz-trail").join(format!("seed-{seed}.log"));
+    let mut trail = std::fs::File::create(&trail_path).ok();
     let mut fatal_lines = Vec::new();
+    // Frame steps only once the current file has started, as MediaForm does (DEC-024).
+    let mut started = false;
     while t0.elapsed().as_secs_f64() < seconds {
         if baseline.is_none() && t0.elapsed().as_secs_f64() >= warmup {
             // Measured with no session, as at the end.
@@ -163,8 +168,28 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64) -> i32 {
             };
         }
         let h = s.handle.clone();
-        let op = rng.below(100);
+        // `--only` narrows the commands for diagnosis: renderer remakes, engine restarts, or engine commands.
+        let op = match only {
+            Some("renderer") => 87 + rng.below(7),
+            Some("engine") => 94 + rng.below(6),
+            Some("commands") => rng.below(87),
+            // Loading, queue moves and frame steps only.
+            Some("steps") => [rng.below(20), 48 + rng.below(8), 73 + rng.below(6)][rng.below(3) as usize],
+            Some("backstep") => [rng.below(20), 48 + rng.below(8), 73][rng.below(3) as usize],
+            Some("forwardstep") => [rng.below(20), 48 + rng.below(8), 74][rng.below(3) as usize],
+            _ => rng.below(100),
+        };
         let file = util::path_str(&files[rng.below(files.len() as u64) as usize]);
+        if let Some(t) = trail.as_mut() {
+            use std::io::Write;
+            let _ = writeln!(
+                t,
+                "{:.3} op {op} file {}",
+                t0.elapsed().as_secs_f64(),
+                file.rsplit(['\\', '/']).next().unwrap_or("")
+            );
+            let _ = t.flush();
+        }
         let _ = match op {
             0..=19 => h.command(&[
                 "loadfile",
@@ -189,11 +214,14 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64) -> i32 {
                 h.set_property("speed", &Node::Double(sp))
             }
             69..=72 => h.command(&["stop"]),
-            73..=78 => h.command(&[if rng.below(2) == 0 {
-                "frame-step"
-            } else {
-                "frame-back-step"
-            }]),
+            73..=78 => {
+                let back = rng.below(2) == 1;
+                if started {
+                    h.command(&[if back { "frame-back-step" } else { "frame-step" }])
+                } else {
+                    Ok(())
+                }
+            }
             79..=86 => h.set_property("volume", &Node::Double((rng.below(101)) as f64)),
             87..=93 => {
                 // A new render target size: the render context and its device are made again.
@@ -223,6 +251,7 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64) -> i32 {
                     },
                 );
                 old.end();
+                started = false;
                 recreated += 1;
                 Ok(())
             }
@@ -234,6 +263,8 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64) -> i32 {
         let wait_until = Instant::now() + Duration::from_millis(rng.below(250));
         loop {
             match s.handle.wait_event(0.02) {
+                Some(Event::StartFile { .. }) => started = false,
+                Some(Event::PlaybackRestart) => started = true,
                 Some(Event::LogMessage { level, text, prefix }) if level == "fatal" => {
                     fatal += 1;
                     if fatal_lines.len() < 5 {
@@ -269,4 +300,93 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64) -> i32 {
         println!("  fatal: {l}");
     }
     if ok { 0 } else { 1 }
+}
+
+/// `mfcheck fuzz --repro N`: the sequence that preceded the seed-2 crash, on a fresh engine each time: load a file
+/// (appended or replacing), move in the queue, step a frame (forward or back) at once.
+pub fn repro(corpus: &Path, rounds: u32) -> i32 {
+    if let Err(e) = loader::load(&[]) {
+        println!("{e}");
+        return 1;
+    }
+    let file = util::path_str(&corpus.join("out").join("tracks").join("chapters.mkv"));
+    let mut rng = Rng(0x1234_5678);
+    for i in 0..rounds {
+        let hw = rng.below(2) == 0;
+        let mut s = match start((640, 360), hw) {
+            Ok(s) => s,
+            Err(e) => {
+                println!("{e}");
+                return 1;
+            }
+        };
+        let h = s.handle.clone();
+        let (append, next, back) = (rng.below(2) == 0, rng.below(2) == 0, rng.below(2) == 0);
+        {
+            use std::io::Write;
+            println!("round {i}: hw={hw} append={append} next={next} back={back}");
+            let _ = std::io::stdout().flush();
+        }
+        let _ = h.set_property("volume", &Node::Double(rng.below(101) as f64));
+        let _ = h.command(&["seek", &format!("{:.2}", rng.unit() * 4.0), "absolute"]);
+        std::thread::sleep(Duration::from_millis(rng.below(300)));
+        let _ = h.command(&["loadfile", &file, if append { "append" } else { "replace" }]);
+        std::thread::sleep(Duration::from_millis(20 + rng.below(40)));
+        let _ = h.command(&[if next { "playlist-next" } else { "playlist-prev" }]);
+        std::thread::sleep(Duration::from_millis(rng.below(10)));
+        // MEDIAFORM_REPRO_GUARD=1: step only once playback has started, as MediaForm does (DEC-024).
+        if std::env::var("MEDIAFORM_REPRO_GUARD").as_deref() == Ok("1") {
+            let until = std::time::Instant::now() + Duration::from_secs(3);
+            while std::time::Instant::now() < until {
+                if let Some(Event::PlaybackRestart) = h.wait_event(0.05) {
+                    break;
+                }
+            }
+        }
+        let _ = h.command(&[if back { "frame-back-step" } else { "frame-step" }]);
+        std::thread::sleep(Duration::from_millis(rng.below(400)));
+        while h.wait_event(0.0).is_some() {}
+        drop(h);
+        s.renderer = None;
+        s.end();
+        if i % 20 == 19 {
+            println!("  {} rounds survived", i + 1);
+        }
+    }
+    println!("repro: {rounds} rounds survived");
+    0
+}
+
+/// `mfcheck fuzz --churn N`: private bytes across N bare engine lifetimes (create, null outputs, initialise,
+/// destroy), to tell the engine's own residue from MediaForm's (G1.2 investigation).
+pub fn churn(rounds: u32) -> i32 {
+    if let Err(e) = loader::load(&[]) {
+        println!("{e}");
+        return 1;
+    }
+    let once = || {
+        if let Ok(h) = Handle::create() {
+            let _ = h.set_option("vo", "null");
+            let _ = h.set_option("ao", "null");
+            let _ = h.set_option("config", "no");
+            let _ = h.initialize();
+            drop(h);
+        }
+    };
+    for _ in 0..20 {
+        once();
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let (h0, p0) = process_now();
+    for _ in 0..rounds {
+        once();
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let (h1, p1) = process_now();
+    println!(
+        "bare engine x{rounds}: handles {:+}, private bytes {:+.1} MB",
+        h1 as i64 - h0 as i64,
+        (p1 as f64 - p0 as f64) / 1048576.0
+    );
+    0
 }

@@ -60,7 +60,13 @@ fn main() {
             let seed = flag_value(&rest, "--seed")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(1);
-            fuzz::run(&dir, seconds, seed)
+            if let Some(n) = flag_value(&rest, "--churn").and_then(|v| v.parse().ok()) {
+                std::process::exit(fuzz::churn(n));
+            }
+            match flag_value(&rest, "--repro").and_then(|v| v.parse().ok()) {
+                Some(n) => fuzz::repro(&dir, n),
+                None => fuzz::run(&dir, seconds, seed, flag_value(&rest, "--only")),
+            }
         }
         Some("mfdecode") => {
             let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
