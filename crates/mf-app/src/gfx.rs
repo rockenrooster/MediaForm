@@ -98,6 +98,51 @@ impl Color {
     }
 }
 
+/// High-contrast colours (PLAN M5.5). While set, every colour the interface draws is mapped onto them, so no
+/// translucent surface is left and text uses the system's colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contrast {
+    pub back: Color,
+    pub text: Color,
+    pub hot: Color,
+    pub gray: Color,
+}
+
+thread_local! {
+    static CONTRAST: std::cell::Cell<Option<Contrast>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn set_contrast(c: Option<Contrast>) {
+    CONTRAST.with(|x| x.set(c));
+}
+
+pub fn contrast() -> Option<Contrast> {
+    CONTRAST.with(|x| x.get())
+}
+
+/// The colour actually drawn: unchanged normally; in high contrast, dark fills become the window colour, light
+/// opaque marks the text colour, faint light marks grey text, and coloured marks the highlight.
+pub fn mapped(c: Color) -> Color {
+    let Some(k) = contrast() else { return c };
+    if c.a < 0.01 {
+        return c;
+    }
+    let hi = c.r.max(c.g).max(c.b);
+    let lo = c.r.min(c.g).min(c.b);
+    let lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    if hi - lo > 0.25 {
+        k.hot
+    } else if lum > 0.5 && c.a >= 0.5 {
+        k.text
+    } else if lum > 0.5 && c.a > 0.14 {
+        // Faint marks such as an empty track or disabled text.
+        k.gray
+    } else {
+        // Dark fills, scrims and the faintest light fills become the window colour.
+        k.back
+    }
+}
+
 pub const TRANSPARENT: D2D1_COLOR_F = D2D1_COLOR_F {
     r: 0.0,
     g: 0.0,
@@ -462,7 +507,7 @@ pub struct Painter<'a> {
 impl Painter<'_> {
     fn brush(&self, c: Color) -> &ID2D1SolidColorBrush {
         // SAFETY: COM call on the UI thread.
-        unsafe { self.brush.SetColor(&c.d2d()) };
+        unsafe { self.brush.SetColor(&mapped(c).d2d()) };
         &self.brush
     }
 
@@ -492,6 +537,10 @@ impl Painter<'_> {
     }
 
     pub fn fill_circle(&self, cx: f32, cy: f32, radius: f32, c: Color) {
+        // High contrast: translucent discs (the play button's backing) are left out; hover shows as a ring.
+        if contrast().is_some() && c.a < 0.5 && c.r + c.g + c.b > 1.5 {
+            return;
+        }
         let e = windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
             point: windows::Foundation::Numerics::Vector2 { x: cx, y: cy },
             radiusX: radius,
@@ -569,13 +618,46 @@ impl Painter<'_> {
         self.vgradient_stops(r, &[(0.0, top), (1.0, bottom)]);
     }
 
-    /// A vertical gradient through `stops` (position 0..1 from the top of `r`, colour).
+    /// A vertical gradient through `stops` (position 0..1 from the top of `r`, colour). In high contrast it
+    /// becomes a solid band wherever the gradient is at least half opaque: no translucent surface is left.
     pub fn vgradient_stops(&self, r: Rect, stops: &[(f32, Color)]) {
+        if contrast().is_some() {
+            let h = r.bottom - r.top;
+            let opaque = |p: f32| -> bool {
+                let mut a = stops.first().map(|s| s.1.a).unwrap_or(0.0);
+                for w in stops.windows(2) {
+                    if p >= w[0].0 && p <= w[1].0 {
+                        let t = if w[1].0 > w[0].0 {
+                            (p - w[0].0) / (w[1].0 - w[0].0)
+                        } else {
+                            0.0
+                        };
+                        a = w[0].1.a + (w[1].1.a - w[0].1.a) * t;
+                    }
+                }
+                a >= 0.5
+            };
+            let (mut y0, mut y1) = (None, 0.0f32);
+            for i in 0..=64 {
+                let p = i as f32 / 64.0;
+                if opaque(p) {
+                    y0.get_or_insert(p);
+                    y1 = p;
+                }
+            }
+            if let (Some(a), Some(c)) = (y0, stops.iter().map(|s| s.1).find(|c| c.a >= 0.5)) {
+                self.fill(
+                    rect(r.left, r.top + a * h, r.right - r.left, (y1 - a) * h + h / 64.0),
+                    c,
+                );
+            }
+            return;
+        }
         let stops: Vec<D2D1_GRADIENT_STOP> = stops
             .iter()
             .map(|(p, c)| D2D1_GRADIENT_STOP {
                 position: *p,
-                color: c.d2d(),
+                color: mapped(*c).d2d(),
             })
             .collect();
         // SAFETY: resources created and used inside BeginDraw/EndDraw.
@@ -612,6 +694,27 @@ impl Painter<'_> {
                     None,
                 )
             };
+        }
+    }
+
+    /// Draws premultiplied BGRA pixels at their own size with `(x, y)` as the top-left corner, clipped to a
+    /// rounded rectangle (a bitmap brush filling the shape).
+    pub fn bitmap_round(&self, pixels: &[u8], w: u32, h: u32, stride: u32, x: f32, y: f32, radius: f32) {
+        let Some(bmp) = self.make_bitmap(pixels, w, h, stride) else {
+            return;
+        };
+        // SAFETY: resources created and used inside BeginDraw/EndDraw.
+        unsafe {
+            let rt: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget = self.dc;
+            if let Ok(brush) = rt.CreateBitmapBrush(&bmp, None, None) {
+                brush.SetTransform(&Matrix3x2::translation(x, y));
+                let rr = D2D1_ROUNDED_RECT {
+                    rect: rect(x, y, w as f32, h as f32),
+                    radiusX: radius,
+                    radiusY: radius,
+                };
+                self.dc.FillRoundedRectangle(&rr, &brush);
+            }
         }
     }
 

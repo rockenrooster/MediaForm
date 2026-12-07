@@ -1,0 +1,249 @@
+//! `mfcheck fuzz --seconds N --seed S` (plans/04-quality.md §5.1, gate G1.2): random command sequences against
+//! the real engine with the offscreen renderer — load, seek, pause, next, tracks, speed, stop, frame steps,
+//! resizing the target, tearing everything down and recreating it. Invariants: no crash; progress within
+//! 5 s of every command (a watchdog ends the run otherwise); after the final stop, handles within ±16 and
+//! private bytes within +30 MB of the starting values; no fatal engine message.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use mf_core::{EngineConfig, start_core};
+use mf_engine::{Event, Handle, Node, Renderer, loader};
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+
+use crate::offscreen::OffscreenRenderer;
+use crate::util;
+
+/// xorshift64*: small, seedable, enough for picking commands.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n.max(1)
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn process_now() -> (u32, u64) {
+    let mut handles = 0u32;
+    let mut mem = PROCESS_MEMORY_COUNTERS_EX {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: queries about this process into local structures.
+    unsafe {
+        let me = GetCurrentProcess();
+        let _ = GetProcessHandleCount(me, &mut handles);
+        let _ = GetProcessMemoryInfo(me, &mut mem as *mut _ as *mut _, mem.cb);
+    }
+    (handles, mem.PrivateUsage as u64)
+}
+
+fn media_files(corpus: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for dir in ["video", "audio", "tracks", "paths", "fail"] {
+        if let Ok(rd) = std::fs::read_dir(corpus.join(dir)) {
+            out.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_file()));
+        }
+    }
+    out.sort();
+    out.push(corpus.join("fail").join("does-not-exist.mp4"));
+    out
+}
+
+struct Session {
+    renderer: Option<OffscreenRenderer>,
+    handle: Handle,
+}
+
+fn start(size: (u32, u32), hw: bool) -> Result<Session, String> {
+    let mut cfg = EngineConfig::new(
+        util::scratch("fuzz-watch-later"),
+        util::scratch("fuzz-shader-cache"),
+        util::scratch("fuzz-shots"),
+    );
+    cfg.hwdec = hw;
+    cfg.resume = false;
+    cfg.queue_folder = false;
+    let started = start_core(&cfg, Some("error")).map_err(|e| e.to_string())?;
+    let handle = started.handle.clone();
+    let renderer = OffscreenRenderer::start(&handle, size.0, size.1, Renderer::GpuNext)?;
+    Ok(Session {
+        renderer: Some(renderer),
+        handle,
+    })
+}
+
+impl Session {
+    /// The render context goes before the core (plans/01-engine.md §5).
+    fn end(mut self) {
+        self.renderer = None;
+        drop(self.handle);
+    }
+}
+
+pub fn run(corpus: &Path, seconds: f64, seed: u64) -> i32 {
+    if let Err(e) = loader::load(&[]) {
+        println!("FAIL fuzz: {e}");
+        return 1;
+    }
+    let files = media_files(corpus);
+    if files.len() < 5 {
+        println!("FAIL fuzz: the corpus at {} is missing", corpus.display());
+        return 1;
+    }
+    let mut rng = Rng(seed.max(1) ^ 0x9E37_79B9_7F4A_7C15);
+    // A first session warms the driver and the shader cache so that the baseline is taken from steady state.
+    match start((640, 360), true) {
+        Ok(s) => s.end(),
+        Err(e) => {
+            println!("FAIL fuzz: {e}");
+            return 1;
+        }
+    }
+    let (handles0, private0) = process_now();
+    let progress = Arc::new(AtomicU64::new(0));
+    let t0 = Instant::now();
+    {
+        let progress = progress.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(250));
+                let last = progress.load(Ordering::SeqCst);
+                let now = t0.elapsed().as_millis() as u64;
+                if now > last + 5000 {
+                    println!("FAIL fuzz seed {seed}: no progress for 5 s");
+                    std::process::exit(1);
+                }
+            }
+        });
+    }
+    let mark = |p: &AtomicU64| p.store(t0.elapsed().as_millis() as u64, Ordering::SeqCst);
+    let mut s = match start((640, 360), true) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("FAIL fuzz: {e}");
+            return 1;
+        }
+    };
+    let (mut commands, mut recreated, mut resized, mut fatal) = (0u64, 0u64, 0u64, 0u64);
+    let mut fatal_lines = Vec::new();
+    while t0.elapsed().as_secs_f64() < seconds {
+        let h = s.handle.clone();
+        let op = rng.below(100);
+        let file = util::path_str(&files[rng.below(files.len() as u64) as usize]);
+        let _ = match op {
+            0..=19 => h.command(&[
+                "loadfile",
+                &file,
+                if rng.below(3) == 0 { "append" } else { "replace" },
+            ]),
+            20..=37 => {
+                let t = format!("{:.2}", rng.unit() * 4.0);
+                let flags =
+                    ["absolute", "absolute+exact", "absolute+keyframes", "relative"][rng.below(4) as usize];
+                h.command(&["seek", &t, flags])
+            }
+            38..=47 => h.command(&["cycle", "pause"]),
+            48..=55 => h.command(&[if rng.below(2) == 0 {
+                "playlist-next"
+            } else {
+                "playlist-prev"
+            }]),
+            56..=62 => h.command(&["cycle", if rng.below(2) == 0 { "aid" } else { "sid" }]),
+            63..=68 => {
+                let sp = [0.25, 0.5, 1.0, 1.5, 2.0, 4.0][rng.below(6) as usize];
+                h.set_property("speed", &Node::Double(sp))
+            }
+            69..=72 => h.command(&["stop"]),
+            73..=78 => h.command(&[if rng.below(2) == 0 {
+                "frame-step"
+            } else {
+                "frame-back-step"
+            }]),
+            79..=86 => h.set_property("volume", &Node::Double((rng.below(101)) as f64)),
+            87..=93 => {
+                // A new render target size: the render context and its device are made again.
+                let size = [(320, 180), (640, 360), (1280, 720), (1920, 1080)][rng.below(4) as usize];
+                s.renderer = None;
+                match OffscreenRenderer::start(&h, size.0, size.1, Renderer::GpuNext) {
+                    Ok(r) => s.renderer = Some(r),
+                    Err(e) => {
+                        println!("FAIL fuzz seed {seed}: the renderer could not be made again: {e}");
+                        return 1;
+                    }
+                }
+                resized += 1;
+                Ok(())
+            }
+            _ => {
+                // Tear everything down and start again.
+                drop(h);
+                let old = std::mem::replace(
+                    &mut s,
+                    match start((640, 360), rng.below(2) == 0) {
+                        Ok(n) => n,
+                        Err(e) => {
+                            println!("FAIL fuzz seed {seed}: the engine could not be made again: {e}");
+                            return 1;
+                        }
+                    },
+                );
+                old.end();
+                recreated += 1;
+                Ok(())
+            }
+        };
+        commands += 1;
+        // The core answers a synchronous query once it has worked through the command: that is progress.
+        let _ = s.handle.get_property_string("idle-active");
+        mark(&progress);
+        let wait_until = Instant::now() + Duration::from_millis(rng.below(250));
+        loop {
+            match s.handle.wait_event(0.02) {
+                Some(Event::LogMessage { level, text, prefix }) if level == "fatal" => {
+                    fatal += 1;
+                    if fatal_lines.len() < 5 {
+                        fatal_lines.push(format!("[{prefix}] {}", text.trim_end()));
+                    }
+                }
+                _ => {}
+            }
+            if Instant::now() >= wait_until {
+                break;
+            }
+        }
+        mark(&progress);
+    }
+    let _ = s.handle.command(&["stop"]);
+    s.end();
+    mark(&progress);
+    // Let the engine's threads wind down before measuring.
+    std::thread::sleep(Duration::from_millis(1500));
+    let (handles1, private1) = process_now();
+    let dh = handles1 as i64 - handles0 as i64;
+    let dp = (private1 as i64 - private0 as i64) as f64 / (1024.0 * 1024.0);
+    let summary = format!(
+        "seed {seed}: {commands} commands in {:.0} s ({resized} renderer remakes, {recreated} engine restarts); handles {dh:+}, private bytes {dp:+.1} MB, fatal messages {fatal}",
+        t0.elapsed().as_secs_f64()
+    );
+    let ok = dh.abs() <= 16 && dp <= 30.0 && fatal == 0;
+    println!("{} fuzz {summary}", if ok { "PASS" } else { "FAIL" });
+    for l in fatal_lines {
+        println!("  fatal: {l}");
+    }
+    if ok { 0 } else { 1 }
+}

@@ -28,6 +28,23 @@ public static class WinProbe
 
     public static IntPtr Find(string title) { return FindWindowW("MediaForm.Main", title); }
 
+    // MediaForm's main window in a process (its title starts with the file's name once one plays).
+    public static IntPtr FindByProcess(uint pid)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, l) => {
+            uint owner; GetWindowThreadProcessId(h, out owner);
+            if (owner == pid) {
+                var sb = new System.Text.StringBuilder(64);
+                GetClassNameW(h, sb, sb.Capacity);
+                if (sb.ToString() == "MediaForm.Main") { found = h; return false; }
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
     public delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);

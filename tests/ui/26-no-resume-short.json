@@ -1,0 +1,7 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "resume": true, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "duration": { "min": 119, "max": 121 } }, "timeout": 8000 },
+  { "key": "5" }, { "wait": { "position": { "min": 59, "max": 61 } } },
+  { "restart": true },
+  { "wait": { "phase": "Playing", "position": { "max": 3 } }, "timeout": 8000 },
+  { "expect": { "toast": null } }
+] }

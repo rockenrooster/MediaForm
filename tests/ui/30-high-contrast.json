@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/ui/white.mp4"], "size": [1280, 720], "env": { "MEDIAFORM_DEV_HC": "1" } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "high_contrast": true }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "move": "playpause" }, { "wait": { "hover": "playpause" } },
+  { "shot": "hc-bars" },
+  { "pixel": "prev", "at": [0.06, 0.5], "near": [0, 0, 0], "tol": 8 },
+  { "key": "Ctrl+Comma" }, { "wait": { "sheet": "Settings" } }, { "shot": "hc-settings" },
+  { "key": "Esc" }, { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main" } }, { "shot": "hc-tracks" }
+] }

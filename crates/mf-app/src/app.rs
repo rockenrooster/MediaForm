@@ -180,6 +180,10 @@ pub struct App {
     smtc: Option<crate::smtc::Smtc>,
     taskbar: Option<crate::taskbar::Taskbar>,
     taskbar_ready: bool,
+    thumbs: Option<crate::thumbs::Thumbs>,
+    thumb_img: Option<crate::thumbs::Thumb>,
+    thumb_asked: Vec<(f64, Instant)>,
+    thumb_latencies: Vec<f64>,
     sub_pos: i64,
     keep: mf_core::power::Keep,
     minimized: bool,
@@ -223,6 +227,54 @@ fn has_media(st: &PlayerState, pending: &[String], loading: bool, failed: bool) 
         return false;
     }
     !st.path.is_empty() || !pending.is_empty() || (loading && st.phase != Phase::Failed)
+}
+
+/// The system's high-contrast colours, or a fixed dark set for development instances with`nMEDIAFORM_DEV_HC=1`.
+fn read_contrast(dev: bool) -> Option<crate::gfx::Contrast> {
+    use windows::Win32::Graphics::Gdi::{
+        COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
+    };
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    if dev && std::env::var("MEDIAFORM_DEV_HC").as_deref() == Ok("1") {
+        return Some(crate::gfx::Contrast {
+            back: Color::rgb(0, 0, 0),
+            text: Color::rgb(255, 255, 255),
+            hot: Color::rgb(26, 235, 255),
+            gray: Color::rgb(63, 242, 63),
+        });
+    }
+    let mut hc = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: reads a system setting into a local structure.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            hc.cbSize,
+            Some(&mut hc as *mut _ as *mut std::ffi::c_void),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .is_ok();
+    if !ok || (hc.dwFlags.0 & HCF_HIGHCONTRASTON.0) == 0 {
+        return None;
+    }
+    let sys = |i| {
+        // SAFETY: plain system colour query.
+        let v = unsafe { GetSysColor(i) };
+        Color::rgb(
+            (v & 0xff) as u8,
+            ((v >> 8) & 0xff) as u8,
+            ((v >> 16) & 0xff) as u8,
+        )
+    };
+    Some(crate::gfx::Contrast {
+        back: sys(COLOR_WINDOW),
+        text: sys(COLOR_WINDOWTEXT),
+        hot: sys(COLOR_HIGHLIGHT),
+        gray: sys(COLOR_GRAYTEXT),
+    })
 }
 
 fn animations_enabled() -> bool {
@@ -594,9 +646,15 @@ impl App {
                 let _ = self.layers.sheet.draw(|p| views::draw_sheet(p, &c));
             }
         }
-        if let Some((_, text, anchor)) = &self.ix.tooltip {
-            let tw = (self.gfx.measure(text, &self.fonts.caption) + self.px(16.0)).ceil();
-            let th = self.px(28.0);
+        if let Some((id, text, anchor)) = &self.ix.tooltip {
+            let label_w = (self.gfx.measure(text, &self.fonts.caption) + self.px(16.0)).ceil();
+            // Over the seek bar the newest thumbnail sits above the time (plans/02-ui.md §10).
+            let thumb = self.thumb_img.as_ref().filter(|_| *id == Id::Seek);
+            let (pw, ph) = thumb
+                .map(|t| (t.w as f32, t.h as f32 + self.px(6.0)))
+                .unwrap_or((0.0, 0.0));
+            let tw = label_w.max(pw);
+            let th = self.px(28.0) + ph;
             let x = ((anchor.left + anchor.right) / 2.0 - tw / 2.0)
                 .round()
                 .clamp(self.px(4.0), (c.w - tw - self.px(4.0)).max(0.0));
@@ -613,10 +671,10 @@ impl App {
             self.layers.tooltip.set_offset(x, y);
             if all || self.layers.tooltip.dirty {
                 let text = text.clone();
-                let _ = self
-                    .layers
-                    .tooltip
-                    .draw(|p| views::draw_tooltip(p, &c, &text, tw, th));
+                let _ = self.layers.tooltip.draw(|p| match thumb {
+                    Some(t) => views::draw_seek_preview(p, &c, &text, label_w, tw, th, t),
+                    None => views::draw_tooltip(p, &c, &text, tw, th),
+                });
             }
         }
         if let Some(append) = self.ix.drop_hover {
@@ -910,6 +968,7 @@ impl App {
         for fx in effects {
             match fx {
                 Effect::FileStarted => {
+                    self.drop_thumbs();
                     self.video.expect_first_frame();
                     self.failed = None;
                     self.set_spinner(true);
@@ -2383,10 +2442,15 @@ impl App {
                 self.set_hover(hit);
                 if hit == Some(Id::Seek) {
                     self.show_seek_tooltip(x);
-                } else if self.ix.seek_hover.take().is_some()
-                    && self.ix.tooltip.as_ref().map(|t| t.0 == Id::Seek).unwrap_or(false)
-                {
-                    self.ix.tooltip = None;
+                } else if self.ix.seek_hover.take().is_some() {
+                    // The hover change may already have cleared the tooltip; the release timer is armed anyway.
+                    if self.ix.tooltip.as_ref().map(|t| t.0 == Id::Seek).unwrap_or(false) {
+                        self.ix.tooltip = None;
+                    }
+                    if self.thumbs.is_some() {
+                        // SAFETY: a one-shot timer on our own window: the worker goes 5 s after the bar is left.
+                        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_THUMB, 5000, None) };
+                    }
                 }
             }
         }
@@ -2405,6 +2469,51 @@ impl App {
         self.ix.tooltip = Some((Id::Seek, text, anchor));
         self.layers.tooltip.dirty = true;
         self.mark_bottom();
+        self.request_thumb(t);
+    }
+
+    /// Asks the thumbnail worker for `t` (plans/02-ui.md §10): local, seekable video only, not in the mini player.
+    fn request_thumb(&mut self, t: f64) {
+        let st = &self.state;
+        let eligible = st.kind == MediaKind::Video
+            && st.seekable
+            && self.mode != Mode::Mini
+            && st.width > 0
+            && st.height > 0
+            && !st.path.contains("://")
+            && std::path::Path::new(&st.path).is_absolute();
+        if !eligible {
+            return;
+        }
+        if self
+            .thumbs
+            .as_ref()
+            .map(|th| th.file != self.state.path)
+            .unwrap_or(true)
+        {
+            self.drop_thumbs();
+            let w = (self.px(240.0) as u32).max(2) & !1;
+            let h = ((w as f64 * self.state.height as f64 / self.state.width as f64) as u32).max(2) & !1;
+            self.thumbs = Some(crate::thumbs::Thumbs::start(&self.state.path, (w, h), self.hwnd));
+        }
+        if let Some(th) = &self.thumbs {
+            th.request(t);
+            self.thumb_asked.push((t, Instant::now()));
+            if self.thumb_asked.len() > 64 {
+                self.thumb_asked.remove(0);
+            }
+        }
+        // SAFETY: the release timer is stopped while the bar is hovered.
+        let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_THUMB) };
+    }
+
+    /// Lets the thumbnail worker go; its engine is torn down off the UI thread.
+    fn drop_thumbs(&mut self) {
+        if let Some(th) = self.thumbs.take() {
+            std::thread::spawn(move || drop(th));
+        }
+        self.thumb_img = None;
+        self.thumb_asked.clear();
     }
 
     fn on_lbutton_down(&mut self, x: f32, y: f32) {
@@ -3076,11 +3185,6 @@ impl App {
                 }
                 None
             }
-            WM_SETTINGCHANGE => {
-                self.dirty_all = true;
-                self.flush();
-                None
-            }
             msg::ENGINE_READY => {
                 self.engine_ready();
                 Some(LRESULT(0))
@@ -3094,6 +3198,13 @@ impl App {
                 self.video_events();
                 self.flush();
                 Some(LRESULT(0))
+            }
+            WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => {
+                // High contrast, colours or animation settings may have changed: redraw everything.
+                crate::gfx::set_contrast(read_contrast(self.paths.dev.is_some()));
+                self.dirty_all = true;
+                self.flush();
+                None
             }
             msg::COMMAND => {
                 use crate::smtc;
@@ -3121,6 +3232,23 @@ impl App {
                     _ => {}
                 }
                 self.flush();
+                Some(LRESULT(0))
+            }
+            msg::THUMB => {
+                if let Some(img) = self.thumbs.as_ref().and_then(|t| t.take()) {
+                    if let Some(i) = self
+                        .thumb_asked
+                        .iter()
+                        .position(|(t, _)| (t - img.time).abs() < 0.001)
+                    {
+                        let ms = self.thumb_asked[i].1.elapsed().as_secs_f64() * 1000.0;
+                        self.thumb_latencies.push(ms);
+                        self.thumb_asked.drain(..=i);
+                    }
+                    self.thumb_img = Some(img);
+                    self.layers.tooltip.dirty = true;
+                    self.flush();
+                }
                 Some(LRESULT(0))
             }
             msg::FORWARDED => {
@@ -3235,6 +3363,13 @@ impl App {
             msg::TIMER_HIDE => {
                 self.update_bars();
             }
+            msg::TIMER_THUMB => {
+                // SAFETY: stopping our own timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_THUMB) };
+                if self.ix.seek_hover.is_none() {
+                    self.drop_thumbs();
+                }
+            }
             msg::TIMER_COALESCE => {
                 // SAFETY: stopping our own timer.
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_COALESCE) };
@@ -3338,10 +3473,20 @@ impl App {
             self.state.position,
         );
         if let Some(p) = self.player.as_mut() {
-            if action == Leave::Forget {
-                p.set("save-position-on-quit", Node::Flag(false));
-                p.command(&["delete-watch-later-config"]);
+            match action {
+                Leave::Forget => {
+                    p.set("save-position-on-quit", Node::Flag(false));
+                    p.command(&["delete-watch-later-config"]);
+                }
+                // Written now, while the position is known (DEC-021).
+                Leave::Write => p.blocking_allowed("saving the position", |h| {
+                    let _ = h.command(&["write-watch-later-config"]);
+                }),
+                Leave::Nothing => {}
             }
+            // The engine's own save on quit would run after the video output is gone, when the position is no
+            // longer known, and would overwrite the entry with an empty one.
+            p.set("save-position-on-quit", Node::Flag(false));
         }
         self.settings_dirty = true;
         self.save_settings();
@@ -3400,6 +3545,9 @@ impl App {
                 "playlist-count",
                 "volume",
                 "pause",
+                "watch-later-options",
+                "seekable",
+                "partially-seekable",
             ] {
                 let v = p.blocking_allowed("development dump", |h| h.get_property(name).ok());
                 let j = match v {
@@ -3407,7 +3555,11 @@ impl App {
                     Some(Node::Double(d)) => serde_json::json!(d),
                     Some(Node::String(s)) => serde_json::json!(s),
                     Some(Node::Flag(b)) => serde_json::json!(b),
-                    _ => serde_json::Value::Null,
+                    Some(_) => serde_json::json!(
+                        p.blocking_allowed("development dump", |h| h.get_property_string(name).ok())
+                            .unwrap_or_default()
+                    ),
+                    None => serde_json::Value::Null,
                 };
                 counters.insert(name.to_string(), j);
             }
@@ -3463,6 +3615,11 @@ impl App {
             "sheet_rows": self.sheet_row_labels(),
             "settings": serde_json::to_value(&self.settings).unwrap_or_default(),
             "sub_pos": self.sub_pos,
+            "thumbs_active": self.thumbs.is_some(),
+            "high_contrast": crate::gfx::contrast().is_some(),
+            "private_kb": dev::process_now().2,
+            "thumb_time": self.thumb_img.as_ref().map(|t| t.time),
+            "thumb_latencies_ms": self.thumb_latencies,
             "toast": self.ix.toast.as_ref().map(|t| t.text.clone()),
             "tooltip": self.ix.tooltip.as_ref().map(|t| t.1.clone()),
             "failed": self.failed,
@@ -3586,6 +3743,7 @@ pub fn run(args: Args) -> i32 {
     let _ = paths.ensure();
     mf_core::log::init(&paths.logs());
     mf_core::log::install_panic_hook();
+    crate::gfx::set_contrast(read_contrast(paths.dev.is_some()));
     mf_core::log::info(&format!("MediaForm {} starting", env!("APP_VERSION")));
     let mut cfg = EngineConfig::new(
         paths.watch_later(),
@@ -3695,6 +3853,17 @@ pub fn run(args: Args) -> i32 {
         };
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
         DragAcceptFiles(hwnd, true);
+        // The frame calculated during creation is the system's (WM_NCCALCSIZE with wParam FALSE); ask for it
+        // again so the custom frame applies before the window is first shown.
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
     dev::mark("dwm");
     let gfx = match Gfx::new(hwnd) {
@@ -3792,6 +3961,10 @@ pub fn run(args: Args) -> i32 {
         smtc: None,
         taskbar: None,
         taskbar_ready: false,
+        thumbs: None,
+        thumb_img: None,
+        thumb_asked: Vec::new(),
+        thumb_latencies: Vec::new(),
         sub_pos: 100,
         keep: mf_core::power::Keep::Nothing,
         minimized: false,

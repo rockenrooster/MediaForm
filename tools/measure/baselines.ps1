@@ -103,7 +103,7 @@ if (-not $SkipSteady) {
                 $until = (Get-Date).AddSeconds(4)
                 while ((Get-Date) -lt $until) { [WinProbe]::MoveProcessOffscreen([uint32]$proc.Id) | Out-Null; Start-Sleep -Milliseconds 2 }
                 if ($s.Paused -and $p.Pause -eq "key") {
-                    $h = [WinProbe]::Find("MediaForm (bench)")
+                    $h = [WinProbe]::FindByProcess([uint32]$proc.Id)
                     [WinProbe]::Key($h, 0x20)
                 }
                 $file = Join-Path $out "steady-$($s.Name)-$($p.Name).jsonl"

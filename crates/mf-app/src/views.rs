@@ -542,7 +542,8 @@ fn draw_icon_button(
 }
 
 fn focus_ring(p: &Painter, c: &Ctx, ctl: &Control, origin: (f32, f32), radius: f32) {
-    if c.focused(ctl.id) {
+    let hc_hot = crate::gfx::contrast().is_some() && (c.hovered(ctl.id) || c.pressed(ctl.id));
+    if c.focused(ctl.id) || hc_hot {
         let r = offset(&ctl.rect, -origin.0, -origin.1);
         let outer = rect(r.left - 1.0, r.top - 1.0, width(&r) + 2.0, height(&r) + 2.0);
         p.stroke_round(outer, radius + 1.0, tokens::BLACK_RING, 1.0);
@@ -1329,6 +1330,45 @@ pub fn draw_tooltip(p: &Painter, c: &Ctx, text: &str, w: f32, h: f32) {
         text,
         &c.f.caption,
         rect(c.px(8.0), 0.0, w - c.px(16.0), h),
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_CENTER,
+    );
+}
+
+/// The seek preview: the thumbnail (radius 6, border white 16%) with the time label centred below it.
+pub fn draw_seek_preview(
+    p: &Painter,
+    c: &Ctx,
+    text: &str,
+    label_w: f32,
+    w: f32,
+    h: f32,
+    t: &crate::thumbs::Thumb,
+) {
+    let (tw, thh) = (t.w as f32, t.h as f32);
+    let x = ((w - tw) / 2.0).round();
+    let r = c.px(6.0);
+    p.bitmap_round(&t.bgra, t.w, t.h, t.w * 4, x, 0.0, r);
+    p.stroke_round(
+        rect(x + 0.5, 0.5, tw - 1.0, thh - 1.0),
+        r,
+        Color::white(0.16),
+        1.0,
+    );
+    let lh = c.px(28.0);
+    let lx = ((w - label_w) / 2.0).round();
+    let ly = h - lh;
+    p.fill_round(rect(lx, ly, label_w, lh), c.px(4.0), tokens::SURFACE);
+    p.stroke_round(
+        rect(lx + 0.5, ly + 0.5, label_w - 1.0, lh - 1.0),
+        c.px(4.0),
+        tokens::SURFACE_BORDER,
+        1.0,
+    );
+    p.text(
+        text,
+        &c.f.caption,
+        rect(lx + c.px(8.0), ly, label_w - c.px(16.0), lh),
         tokens::TEXT,
         DWRITE_TEXT_ALIGNMENT_CENTER,
     );

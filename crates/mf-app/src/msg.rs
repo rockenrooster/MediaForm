@@ -19,6 +19,8 @@ pub const COMMAND: u32 = WM_APP + 6;
 pub const RENDERER: u32 = WM_APP + 7;
 /// A later launch handed over paths (see `instance`).
 pub const FORWARDED: u32 = WM_APP + 8;
+/// A seek-bar thumbnail is ready (see `thumbs`).
+pub const THUMB: u32 = WM_APP + 9;
 
 /// Timer ids.
 pub const TIMER_POSITION: usize = 1;

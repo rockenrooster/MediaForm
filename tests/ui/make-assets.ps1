@@ -13,3 +13,10 @@ foreach ($c in @(@{ n = "white"; v = "white" }, @{ n = "black"; v = "black" }, @
     }
     "ready $p"
 }
+# Ten minutes: long enough for the resume policy (plans/01-engine.md §7.3).
+$ten = Join-Path $out "ten-minutes.mp4"
+if (-not (Test-Path $ten)) {
+    & ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=320x180:rate=10" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 600 -c:v libx264 -preset veryfast -g 20 -pix_fmt yuv420p -c:a aac -b:a 48k -shortest $ten
+    if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed for $ten" }
+}
+"ready $ten"

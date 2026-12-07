@@ -498,7 +498,8 @@ impl Interaction {
 
 /// Fill and text colours for a control in its current state.
 pub fn button_fill(hover: bool, pressed: bool, enabled: bool) -> Option<Color> {
-    if !enabled {
+    // High contrast draws no translucent fills; hover and press show as a ring instead (views::focus_ring).
+    if !enabled || crate::gfx::contrast().is_some() {
         None
     } else if pressed {
         Some(tokens::FILL_PRESSED)

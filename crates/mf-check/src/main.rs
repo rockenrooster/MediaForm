@@ -3,6 +3,7 @@
 mod corpus;
 mod doctor;
 mod firstframe;
+mod fuzz;
 mod mfdecode;
 mod offscreen;
 mod play;
@@ -50,6 +51,16 @@ fn main() {
         Some("firstframe") => firstframe::run(&args[1..]),
         Some("ui") => ui::run(&rest[1..], json.as_deref()),
         Some("smtc-probe") => smtc_probe::run(&ui::repo_root()),
+        Some("fuzz") => {
+            let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
+            let seconds = flag_value(&rest, "--seconds")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(60.0);
+            let seed = flag_value(&rest, "--seed")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1);
+            fuzz::run(&dir, seconds, seed)
+        }
         Some("mfdecode") => {
             let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
             mfdecode::run(&dir, json.as_deref())

@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4", "{corpus}/ui/ten-minutes.mp4"], "settings": { "resume": false } }, "steps": [
+  { "wait": { "phase": "Playing", "queue": 2, "queue_pos": 0 }, "timeout": 8000 },
+  { "key": "P" }, { "wait": { "toast": "Start of queue", "queue_pos": 0 } },
+  { "key": "N" }, { "wait": { "queue_pos": 1, "phase": "Playing" } },
+  { "key": "N" }, { "wait": { "toast": "End of queue", "queue_pos": 1 } },
+  { "key": "6" }, { "wait": { "position": { "min": 355 } } },
+  { "key": "P" }, { "wait": { "queue_pos": 1, "position": { "max": 2 } } },
+  { "key": "P" }, { "wait": { "queue_pos": 0 } }
+] }

@@ -63,7 +63,12 @@ fn start(
     crate::dev::mark("e.loaded");
     let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let t1 = Instant::now();
-    let started = start_core(&cfg, Some("warn")).map_err(|e: StartError| e.to_string())?;
+    // Development instances may ask for more of the engine's log (MEDIAFORM_DEV_ENGINE_LOG=info).
+    let level = std::env::var("MEDIAFORM_DEV")
+        .ok()
+        .and_then(|_| std::env::var("MEDIAFORM_DEV_ENGINE_LOG").ok())
+        .unwrap_or_else(|| "warn".to_string());
+    let started = start_core(&cfg, Some(&level)).map_err(|e: StartError| e.to_string())?;
     let mut player = Player::new(started.handle.clone()).map_err(|e| e.to_string())?;
     crate::dev::mark("e.started");
     let start_ms = t1.elapsed().as_secs_f64() * 1000.0;

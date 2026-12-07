@@ -103,7 +103,11 @@ impl Session {
         }
         cmd.env("MEDIAFORM_DEV", INSTANCE)
             .env("MEDIAFORM_DEV_OFFSCREEN", "1")
-            .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"));
+            .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"))
+            .env_remove("MEDIAFORM_DEV_HC");
+        for (k, v) in launch["env"].as_object().into_iter().flatten() {
+            cmd.env(k, v.as_str().unwrap_or(""));
+        }
         match dpi {
             Some(d) => cmd.env("MEDIAFORM_DEV_DPI", d.to_string()),
             None => cmd.env_remove("MEDIAFORM_DEV_DPI"),

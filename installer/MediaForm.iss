@@ -1,0 +1,67 @@
+; MediaForm installer (PLAN M7.2): per user, no administrator rights, silent-capable for the updater. It closes a
+; running MediaForm and starts it again afterwards, and registers the file types by calling the program, which
+; also removes them on uninstall. The AppId never changes once a build has been released (PLAN §4.4, DEC-020).
+#define AppName "MediaForm"
+#define ExeName "MediaForm.exe"
+#ifndef AppVersion
+#define AppVersion "0.0.0.0"
+#endif
+#ifndef SourceDir
+#define SourceDir "..\dist\win-x64"
+#endif
+#ifndef OutputDir
+#define OutputDir "..\dist"
+#endif
+
+[Setup]
+AppId={{7C526CFF-4677-4054-BDC4-4DCDFF987AC8}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher=MediaForm
+AppPublisherURL=https://github.com/rockenrooster/MediaForm
+DefaultDirName={localappdata}\Programs\{#AppName}
+DisableDirPage=yes
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+OutputDir={#OutputDir}
+OutputBaseFilename=MediaForm-Setup
+SetupIconFile=..\assets\MediaForm.ico
+UninstallDisplayIcon={app}\{#ExeName}
+UninstallDisplayName={#AppName}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=yes
+CloseApplicationsFilter={#ExeName}
+RestartApplications=yes
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany=MediaForm
+VersionInfoDescription={#AppName} Setup
+VersionInfoProductName={#AppName}
+VersionInfoProductVersion={#AppVersion}
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "filetypes"; Description: "Offer MediaForm for video and audio files (you choose the default in Windows Settings)"; GroupDescription: "File types:"
+
+[Files]
+Source: "{#SourceDir}\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\build-info.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+; The shortcut carries the app user model id so the media overlay and taskbar show MediaForm's name and icon.
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#ExeName}"; AppUserModelID: "MediaForm.App"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; AppUserModelID: "MediaForm.App"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#ExeName}"; Parameters: "--register"; Flags: runhidden waituntilterminated; Tasks: filetypes; StatusMsg: "Registering file types..."
+Filename: "{app}\{#ExeName}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\{#ExeName}"; Parameters: "--unregister"; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterFileTypes"

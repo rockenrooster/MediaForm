@@ -34,7 +34,7 @@ $proc = if ($args2.Count) { Start-Process $exe -ArgumentList $args2 -PassThru } 
 function Post($h, [uint32]$msg, [long]$wp, [long]$lp) { [WinProbe]::PostMessageW($h, $msg, [IntPtr]$wp, [IntPtr]$lp) | Out-Null }
 try {
     $h = [IntPtr]::Zero
-    for ($i = 0; $i -lt 100 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100; $h = [WinProbe]::Find("MediaForm ($Name)") }
+    for ($i = 0; $i -lt 100 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100; $h = [WinProbe]::FindByProcess([uint32]$proc.Id) }
     if ($h -eq [IntPtr]::Zero) { for ($i = 0; $i -lt 50 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100; $h = $proc.MainWindowHandle } }
     if ($h -eq [IntPtr]::Zero) { throw "window not found" }
     [WinProbe]::Resize($h, [WinProbe]::OffscreenX(), [WinProbe]::OffscreenY(), $Width, $Height)

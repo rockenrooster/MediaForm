@@ -13,6 +13,7 @@ mod msg;
 mod platform;
 mod smtc;
 mod taskbar;
+mod thumbs;
 mod ui;
 mod video;
 mod views;
@@ -32,7 +33,7 @@ fn main() {
     {
         match a.as_str() {
             "--append" => append = true,
-            "--register" | "--unregister" => action = Some(a.clone()),
+            "--register" | "--unregister" | "--version" | "--self-check" => action = Some(a.clone()),
             s if s.starts_with("--") => std::process::exit(2),
             _ => files.push(
                 std::path::absolute(&a)
@@ -47,6 +48,13 @@ fn main() {
     }
     let paths = Paths::from_env();
     if let Some(act) = action {
+        if act == "--version" {
+            print_out(&format!("MediaForm {}", env!("APP_VERSION")));
+            std::process::exit(0);
+        }
+        if act == "--self-check" {
+            std::process::exit(self_check());
+        }
         // Development instances never touch the registry (plans/03-platform-release.md §4).
         if paths.dev.is_some() {
             std::process::exit(3);
@@ -69,4 +77,57 @@ fn main() {
         settings,
         outcome,
     }));
+}
+
+/// Writes a line for the switches that print: to the inherited output, else to the parent's console.
+fn print_out(text: &str) {
+    use std::io::Write;
+    use windows::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+    };
+    // SAFETY: plain console calls for this process.
+    unsafe {
+        let inherited = GetStdHandle(STD_OUTPUT_HANDLE)
+            .map(|h| !h.is_invalid() && !h.0.is_null())
+            .unwrap_or(false);
+        if !inherited {
+            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "{text}");
+    let _ = out.flush();
+}
+
+/// `--self-check`: the engine next to the program loads, starts and stops (used by scripts\build.ps1).
+fn self_check() -> i32 {
+    let dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let extra: Vec<std::path::PathBuf> = dir.into_iter().collect();
+    match mf_engine::loader::load(&extra) {
+        Ok(_) => {}
+        Err(e) => {
+            print_out(&format!("self-check: {e}"));
+            return 1;
+        }
+    }
+    let tmp = std::env::temp_dir();
+    let mut cfg = mf_core::EngineConfig::new(tmp.clone(), tmp.clone(), tmp);
+    cfg.resume = false;
+    match mf_core::start_core(&cfg, None) {
+        Ok(s) => {
+            let version = s.handle.get_property_string("mpv-version").unwrap_or_default();
+            drop(s);
+            print_out(&format!(
+                "MediaForm {}: engine {version}: ok",
+                env!("APP_VERSION")
+            ));
+            0
+        }
+        Err(e) => {
+            print_out(&format!("self-check: {e}"));
+            1
+        }
+    }
 }
