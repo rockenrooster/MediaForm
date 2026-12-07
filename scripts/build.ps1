@@ -88,8 +88,8 @@ if ($p.ExitCode -ne 0) { throw "MediaForm.exe --self-check failed with exit code
 $exeMB = [math]::Round((Get-Item (Join-Path $dist "MediaForm.exe")).Length / 1MB, 2)
 "dist\win-x64 ready: MediaForm.exe $exeMB MB (budget B14 1.5 MB), version $version, commit $($commit.Substring(0, 10))$(if ($dirty) { ' (dirty)' })"
 if ($Zip) {
-    $zip = Join-Path $root "dist\MediaForm-$version-windows-x64.zip"
-    Remove-Item $zip -ErrorAction SilentlyContinue
-    Compress-Archive -Path (Join-Path $dist "*") -DestinationPath $zip -CompressionLevel Optimal
-    "zip: $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB)"
+    $zipPath = Join-Path $root "dist\MediaForm-$version-windows-x64.zip"
+    Remove-Item $zipPath -ErrorAction SilentlyContinue
+    Compress-Archive -Path (Join-Path $dist "*") -DestinationPath $zipPath -CompressionLevel Optimal
+    "zip: $zipPath ($([math]::Round((Get-Item $zipPath).Length / 1MB, 1)) MB)"
 }

@@ -239,9 +239,26 @@ pub fn copy_text(hwnd: HWND, text: &str) {
 fn reg_string(root: HKEY, key: &str, value: &str) -> Option<String> {
     let k = mf_win::to_wide(key);
     let v = mf_win::to_wide(value);
-    let mut buf = vec![0u16; 1024];
+    // The size first: some values (the list of keys registration created) are several thousand characters.
+    let mut size = 0u32;
+    // SAFETY: a size query with no buffer.
+    let r = unsafe {
+        RegGetValueW(
+            root,
+            PCWSTR(k.as_ptr()),
+            PCWSTR(v.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut size),
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    let mut buf = vec![0u16; size as usize / 2 + 1];
     let mut size = (buf.len() * 2) as u32;
-    // SAFETY: a sized buffer for a string value.
+    // SAFETY: a buffer of the size the system reported.
     let r = unsafe {
         RegGetValueW(
             root,
@@ -297,6 +314,16 @@ struct Reg {
 impl Reg {
     /// Sets a string value, creating the key (and remembering that we created it).
     fn set(&mut self, key: &str, name: Option<&str>, data: &str) -> bool {
+        // Every level that does not exist yet is created along with the key and must go again on removal.
+        let mut missing = Vec::new();
+        let mut p = key.to_string();
+        while !key_exists(&p) {
+            missing.push(p.clone());
+            match p.rfind('\\') {
+                Some(i) => p.truncate(i),
+                None => break,
+            }
+        }
         let k = mf_win::to_wide(key);
         let mut h = HKEY::default();
         let mut disp = REG_CREATE_KEY_DISPOSITION::default();
@@ -316,8 +343,12 @@ impl Reg {
             {
                 return false;
             }
-            if disp == REG_CREATED_NEW_KEY && !self.created.iter().any(|c| c.eq_ignore_ascii_case(key)) {
-                self.created.push(key.to_string());
+            if disp == REG_CREATED_NEW_KEY {
+                for m in missing {
+                    if !self.created.iter().any(|c| c.eq_ignore_ascii_case(&m)) {
+                        self.created.push(m);
+                    }
+                }
             }
             let n = name.map(mf_win::to_wide);
             let d = mf_win::to_wide(data);
@@ -353,6 +384,20 @@ fn delete_value(key: &str, name: &str) {
         if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), None, KEY_WRITE, &mut h) == ERROR_SUCCESS {
             let _ = RegDeleteValueW(h, PCWSTR(n.as_ptr()));
             let _ = RegCloseKey(h);
+        }
+    }
+}
+
+fn key_exists(key: &str) -> bool {
+    let k = mf_win::to_wide(key);
+    let mut h = HKEY::default();
+    // SAFETY: opening a key under HKCU to see whether it exists; closed at once.
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), None, KEY_READ, &mut h) == ERROR_SUCCESS {
+            let _ = RegCloseKey(h);
+            true
+        } else {
+            false
         }
     }
 }

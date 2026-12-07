@@ -449,6 +449,10 @@ impl App {
         if self.gfx.has_renderer() || self.renderer_requested {
             return;
         }
+        // Development measurement only: leave the interface undrawn to see what its device costs.
+        if self.paths.dev.is_some() && std::env::var("MEDIAFORM_DEV_NO_UI").as_deref() == Ok("1") {
+            return;
+        }
         self.renderer_requested = true;
         let slot = self.renderer_slot.clone();
         let hwnd = self.hwnd_slot.clone();
