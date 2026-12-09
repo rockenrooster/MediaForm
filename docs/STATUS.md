@@ -22,11 +22,13 @@ measured value and verdict. `scripts\gate.ps1 <Mn>` makes them.
 - **M4:** single instance (hand-over ~16 ms; first frame of a handed-over 1080p file 24 ms, case 34), media overlay
   (G4.2), taskbar buttons, file types (G4.3) with self-repair for a moved portable copy, power requests.
 - **M5:** mini player (G5.1), thumbnails (G5.2), final audio view, motion, high contrast, contrast over white.
-- **M7 local:** `scripts\build.ps1` (-Zip, -Installer, -Sign), installer (/NOLAUNCH), updater with the update drill
-  passing all eight scenarios (G7.1: update in 5.1 s, playback continues; DEC-027), `scripts\release.ps1`,
-  `scripts\new-signing-key.ps1` (the owner's), `.github\workflows\release.yml`, robustness run (5 rows pass,
-  7 need a person: scoreboard/2026-12-08-M7-aedd44f), `scripts\test-installer.ps1` (G7.3), privacy scan over the
-  history (clean), README, user guide, architecture and engine notes.
+- **M7 local** (scoreboard/2026-12-09-M7-3b89a3e): G7.1 update drill 8/8 (update in 5.1 s, playback continues;
+  DEC-027); G7.2 portable copy on another drive under a non-ASCII path; G7.3 install, upgrade, uninstall with the
+  registry restored exactly; G7.5 privacy clean over tracked files, the history and the release binaries (the
+  release build rewrites build-machine paths); G7.6 robustness 5 rows pass, 7 need a person. `scripts\build.ps1`
+  (-Zip, -Installer, -Sign; generates THIRD-PARTY-NOTICES.md), `scripts\release.ps1`, `scripts\new-signing-key.ps1`
+  (the owner's), `.github\workflows\release.yml`, README with the footprint table, user guide, architecture and
+  engine notes.
 
 ## Measured against budgets (release build, off-screen)
 
@@ -36,8 +38,9 @@ B10 worst flush 1.7 ms, input 1.4 ms and B11 5.3 MB (DEC-033); B13 ~40 ms and +5
 owner: **B3** cold start 378–538 ms against floor + 60 (DEC-031), **B8** memory (DEC-022), **B12** soaks: 10 min
 +188 MB, 30 min +67 MB, 200 opens +65 MB, handles flat (DEC-032).
 
-Gate runs: M1 3/4 (G1.2), M2 (re-run after DEC-033), M3 3/3, M4 3/3, M5 10/16 (B3, B8, the G5.4 soaks, G5.3 which needs
-every budget green, and B10/B11 measured before DEC-033's fix); every milestone also has its owner-judged looks or demo gates.
+Gate runs: M1 3/4 (G1.2), M2 10/13 at 320a88e (B3, B8, G2.5; the everyday soak passes), M3 3/3, M4 3/3,
+M5 10/16 (B3, B8, the G5.4 soaks, G5.3 which needs every budget green, and B10/B11 measured before DEC-033's fix),
+M7 4/4 local, release 4/5 (the key); every milestone also has its owner-judged looks or demo gates.
 
 ## Waiting for the owner
 

@@ -1,0 +1,4 @@
+PASS install: exit 0; files: build-info.json, libmpv-2.dll, LICENSE.txt, MediaForm.exe, THIRD-PARTY-NOTICES.md, unins000.dat, unins000.exe; registered for .mkv: True; Start menu entry: True; started: 0
+PASS upgrade over itself: exit 0; files unchanged: True; program the same: True
+PASS uninstall: program folder removed: True; uninstall entry removed: True; Start menu entry removed: True; keys not restored: 0 of 66; UserChoice changed: 0; %APPDATA%\MediaForm unchanged: True
+

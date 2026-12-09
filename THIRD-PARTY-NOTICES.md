@@ -1,8 +1,28 @@
 # Third-party notices
 
-MediaForm's own code is under the MIT licence (`LICENSE.txt`). MediaForm.exe is written in Rust and links the
-Rust standard library and these crates statically: `windows`, `windows-core` and their support crates
-(MIT or Apache-2.0), `serde` and `serde_json` (MIT or Apache-2.0).
+MediaForm's own code is under the MIT licence (`LICENSE.txt`). MediaForm.exe is written in Rust and links the Rust
+standard library (MIT or Apache-2.0) and these crates statically; this list is made by `scripts\build.ps1` from the
+dependency graph.
+
+| Crate | Version | Licence |
+|---|---|---|
+| `itoa` | 1.0.19 | MIT OR Apache-2.0 |
+| `memchr` | 2.8.4 | Unlicense OR MIT |
+| `serde` | 1.0.229 | MIT OR Apache-2.0 |
+| `serde_core` | 1.0.229 | MIT OR Apache-2.0 |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 |
+| `windows` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-collections` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-core` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-future` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-link` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-numerics` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-reference` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-result` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-strings` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-threading` | 0.101.0 | MIT OR Apache-2.0 |
+| `windows-time` | 0.101.0 | MIT OR Apache-2.0 |
+| `zmij` | 1.0.23 | MIT |
 
 ## The playback engine: `libmpv-2.dll`
 

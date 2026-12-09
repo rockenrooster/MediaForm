@@ -1,0 +1,4 @@
+    Finished `release` profile [optimized] target(s) in 0.33s
+dist\win-x64 ready: MediaForm.exe 0.82 MB (budget B14 1.5 MB), version 0.1.0.0, commit 3b89a3e486
+zip: <repo>\dist\MediaForm-0.1.0.0-windows-x64.zip (42.1 MB)
+installer: <repo>\dist\MediaForm-Setup.exe (32.4 MB)

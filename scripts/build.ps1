@@ -73,6 +73,37 @@ $imports = Get-PeImports $exe
 $crt = $imports | Where-Object { $_ -match '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' }
 if ($crt) { throw "MediaForm.exe imports the C runtime dynamically: $($crt -join ', ')" }
 
+# THIRD-PARTY-NOTICES.md (plans/03-platform-release.md §14): the crates linked into MediaForm.exe, from cargo
+# metadata (normal dependencies of mf-app; procedural macros only run at build time and are left out), then the
+# engine's section, which is kept by hand until MediaForm's own engine build generates it (M6.3).
+function Write-Notices([string]$path) {
+    $meta = & cargo metadata --format-version 1 --locked 2>$null | ConvertFrom-Json
+    if (-not $meta) { throw "cargo metadata failed" }
+    $byId = @{}; foreach ($p in $meta.packages) { $byId[$p.id] = $p }
+    $nodes = @{}; foreach ($n in $meta.resolve.nodes) { $nodes[$n.id] = $n }
+    $isMacro = { param($p) @($p.targets | Where-Object { $_.kind -contains "proc-macro" }).Count -gt 0 }
+    $seen = @{}
+    $queue = [System.Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue(($meta.packages | Where-Object name -eq "mf-app").id)
+    while ($queue.Count -gt 0) {
+        foreach ($d in $nodes[$queue.Dequeue()].deps) {
+            $normal = @($d.dep_kinds | Where-Object { $null -eq $_.kind -and ($null -eq $_.target -or $_.target -match 'windows') }).Count -gt 0
+            if ($normal -and -not $seen.ContainsKey($d.pkg) -and -not (& $isMacro $byId[$d.pkg])) { $seen[$d.pkg] = 1; $queue.Enqueue($d.pkg) }
+        }
+    }
+    $crates = $meta.packages | Where-Object { $seen.ContainsKey($_.id) -and $_.source } | Sort-Object name, version
+    $old = Get-Content $path -Raw
+    $engine = $old.Substring($old.IndexOf("## The playback engine"))
+    $lines = @("# Third-party notices", "",
+        "MediaForm's own code is under the MIT licence (``LICENSE.txt``). MediaForm.exe is written in Rust and links the Rust",
+        "standard library (MIT or Apache-2.0) and these crates statically; this list is made by ``scripts\build.ps1`` from the",
+        "dependency graph.", "", "| Crate | Version | Licence |", "|---|---|---|")
+    $lines += $crates | ForEach-Object { "| ``$($_.name)`` | $($_.version) | $($_.license) |" }
+    $lines += @("", $engine.TrimEnd())
+    Set-Content $path -Value ($lines -join "`n") -Encoding utf8NoBOM
+}
+Write-Notices (Join-Path $root "THIRD-PARTY-NOTICES.md")
+
 $dist = Join-Path $root "dist\win-x64"
 Remove-Item $dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $dist | Out-Null
