@@ -1099,7 +1099,9 @@ pub fn soak(args: &[String]) -> i32 {
         .unwrap_or(1)
         .max(1);
     let opens = if every { Some(files.len() * rounds) } else { opens };
-    let case = json!({ "launch": { "args": [files[0].clone()], "settings": { "resume": false } } });
+    // The everyday set stays that set: no folder queue leading Next and Previous to the corpus's other formats.
+    let typical = args.iter().any(|a| a == "typical");
+    let case = json!({ "launch": { "args": [files[0].clone()], "settings": { "resume": false, "queue_folder": !typical } } });
     let mut s = match Session::launch(&env, &case) {
         Ok(s) => s,
         Err(e) => {

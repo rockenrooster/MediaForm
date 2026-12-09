@@ -51,6 +51,34 @@ pub fn spawn(
     }
 }
 
+/// A fresh install's first picture would wait about 160 ms for the renderer to compile its shaders (budget B3). The
+/// program ships a shader cache made on the reference PC (`shader-cache` beside the exe, from
+/// `scripts\make-shader-seed.ps1`); an empty cache folder gets a copy before the engine starts (DEC-035). Entries that
+/// do not suit this PC's GPU are simply compiled again, as without the seed. On the engine thread, never the UI's.
+fn seed_shader_cache(dir: &std::path::Path) {
+    let has_entries = std::fs::read_dir(dir)
+        .map(|mut d| d.next().is_some())
+        .unwrap_or(false);
+    if has_entries {
+        return;
+    }
+    let Some(seed) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.join("shader-cache")))
+        .filter(|p| p.is_dir())
+    else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(dir);
+    let mut copied = 0;
+    for e in std::fs::read_dir(&seed).into_iter().flatten().flatten() {
+        if e.path().is_file() && std::fs::copy(e.path(), dir.join(e.file_name())).is_ok() {
+            copied += 1;
+        }
+    }
+    mf_core::log::info(&format!("shader cache seeded with {copied} entries"));
+}
+
 fn start(
     cfg: EngineConfig,
     files: Vec<String>,
@@ -58,6 +86,7 @@ fn start(
     ctx_rx: mpsc::Receiver<Result<(), String>>,
 ) -> Result<EngineReady, String> {
     let t0 = Instant::now();
+    seed_shader_cache(&cfg.shader_cache_dir);
     crate::dev::mark("e.load0");
     loader::load(&[]).map_err(|e| e.to_string())?;
     crate::dev::mark("e.loaded");

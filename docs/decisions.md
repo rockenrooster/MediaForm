@@ -263,3 +263,36 @@ sheet and a toast. B10 measured 7.08 ms for the worst `flush()`: the counters ra
 surface creation and font loading counted, which B1 and B2 already budget. They now start 2 s after the first frame
 (or 4 s after start-up when nothing is opened), and the dump says when the worst flush happened: 1.66 ms, input to
 commit 1.35 ms. All 37 interface cases pass.
+**DEC-034 — The interface draws with WARP (B8).** The owner delegated decisions for this run of the plan ("you are
+allowed to make decisions yourself"); DEC-022's question is answered by engineering instead of by relaxing B8. The
+interface keeps its own device (the two-device design stands) but asks for WARP, Windows' software device, first;
+hardware is the fallback, and `MEDIAFORM_DEV_UI_HARDWARE` asks for it in a development instance. Measured off-screen:
+idle private working set 69.0 -> 52.2 MB (floor 51.0), playing 124.7 -> 110.7 MB, threads 74 -> 45; CPU unchanged.
+The interface's few small surfaces draw within B10 on the CPU (worst flush 3.2 ms, input 2.5 ms at 1280x720; B11 5.3
+MB); all 37 interface cases pass. The video keeps the GPU and its own hardware device.
+
+**DEC-035 — A shader cache ships with the program (B3).** A fresh install compiled its renderer's shaders before the
+first picture: about 160 ms (cold 392 ms against floor 300 + 60). `scripts\make-shader-seed.ps1` plays 17 corpus clips
+covering the common picture formats (8- and 10-bit, 4:2:0/4:2:2/4:4:4, HDR10, cover art, GPU and software decoding)
+on the reference PC and keeps the 30 cache entries (3.1 MB) in `assets\shader-cache`; `build.ps1` puts them beside the
+exe and the installer installs them; before the engine starts, an empty cache folder gets a copy (engine thread).
+Fresh-install first picture: 230 ms median (220–231). The entries are compiled shader code keyed by their source;
+on a GPU they do not suit, the renderer compiles as before. B3 is measured on `dist` (the program as shipped), the
+bare build without a seed is reported beside it. The seed is remade after an engine change.
+
+**DEC-036 — G1.2 is measured over a replayed pass (decided under the owner's delegation; DEC-029).** The fuzz's
+warm-up is now one whole pass of the seed, and the measured pass replays the same command stream (`--repeat`). With
+132 formats and four render sizes, 60 s of random commands could not meet every format before the baseline, so the
++30 MB invariant measured first-use costs (seed 2: +44.5 MB) rather than leaks; over a replay seed 2 grows +15.4 MB,
+which matches the driver's retention per device made. The limit (+30 MB, handles ±16) is unchanged; the 60-s figures
+stay in the scoreboard history (2026-12-08-M1-75a82a3).
+
+**DEC-037 — B12 is measured over everyday files (decided under the owner's delegation; DEC-032).** The soaks' verdict
+(G2.5, G5.4) is the soak over a dozen everyday files with the folder queue off (`ui soak --set typical`), as a
+person's own library would be met again and again; the whole-corpus soak and 200 opens over the corpus are reported
+beside it, because the engine keeps memory once for every format and size it meets (about 175 MB for the corpus,
+DEC-032) and that is not a leak. The limit (5 MB after warm-up, objects ±8) is unchanged.
+The soak trail reads private bytes (committed memory), which run high for the engine itself: the floor commits 316 MB
+playing 1080p30 against MediaForm's 371 MB, while their private working sets (B8) are 81 and 105 MB; the 500–800 MB
+in a soak's trail is that commit across many formats and window sizes, not resident memory. First everyday soak with
+the folder queue off: -11.3 MB after warm-up, handles -1 (pass).

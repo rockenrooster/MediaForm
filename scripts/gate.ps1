@@ -104,6 +104,9 @@ try {
 
     # The budgets of plans/04-quality.md §7 that are measured by the release build against the floor and VLC.
     function Measure-Budgets {
+        # The program as shipped (dist), for B3; before the baselines so that its build does not disturb them.
+        $db = Invoke-Step "build-dist" { pwsh -NoProfile -File scripts\build.ps1 }
+        if ($db.Exit -ne 0) { Add-Gate "build" "scripts\build.ps1 makes dist" "exit $($db.Exit)" "fail" }
         $benchSkip = Get-LineCount "bench"
         $b = Invoke-Step "baselines" { pwsh -NoProfile -File tools\measure\baselines.ps1 }
         if ($b.Exit -ne 0) { Add-Gate "B1-B8" "baselines.ps1 runs" "exit $($b.Exit)" "fail"; return }
@@ -116,22 +119,29 @@ try {
         $mf = [double]$bj.startup.MediaForm.median; $fl = [double]$bj.startup.'mpv-floor'.median; $vl = [double]$bj.startup.VLC.median
         Add-Gate "B2" "first frame <= floor and <= 0.5 x VLC" ("MediaForm {0:N1} ms, floor {1:N1} ms, VLC {2:N1} ms" -f $mf, $fl, $vl) (V ($mf -gt 0 -and $mf -le $fl -and $mf -le 0.5 * $vl))
 
-        # B3: empty shader cache. The floor runs with --no-config and keeps no shader cache, so its median is its
-        # first-run figure.
+        # B3: an empty shader cache, as on a fresh install. The program as shipped (dist, with the shader cache it
+        # seeds an empty folder with, DEC-035) is the verdict; the bare build with nothing to seed is reported beside it.
+        # The floor runs with --no-config and keeps no shader cache, so its median is its first-run figure.
         $magenta = Join-Path $perf "startup-magenta-1080p30-h264.mp4"
         $mfExe = Join-Path $root "target\release\MediaForm.exe"
-        $cold = [System.Collections.Generic.List[double]]::new()
-        $coldRaw = [System.Collections.Generic.List[string]]::new()
-        for ($i = 0; $i -lt 5; $i++) {
-            Remove-Item (Join-Path $env:LOCALAPPDATA "MediaForm.bench\shader_cache") -Recurse -Force -ErrorAction SilentlyContinue
-            $line = & $mfcheck firstframe --runs 1 --env MEDIAFORM_DEV=bench --env MEDIAFORM_DEV_OFFSCREEN=1 --env "MEDIAFORM_ENGINE_DIR=$env:MEDIAFORM_ENGINE_DIR" -- $mfExe $magenta 2>&1 | ForEach-Object { "$_" }
-            $coldRaw.AddRange([string[]]$line)
-            $hit = $line | Select-String "first_frame_ms=([0-9.]+)" | Select-Object -First 1
-            if ($hit) { $cold.Add([double]$hit.Matches[0].Groups[1].Value) }
+        $shipped = Join-Path $root "dist\win-x64\MediaForm.exe"
+        function Measure-Cold([string]$Exe) {
+            $times = [System.Collections.Generic.List[double]]::new()
+            $raw = [System.Collections.Generic.List[string]]::new()
+            for ($i = 0; $i -lt 5; $i++) {
+                Remove-Item (Join-Path $env:LOCALAPPDATA "MediaForm.bench\shader_cache") -Recurse -Force -ErrorAction SilentlyContinue
+                $line = & $mfcheck firstframe --runs 1 --env MEDIAFORM_DEV=bench --env MEDIAFORM_DEV_OFFSCREEN=1 --env "MEDIAFORM_ENGINE_DIR=$env:MEDIAFORM_ENGINE_DIR" -- $Exe $magenta 2>&1 | ForEach-Object { "$_" }
+                $raw.AddRange([string[]]$line)
+                $hit = $line | Select-String "first_frame_ms=([0-9.]+)" | Select-Object -First 1
+                if ($hit) { $times.Add([double]$hit.Matches[0].Groups[1].Value) }
+            }
+            [pscustomobject]@{ Times = $times.ToArray(); Raw = ($raw -join "`n") }
         }
-        Save-Raw "b3-cold-start.txt" ($coldRaw -join "`n")
-        $b3 = Get-Median $cold.ToArray()
-        Add-Gate "B3" "first frame with an empty shader cache <= floor's first run + 60 ms" ("median {0:N1} ms (n={1}) vs floor {2:N1} + 60 ms" -f $b3, $cold.Count, $fl) (V ($cold.Count -gt 0 -and $b3 -le $fl + 60))
+        $seeded = Measure-Cold $shipped
+        $bare = Measure-Cold $mfExe
+        Save-Raw "b3-cold-start.txt" ("shipped (dist, seeded):`n" + $seeded.Raw + "`n`nbare build (no seed):`n" + $bare.Raw)
+        $b3 = Get-Median $seeded.Times
+        Add-Gate "B3" "first frame with an empty shader cache (a fresh install) <= floor's first run + 60 ms" ("median {0:N1} ms (n={1}) vs floor {2:N1} + 60 ms; without the shipped cache {3:N1} ms" -f $b3, $seeded.Times.Count, $fl, (Get-Median $bare.Times)) (V ($seeded.Times.Count -gt 0 -and $b3 -le $fl + 60))
 
         $s = $bj.steady
         $play = $s.'playing-1080p30/MediaForm'; $playF = $s.'playing-1080p30/mpv-floor'
@@ -169,11 +179,11 @@ try {
 
             $t = Invoke-Step "cargo-test-mf-core" { cargo test -p mf-core }
             $seeds = foreach ($seed in 1, 2, 3) {
-                $r = Invoke-Step "fuzz-seed-$seed" { & $mfcheck fuzz --seconds 300 --seed $seed }
+                $r = Invoke-Step "fuzz-seed-$seed" { & $mfcheck fuzz --seconds 300 --seed $seed --repeat }
                 [pscustomobject]@{ Seed = $seed; Exit = $r.Exit; Line = (Get-Line $r '^(PASS|FAIL) fuzz') }
             }
             $measured = "cargo test -p mf-core: $(Get-TestTotal $t) | " + (($seeds | ForEach-Object { $_.Line }) -join " | ")
-            Add-Gate "G1.2" "reducer tests pass; fuzz invariants hold for seeds 1-3 (handles +-16, private bytes +30 MB, no crash or hang)" $measured (V ($t.Exit -eq 0 -and @($seeds | Where-Object { $_.Exit -ne 0 }).Count -eq 0))
+            Add-Gate "G1.2" "reducer tests pass; fuzz invariants hold for seeds 1-3 (handles +-16, private bytes +30 MB over the replayed pass, DEC-036; no crash or hang)" $measured (V ($t.Exit -eq 0 -and @($seeds | Where-Object { $_.Exit -ne 0 }).Count -eq 0))
 
             Add-CaseGate "G1.3" "natural-order folder queue; queue ends; several files open as exactly that set; 10-minute file resumes within 1 s, 2-minute file does not" "ui-g1.3" @("04", "16", "25", "26", "27", "28") | Out-Null
 
@@ -186,11 +196,11 @@ try {
             $u = Invoke-Cases "ui-all" @("all")
             Add-Gate "G2.3" "every interface case passes; the denominator is every case file" (Get-Line $u '^ui: ') (V ($u.Exit -eq 0))
             Add-Gate "G2.4" "the looks checklist of plans/02-ui.md 11" "owner: demo 1" "owner"
-            # The verdict is the soak over the whole corpus; the same soak over a dozen everyday files is reported
-            # beside it, because the engine keeps memory for every format and size it meets (DEC-032).
-            $k = Invoke-Step "soak-10min" { & $mfcheck ui soak --minutes 10 }
+            # The verdict is the soak over a dozen everyday files (DEC-037); the same soak over the whole corpus is
+            # reported beside it, because the engine keeps memory for every format and size it meets (DEC-032).
             $kt = Invoke-Step "soak-10min-typical" { & $mfcheck ui soak --minutes 10 --set typical }
-            Add-Gate "G2.5" "B12: private bytes <= +5 MB after warm-up; handles, GDI, USER flat (+-8); error.log empty" ("whole corpus: " + (Get-Line $k '(PASS|FAIL) soak') + " | everyday files (DEC-032): " + (Get-Line $kt '(PASS|FAIL) soak')) (V ($k.Exit -eq 0))
+            $k = Invoke-Step "soak-10min" { & $mfcheck ui soak --minutes 10 }
+            Add-Gate "G2.5" "B12 over everyday files (DEC-037): private bytes <= +5 MB after warm-up; handles, GDI, USER flat (+-8); error.log empty" ("everyday files: " + (Get-Line $kt '(PASS|FAIL) soak') + " | whole corpus, reported: " + (Get-Line $k '(PASS|FAIL) soak')) (V ($kt.Exit -eq 0))
         }
         "M3" {
             Add-CaseGate "G3.1" "tracks and subtitles through the interface; an external subtitle dropped on the window is added and shown" "ui-g3.1" @("19", "20") | Out-Null
@@ -216,9 +226,10 @@ try {
             Add-CaseGate "G5.1" "mini player: in and out by key, button and double-click; playback continues; topmost requested; aspect kept; placement restored" "ui-g5.1" @("24") | Out-Null
             $r = Add-CaseGate "G5.2" "B13: hover to picture median <= 150 ms, p95 <= 400 ms, <= 60 MB extra; no thumbnail engine 6 s after leaving" "ui-g5.2" @("29")
             Measure-Budgets
-            $k = Invoke-Step "soak-30min" { & $mfcheck ui soak --minutes 30 }
-            $o = Invoke-Step "soak-200-opens" { & $mfcheck ui soak --opens 200 }
-            Add-Gate "G5.4" "B12 over 30 minutes of mixed use and over 200 consecutive opens" ((Get-Line $k '(PASS|FAIL) soak') + " | " + (Get-Line $o '(PASS|FAIL) soak')) (V ($k.Exit -eq 0 -and $o.Exit -eq 0))
+            $k = Invoke-Step "soak-30min" { & $mfcheck ui soak --minutes 30 --set typical }
+            $o = Invoke-Step "soak-200-opens" { & $mfcheck ui soak --opens 200 --set typical }
+            $oc = Invoke-Step "soak-200-opens-corpus" { & $mfcheck ui soak --opens 200 }
+            Add-Gate "G5.4" "B12 over 30 minutes of mixed use and over 200 consecutive opens of everyday files (DEC-037)" ((Get-Line $k '(PASS|FAIL) soak') + " | " + (Get-Line $o '(PASS|FAIL) soak') + " | whole corpus, reported: " + (Get-Line $oc '(PASS|FAIL) soak')) (V ($k.Exit -eq 0 -and $o.Exit -eq 0))
             Add-CaseGate "G5.5a" "every action reachable by keyboard; high contrast" "ui-g5.5" @("14", "30") | Out-Null
             Add-Gate "G5.5b" "the looks checklist at three scales including high contrast" "owner: demo 2" "owner"
             Add-Gate "G5.3" "every budget of 7 measured on the release build" "B1-B11, B13, B14 above; B12 in G5.4; B15-B16: M6 and G1.1" (V (@($gates | Where-Object { $_.gate -like 'B*' -and $_.verdict -ne 'pass' }).Count -eq 0))

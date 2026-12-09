@@ -53,6 +53,8 @@ Source: "{#SourceDir}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\build-info.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+; The shader cache a fresh install starts with (DEC-035).
+Source: "{#SourceDir}\shader-cache\*"; DestDir: "{app}\shader-cache"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 ; The shortcut carries the app user model id so the media overlay and taskbar show MediaForm's name and icon.

@@ -111,6 +111,9 @@ Copy-Item $exe $dist
 Copy-Item $dll $dist
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $dist "LICENSE.txt")
 Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") $dist
+# The shader cache a fresh install starts with (DEC-035; made by scripts\make-shader-seed.ps1).
+$seed = Join-Path $root "assets\shader-cache"
+if (Test-Path $seed) { Copy-Item $seed (Join-Path $dist "shader-cache") -Recurse }
 $git = "C:\Program Files\Git\cmd\git.exe"
 $commit = (& $git -C $root rev-parse HEAD).Trim()
 $commitDate = (& $git -C $root show -s --format=%cI HEAD).Trim()

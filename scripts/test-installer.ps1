@@ -74,7 +74,8 @@ $saved = @{}; foreach ($n in "MEDIAFORM_DEV", "MEDIAFORM_DEV_OFFSCREEN") { $save
 try {
     $code = Invoke-Setup @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOLAUNCH")
     $files = @(Get-ChildItem $appDir -File -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object)
-    $extra = @(Get-ChildItem $appDir -Recurse -Directory -ErrorAction SilentlyContinue).Count
+    # The only folder is the shipped shader cache (DEC-035).
+    $extra = @(Get-ChildItem $appDir -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object Name -ne "shader-cache").Count
     $owp = Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\Software\Classes\.mkv\OpenWithProgids" -ErrorAction SilentlyContinue
     $registered = $owp -and ($owp.PSObject.Properties.Name -contains "MediaForm.Video")
     $running = @(Get-Process MediaForm -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$appDir*" }).Count

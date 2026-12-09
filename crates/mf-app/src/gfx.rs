@@ -180,7 +180,10 @@ pub struct RendererParts {
 // needs only that one thread at a time uses them: the worker drops all access when it hands them over.
 unsafe impl Send for RendererParts {}
 
-/// Creates the interface's D3D11 device (hardware, else WARP) and Direct2D on it. Any thread.
+/// Creates the interface's D3D11 device and Direct2D on it. Any thread. The interface draws with WARP, Windows' own
+/// software device (DEC-034): its few small surfaces draw well within B10 on the CPU, and a second hardware device
+/// costs about 17 MB of private memory and 29 driver threads (B8, DEC-022). The video keeps the GPU. Hardware is the
+/// fallback, and `MEDIAFORM_DEV_UI_HARDWARE` asks for it in a development instance (for comparisons).
 pub fn create_renderer_parts() -> Result<RendererParts> {
     let (d3d, warp) = create_ui_device()?;
     // SAFETY: COM calls on freshly created objects.
@@ -199,10 +202,13 @@ pub fn create_renderer_parts() -> Result<RendererParts> {
 
 fn create_ui_device() -> Result<(ID3D11Device, bool)> {
     let mut last = None;
-    let drivers: &[(_, bool)] = if mf_win::d3d::force_warp() {
-        &[(D3D_DRIVER_TYPE_WARP, true)]
-    } else {
+    let hardware_first = !mf_win::d3d::force_warp()
+        && std::env::var_os("MEDIAFORM_DEV").is_some()
+        && std::env::var_os("MEDIAFORM_DEV_UI_HARDWARE").is_some();
+    let drivers: &[(_, bool)] = if hardware_first {
         &[(D3D_DRIVER_TYPE_HARDWARE, false), (D3D_DRIVER_TYPE_WARP, true)]
+    } else {
+        &[(D3D_DRIVER_TYPE_WARP, true), (D3D_DRIVER_TYPE_HARDWARE, false)]
     };
     for &(driver, warp) in drivers {
         let mut device = None;
