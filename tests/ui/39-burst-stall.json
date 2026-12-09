@@ -1,0 +1,5 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"] }, "steps": [
+  { "burst": ["{corpus}/video/av1.mkv", "{corpus}/video/av1.mp4", "{corpus}/video/h264-10bit.mkv", "{corpus}/video/h264.avi", "{corpus}/video/h264.flv", "{corpus}/video/h264.mkv", "{corpus}/video/h264.mov", "{corpus}/video/hevc.mp4", "{corpus}/video/vp9.webm", "{corpus}/video/vp8.webm", "{corpus}/audio/stereo.flac", "{corpus}/audio/stereo.mp3", "{corpus}/audio/stereo.ogg", "{corpus}/audio/stereo.opus", "{corpus}/audio/stereo.m4a", "{corpus}/audio/alac.m4a", "{corpus}/audio/stereo.ac3", "{corpus}/audio/stereo.wv", "{corpus}/audio/stereo-s16.wav"], "stall": { "index": 16, "ms": 600 } },
+  { "wait": { "queue": 20, "queue_items.0": "alac.m4a" }, "timeout": 6000 },
+  { "expect": { "queue_items.19": "vp9.webm", "queue_items.15": "h264.mov" } }
+] }

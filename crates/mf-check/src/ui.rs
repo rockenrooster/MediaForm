@@ -9,7 +9,8 @@
 //! `drag` control with `from` and `to` fractions, `key` "Ctrl+Shift+O", `wheel` control-or-[x,y] with
 //! `delta`, `shift`, `horizontal`, `drop` [files] with `append`, `size` [w,h] (client), `nc` "min" |
 //! "max" | "close", `shot` name, `close`, `restart`, `second-launch` [args], `burst` [files] (one launch per
-//! file, all at once; `append`; `late` {"index", "ms"} holds one launch up before it hands over).
+//! file, all at once; `append`; `late` {"index", "ms"} holds one launch up before it hands over; `stall`
+//! {"index", "ms"} creates that launch and the rest that much later).
 //! Paths: `phase`, `counters.time-pos`, `queue_items.0`, `controls.<name>.<field>`. Expected: a value, or
 //! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`.
 //! Strings may use `{root}` and `{corpus}`.
@@ -784,8 +785,17 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                 st["late"]["index"].as_u64().map(|i| i as usize),
                 st["late"]["ms"].as_u64().unwrap_or(0),
             );
+            // `stall`: {"index": i, "ms": n} waits n ms before creating launch i, as a stalled process creation
+            // delays every launch after it (DEC-043).
+            let stall = (
+                st["stall"]["index"].as_u64().map(|i| i as usize),
+                st["stall"]["ms"].as_u64().unwrap_or(0),
+            );
             let mut children = Vec::new();
             for (i, set) in sets.into_iter().enumerate() {
+                if stall.0 == Some(i) {
+                    std::thread::sleep(Duration::from_millis(stall.1));
+                }
                 let mut cmd = Command::new(&env.exe);
                 cmd.args(&set)
                     .env("MEDIAFORM_DEV", INSTANCE)

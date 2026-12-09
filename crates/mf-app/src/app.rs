@@ -192,9 +192,8 @@ pub struct App {
     burst_open: Vec<String>,
     burst_append: Vec<String>,
     burst_anchor: Vec<String>,
-    /// Launch times (FILETIME ticks) of the burst's first and latest members.
+    /// Launch time (FILETIME ticks) of the burst's first member.
     burst_started: Option<u64>,
-    burst_last: Option<u64>,
     smtc: Option<crate::smtc::Smtc>,
     entering: Vec<IDCompositionVisual2>,
     updater: Option<Arc<mf_core::update::UpdateService>>,
@@ -2546,7 +2545,6 @@ impl App {
         // that begins a new set sets the burst again after this.
         self.own_files.clear();
         self.burst_started = None;
-        self.burst_last = None;
         self.burst_anchor.clear();
         self.failed = None;
         self.first_frame_logged = true;
@@ -2561,11 +2559,12 @@ impl App {
         self.relayout();
     }
 
-    /// Takes hand-overs (plans/03-platform-release.md §1). A new set opens at once; launches that follow
-    /// within 250 ms of the previous one (1.5 s at most) belong to the same Explorer selection and are folded
-    /// into it when the burst ends, so the queue becomes exactly the selection. The times are when the launches
-    /// started (their processes' creation times), not when their messages arrived: a launch held up on a busy PC,
-    /// or a moment when this window was busy, no longer splits a selection (DEC-043).
+    /// Takes hand-overs (plans/03-platform-release.md §1). A new set opens at once; launches that started within
+    /// 1.5 s of the burst's first belong to the same Explorer selection and are folded into it once 250 ms pass
+    /// without another, so the queue becomes exactly the selection. The times are when the launches started (their
+    /// processes' creation times), not when their messages arrived, and a gap between two launches does not end a
+    /// burst: a launch held up on a busy PC, a stalled process creation or a moment when this window was busy no
+    /// longer splits a selection (DEC-043).
     fn take_forwarded(&mut self) {
         const TICKS_PER_MS: u64 = 10_000;
         for f in crate::instance::take() {
@@ -2580,8 +2579,10 @@ impl App {
             }
             let launched = f.created.unwrap_or_else(crate::instance::now_ticks);
             let since = |t: u64| launched.saturating_sub(t) / TICKS_PER_MS;
-            let in_burst = self.burst_last.map(|t| since(t) < 250).unwrap_or(false)
-                && self.burst_started.map(|t| since(t) < 1500).unwrap_or(false);
+            // Membership is the 1.5 s from the burst's first launch; the 250 ms of quiet only decide when the set is
+            // folded in (the timer). A stalled process creation (0.4 s in a clean clone) delays every launch after
+            // it, so a gap between launches does not end a selection (DEC-043).
+            let in_burst = self.burst_started.map(|t| since(t) < 1500).unwrap_or(false);
             let joins_own_launch = !self.own_files.is_empty() && since(self.created_ticks) < 1500;
             if self.paths.dev.is_some() {
                 // Development instances: how each hand-over was grouped, to tell a slow launch from a busy window.
@@ -2603,7 +2604,6 @@ impl App {
                     self.burst_anchor = std::mem::take(&mut self.own_files);
                     self.burst_started = Some(self.created_ticks);
                 }
-                self.burst_last = Some(launched.max(self.burst_last.unwrap_or(0)));
                 self.burst_open.extend(f.paths);
                 self.arm_burst();
             } else {
@@ -2613,7 +2613,6 @@ impl App {
                 self.handover_at = Some(f.at);
                 self.burst_anchor = files;
                 self.burst_started = Some(launched);
-                self.burst_last = Some(launched);
                 self.arm_burst();
                 self.bring_to_front();
             }
@@ -2695,9 +2694,9 @@ impl App {
                 }
                 _ => {
                     // `open` ends a burst (a user's own open); this one goes on.
-                    let kept = (self.burst_started, self.burst_last, all.clone());
+                    let kept = (self.burst_started, all.clone());
                     self.open(all, OpenMode::Replace);
-                    (self.burst_started, self.burst_last, self.burst_anchor) = kept;
+                    (self.burst_started, self.burst_anchor) = kept;
                 }
             }
             self.bring_to_front();
@@ -4667,7 +4666,6 @@ pub fn run(args: Args) -> i32 {
         burst_append: Vec::new(),
         burst_anchor: Vec::new(),
         burst_started: None,
-        burst_last: None,
         smtc: None,
         entering: Vec::new(),
         updater: None,

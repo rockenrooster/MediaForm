@@ -377,6 +377,14 @@ however late their messages come. The burst's set is kept after it is folded in,
 the same steps and in order; any open of the user's own ends the burst. Case 38 holds one of nineteen launches up
 2.5 s (`MEDIAFORM_DEV_HANDOVER_DELAY_MS`, development instances only) and expects one queue of twenty in order; it
 fails with the old rule and passes with the new one. Development instances log how each hand-over was grouped.
+
+The third clean-clone run (e6abaea) failed the same way, and that log showed why: the sixteenth launch started on time
+(131 ms) but arrived at 518 ms, and the seventeenth was not even created until 542 ms, so a stalled process creation
+delayed every launch after it and the 250 ms gap between launch times still ended the burst. The 250 ms now only
+decide when the set is folded in (no launch for 250 ms); membership is every launch started within 1.5 s of the burst's
+first (of this process's own start, for the first instance's own file). The price: two separate opens within 1.5 s
+would make one queue. Case 39 creates the seventeenth launch and the rest 600 ms late (the harness's `stall`) and
+expects one queue of twenty; the old rule split it into 3, as in the clone.
 **DEC-044 — No automated soak runs longer than 5 minutes (owner decision, 2026-12-09).** The owner: "soaks should
 be 5 mins at the most, longer soaks will be actual app testing by me". The plan's 10-minute (G2.5) and 30-minute
 (G5.4) mixed-use soaks become 5 minutes, reported and judged on a clean finish only (`ui soak --report`: no warm-up,
