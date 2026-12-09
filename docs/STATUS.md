@@ -46,9 +46,10 @@ M7 4/4 local, release 4/5 (the key); every milestone also has its owner-judged l
 
 - **B8 memory** (DEC-022): relax it to about floor + 20 MB idle and + 26 MB playing, or let the interface share the
   video device (changes a locked decision).
-- **B3 cold start** (DEC-031): 19 ms over; the remedy would be shipping a pre-built shader cache.
+- **B3 cold start** (DEC-031): 20–180 ms over across five gate runs (median of five cold starts each); the remedy would be shipping a pre-built shader cache.
 - **B12 soak** (DEC-032): the engine keeps about 175 MB for the formats it has met (no growth when they come back);
-  the whole-corpus soak grows +191 MB, an everyday set +19.5 MB, against 5 MB. Choose the measure, or ask for the
+  the whole-corpus soak grows about +190 MB against 5 MB; a soak over a dozen everyday files grew +19.5 MB once and passed
+  at +3.6 MB once. Choose the measure, or ask for the
   renderer to be remade to bound it.
 - **G1.2 fuzz** (DEC-029): seeds 1 and 3 pass, seed 2 measures +44.5 MB against +30 MB. Replaying seed 2 after a full
   pass grows +15.4 MB, which matches the graphics driver's own retention per device made; the rest is paid once by
