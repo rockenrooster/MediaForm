@@ -1,0 +1,8 @@
+  settling after the warm-up, MB per second: 179 134 100 100 100 100 79 79 79 79 79
+  settling at the end, MB per second: 160 155 113 113 112 98 98 98 98 98
+PASS fuzz seed 3: 3732 commands in 610 s (289 renderer remakes, 234 engine restarts); after warm-up: handles +2, private bytes +19.2 MB (settled 79 -> 98 MB); right after each restart: +7.5 MB/min over 114 points, 120–241 MB; fatal engine messages 82
+  fatal: [cplayer] No video or audio streams selected.
+  fatal: [cplayer] No video or audio streams selected.
+  fatal: [cplayer] No video or audio streams selected.
+  fatal: [cplayer] No video or audio streams selected.
+  fatal: [cplayer] No video or audio streams selected.

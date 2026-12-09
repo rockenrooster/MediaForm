@@ -35,7 +35,8 @@ try {
     $entry = Get-ChildItem (Join-Path $clone "scoreboard") -Directory | Where-Object { $_.Name -like "*-$Milestone-*" } | Sort-Object LastWriteTime | Select-Object -Last 1
     if (-not $entry) { throw "The clone made no scoreboard entry." }
     $dest = Join-Path $root "scoreboard\$($entry.Name)-rerun"
-    Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
+    # Never replace an earlier re-run: a failed one stays in the record (PLAN.md §0, rule 2).
+    if (Test-Path $dest) { throw "scoreboard\$($entry.Name)-rerun exists already; commit something first so this run has its own entry." }
     Copy-Item $entry.FullName $dest -Recurse
     $line = (Get-Content (Join-Path $clone "scoreboard\SUMMARY.md") | Select-Object -Index 2).Replace("[$($entry.Name)]($($entry.Name)/", "[$($entry.Name)-rerun]($($entry.Name)-rerun/")
     $summary = Join-Path $root "scoreboard\SUMMARY.md"
