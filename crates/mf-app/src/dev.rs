@@ -10,6 +10,21 @@ use windows::Win32::System::ProcessStatus::{
 use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
+/// A diagnosis for development instances (`MEDIAFORM_DEV_COMPACT=1`): compacts every heap of the process before a
+/// state dump, to see how much of private bytes is free heap space kept committed.
+pub fn compact_heaps() {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Memory::{GetProcessHeaps, HEAP_FLAGS, HeapCompact};
+    let mut heaps = vec![HANDLE::default(); 256];
+    // SAFETY: a sized buffer for the heap handles; HeapCompact takes the heap's own lock.
+    unsafe {
+        let n = GetProcessHeaps(&mut heaps) as usize;
+        for h in heaps.iter().take(n.min(heaps.len())) {
+            let _ = HeapCompact(*h, HEAP_FLAGS(0));
+        }
+    }
+}
+
 fn ticks(t: FILETIME) -> u64 {
     ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64
 }

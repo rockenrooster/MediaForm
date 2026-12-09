@@ -1,0 +1,2 @@
+  samples during the run, after warm-up: +2.9 MB/min over 65 points, 520–795 MB
+PASS soak: 1637 actions, 245 opens in 609 s; after warm-up: private bytes +1.3 MB, handles -2, GDI +0, USER +1; error.log 0 bytes

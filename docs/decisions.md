@@ -312,3 +312,33 @@ bars redrew both full-width layers on the CPU, gradients included: the worst `fl
 B10's 4 ms. Each bar's scrim is now its own layer, 4 pixels wide (it only changes from top to bottom), scaled across
 the window by the compositor and sliding with its bar; the bar layers draw only their controls and text. Worst flush
 2.9–3.1 ms over three runs; contrast over white (case 18), high contrast (case 30) and all 37 cases pass.
+**DEC-040 — The soak's reference state and warm-up.** The soaks compare private bytes after a warm-up with private
+bytes at the end, each read in a reference state. At af8d189 the 30-minute soak failed at +144 MB and the 200-open
+soak at +12.9 MB. Measured since (scratch runs, `mfcheck ui soak --checkpoint`, which reads the reference state
+every N opens and splits private memory by allocation size):
+
+- The reference state fixed the file (h264.mp4, paused) but not the window, which the soak resizes and puts full
+  screen at random. It now also leaves full screen and the mini player and sets a 1280×720 client area; the file is
+  opened twice (what the file before left is then its own); the value is the settled one of DEC-029 (one sample a
+  second until five in a row lie within 1 MB, 10–60 s). Held 90 s, a settled reading does not move.
+- Private bytes rise over the first one to two hundred opens and then stay level: readings every 400 opens over
+  2000 opens, interface drawn or not (`MEDIAFORM_DEV_NO_UI`), show no climb (468–480 MB undrawn, 470–493 drawn).
+  The first full screen costs about 65 MB once, with the interface on WARP or on the GPU alike. The warm-up was a
+  fifth of the run (40 of 200 opens; at most 2 minutes of a timed run), before that level.
+- So every soak now starts with a warm-up of 200 opens of its set; in the timed (mixed-use) soak each warm-up open
+  also takes one of the run's window sizes, every fourth goes full screen and back, and every fourth hovers over the
+  seek bar (the thumbnail engine). The baseline is read after it. The threshold (+5 MB) is unchanged.
+
+**DEC-041 — The soak's settings were never applied; readings are taken in sets.** `Session::launch` starts the app
+only; the case runner writes a case's settings file, the soak did not. Every soak so far ran with the defaults: the
+folder queue on and resume on. Through Next and Previous the everyday soak of DEC-037 reached every format in those
+folders (the trail of the 30-minute soak shows wmv1, wmv2, subs-pgs, hevc-hdr10 and perf-2160p60-hevc10, the last at
+1935 MB). The soak now writes its settings and fails closed unless the app reports them. The everyday soaks at M2
+(af8d189 and before) and M5 (af8d189) measured that wider set; they are recorded as run.
+
+With the settings applied, a settled reading still depends on the history of opens: two levels about 13 MB apart
+(about 466 and 479 MB), whichever the last opens left, and no climb (2000 opens). Compacting every heap of the process
+first (`MEDIAFORM_DEV_COMPACT`, a diagnosis) changes nothing: it is not free heap space. One reading against
+another cannot tell +5 MB. Each end of a soak now takes eight readings, ten random opens of the set apart, and B12 is
+the lowest at the end against the lowest after the warm-up: a leak raises that floor, the history moves readings
+above it. First run (200 opens of the everyday set): 465.4 → 465.5 MB, +0.2 MB; the readings themselves were 465–482.

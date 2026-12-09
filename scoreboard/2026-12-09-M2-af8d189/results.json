@@ -1,0 +1,101 @@
+{
+  "milestone": "M2",
+  "commit": "af8d189",
+  "run": "first run",
+  "started": "2026-12-09 04:04",
+  "minutes": 33.5,
+  "engine": {
+    "name": "mpv-dev-lgpl-x86_64-20261207-git-afd386480c",
+    "version": null,
+    "lock_sha256": "4e1eaadf7d9a7190442295f65e0a796495650184fda7b5d62f340bca99163ce2"
+  },
+  "windows": "26H2 build 26300.9974",
+  "gpu": "AMD Radeon RX 9070 XT, driver 32.0.32015.16001",
+  "display": "2560x1440 at 60 Hz, 100% scale",
+  "gates": [
+    {
+      "gate": "B1",
+      "threshold": "process start to window visible <= 100 ms",
+      "measured": "median 33.9 ms (n=13)",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B2",
+      "threshold": "first frame <= floor and <= 0.5 x VLC",
+      "measured": "MediaForm 231.8 ms, floor 314.7 ms, VLC 604.0 ms",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B3",
+      "threshold": "first frame with an empty shader cache (a fresh install) <= floor's first run + 60 ms",
+      "measured": "median 224.0 ms (n=5) vs floor 314.7 + 60 ms; without the shipped cache 376.8 ms",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B5",
+      "threshold": "CPU playing 1080p30 <= floor + 1.0 ms/s",
+      "measured": "36.03 ms/s vs floor 44.95",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B6",
+      "threshold": "CPU paused <= 0.5 ms/s",
+      "measured": "0.04 ms/s",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B7",
+      "threshold": "CPU idle <= 0.2 ms/s",
+      "measured": "0.04 ms/s",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B8",
+      "threshold": "private working set idle <= floor + 5 MB; playing <= floor + 20 MB",
+      "measured": "idle 52.5 vs 51.3 MB; playing 89.5 vs 81.2 MB",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B9",
+      "threshold": "0 frames dropped by the output over 60 s (1080p60 H.264, 2160p60 HEVC 10-bit)",
+      "measured": "1080p60 H.264: 0 dropped (d3d11va); 2160p60 HEVC 10-bit: 0 dropped (d3d11va)",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B10",
+      "threshold": "after start-up: worst flush() <= 4 ms; input to commit <= 8 ms",
+      "measured": "flush 2.94 ms (at 2.3 s), input 1.81 ms",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B11",
+      "threshold": "interface surfaces at 2560x1440 with everything open <= 16 MB",
+      "measured": "5.0 MB",
+      "verdict": "pass"
+    },
+    {
+      "gate": "B14",
+      "threshold": "MediaForm.exe <= 1.5 MB",
+      "measured": "0.83 MB",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G2.3",
+      "threshold": "every interface case passes; the denominator is every case file",
+      "measured": "ui: 37/37 cases passed",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G2.4",
+      "threshold": "the looks checklist of plans/02-ui.md 11",
+      "measured": "owner: demo 1",
+      "verdict": "owner"
+    },
+    {
+      "gate": "G2.5",
+      "threshold": "B12 over everyday files (DEC-037): private bytes <= +5 MB after warm-up; handles, GDI, USER flat (+-8); error.log empty",
+      "measured": "everyday files: PASS soak: 1637 actions, 245 opens in 609 s; after warm-up: private bytes +1.3 MB, handles -2, GDI +0, USER +1; error.log 0 bytes | whole corpus, reported: FAIL soak: 1631 actions, 244 opens in 609 s; after warm-up: private bytes +203.0 MB, handles +6, GDI +0, USER +2; error.log 0 bytes",
+      "verdict": "pass"
+    }
+  ]
+}

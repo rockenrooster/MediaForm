@@ -1,0 +1,14 @@
+start-up: 1 warm-up + 10 alternating runs each
+MediaForm  first frame median   231.8 ms  (IQR 225.3-238.1, n=10)
+mpv-floor  first frame median   314.7 ms  (IQR 312.8-319.3, n=10)
+VLC        first frame median   604.0 ms  (IQR 600.9-620.5, n=10)
+playing-1080p30  MediaForm  CPU   36.03 ms/s  private WS    89.5 MB  private bytes   339.4 MB
+playing-1080p30  mpv-floor  CPU   44.95 ms/s  private WS    81.2 MB  private bytes   316.1 MB
+playing-1080p30  VLC        CPU   31.88 ms/s  private WS    69.8 MB  private bytes   340.6 MB
+paused-1080p30   MediaForm  CPU    0.04 ms/s  private WS    88.1 MB  private bytes   345.1 MB
+paused-1080p30   mpv-floor  CPU    0.14 ms/s  private WS    75.3 MB  private bytes   310.3 MB
+paused-1080p30   VLC        CPU    0.11 ms/s  private WS    13.5 MB  private bytes    35.1 MB
+idle             MediaForm  CPU    0.04 ms/s  private WS    52.5 MB  private bytes    97.7 MB
+idle             mpv-floor  CPU    0.03 ms/s  private WS    51.3 MB  private bytes    89.4 MB
+idle             VLC        CPU    0.00 ms/s  private WS     6.8 MB  private bytes     8.5 MB
+disk MB: mpv-floor=119  VLC=188.2  MediaForm.exe=0.83  MediaForm=98.7

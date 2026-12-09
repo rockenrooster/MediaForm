@@ -4217,6 +4217,9 @@ impl App {
                 })
             })
             .collect();
+        if std::env::var("MEDIAFORM_DEV_COMPACT").as_deref() == Ok("1") {
+            dev::compact_heaps();
+        }
         let body = serde_json::json!({
             "seq": seq,
             "phase": format!("{:?}", self.state.phase),

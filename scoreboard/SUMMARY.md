@@ -1,5 +1,8 @@
 # Gate runs (newest first)
 
+- 2026-12-09 05:19 release at af8d189 (uncommitted changes) (first run): 4 passed, 1 failed, 0 owner -> [2026-12-09-release-af8d189](2026-12-09-release-af8d189/summary.md)
+- 2026-12-09 04:38 M5 at af8d189 (uncommitted changes) (first run): 15 passed, 1 failed, 1 owner -> [2026-12-09-M5-af8d189](2026-12-09-M5-af8d189/summary.md)
+- 2026-12-09 04:04 M2 at af8d189 (first run): 13 passed, 0 failed, 1 owner -> [2026-12-09-M2-af8d189](2026-12-09-M2-af8d189/summary.md)
 - 2026-12-09 02:50 M1 at 774a16c (first run): 4 passed, 0 failed, 0 owner -> [2026-12-09-M1-774a16c](2026-12-09-M1-774a16c/summary.md)
 - 2026-12-09 M7 (local gates) at 3b89a3e (first run): 4 passed, 0 failed, 2 owner -> [2026-12-09-M7-3b89a3e](2026-12-09-M7-3b89a3e/summary.md)
 - 2026-12-09 02:20 release at 3b89a3e (first run): 4 passed, 1 failed, 0 owner -> [2026-12-09-release-3b89a3e](2026-12-09-release-3b89a3e/summary.md)

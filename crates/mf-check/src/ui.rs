@@ -986,6 +986,67 @@ fn gui_objects(c: &Child) -> (u32, u32) {
     }
 }
 
+/// A diagnosis of private bytes: the child's committed private memory summed per allocation, in three classes by the
+/// allocation's committed size (under 1 MB: heap segments and small blocks; 1–16 MB; 16 MB and over), as
+/// (MB, allocations) each.
+fn private_classes(c: &Child) -> [(f64, u32); 3] {
+    use std::collections::HashMap;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Memory::{MEM_COMMIT, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, VirtualQueryEx};
+    let h = HANDLE(c.as_raw_handle());
+    let mut per_base: HashMap<usize, usize> = HashMap::new();
+    let mut at = 0usize;
+    loop {
+        let mut mbi = MEMORY_BASIC_INFORMATION::default();
+        // SAFETY: a query of the child's address space into a local struct; the handle is open while `c` lives.
+        let n = unsafe {
+            VirtualQueryEx(
+                h,
+                Some(at as *const _),
+                &mut mbi,
+                std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if n == 0 || mbi.RegionSize == 0 {
+            break;
+        }
+        if mbi.State == MEM_COMMIT && mbi.Type == MEM_PRIVATE {
+            *per_base.entry(mbi.AllocationBase as usize).or_default() += mbi.RegionSize;
+        }
+        at = mbi.BaseAddress as usize + mbi.RegionSize;
+    }
+    if std::env::var_os("MFCHECK_SIZES").is_some() {
+        let mut mid: Vec<f64> = per_base
+            .values()
+            .map(|b| *b as f64 / (1024.0 * 1024.0))
+            .filter(|mb| *mb >= 1.0)
+            .collect();
+        mid.sort_by(|a, b| b.total_cmp(a));
+        println!(
+            "    sizes: {}",
+            mid.iter()
+                .map(|v| format!("{v:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+    }
+    let mut out = [(0.0, 0u32); 3];
+    for bytes in per_base.values() {
+        let mb = *bytes as f64 / (1024.0 * 1024.0);
+        let i = if mb < 1.0 {
+            0
+        } else if mb < 16.0 {
+            1
+        } else {
+            2
+        };
+        out[i].0 += mb;
+        out[i].1 += 1;
+    }
+    out
+}
+
 fn handle_count(c: &Child) -> u32 {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
@@ -998,9 +1059,13 @@ fn handle_count(c: &Child) -> u32 {
 }
 
 /// `mfcheck ui soak --minutes N` (G2.5, G5.4): random opens, seeks, keys, fullscreen and resizes against an off-screen
-/// instance; samples private bytes, handles, GDI and USER objects. After the warm-up (a fifth of the run, at most two
-/// minutes) private bytes may grow by at most 5 MB and the object counts stay within ±8; error.log stays empty.
+/// instance; samples private bytes, handles, GDI and USER objects. After the warm-up (200 opens of the set, DEC-040)
+/// private bytes may grow by at most 5 MB, the lowest of eight reference readings at each end (DEC-041), and the
+/// object counts stay within ±8; error.log stays empty.
 /// `--opens N` instead opens N files one after another, each waited for, and applies the same limits.
+/// Diagnoses: `--checkpoint N` (a reading every N opens, with private memory by allocation size; `MFCHECK_SIZES=1`
+/// lists the sizes), `--only window` (full screen and resizes only), `--hold N` (each reading held N seconds),
+/// `--warmup-opens N`.
 pub fn soak(args: &[String]) -> i32 {
     let root = repo_root();
     let minutes: f64 = args
@@ -1099,9 +1164,32 @@ pub fn soak(args: &[String]) -> i32 {
         .unwrap_or(1)
         .max(1);
     let opens = if every { Some(files.len() * rounds) } else { opens };
+    let checkpoint: Option<usize> = args
+        .iter()
+        .position(|a| a == "--checkpoint")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok())
+        .filter(|n| *n > 0);
+    let only_window = args.windows(2).any(|w| w[0] == "--only" && w[1] == "window");
+    let hold: u64 = args
+        .iter()
+        .position(|a| a == "--hold")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     // The everyday set stays that set: no folder queue leading Next and Previous to the corpus's other formats.
     let typical = args.iter().any(|a| a == "typical");
     let case = json!({ "launch": { "args": [files[0].clone()], "settings": { "resume": false, "queue_folder": !typical } } });
+    // `Session::launch` starts the app only; the settings file is written here, as `run_case` does for a case. Until
+    // DEC-041 it was not, and every soak ran with the defaults (the folder queue on, resume on).
+    let _ = std::fs::create_dir_all(&env.roaming);
+    if let Err(e) = std::fs::write(
+        env.roaming.join("settings.json"),
+        case["launch"]["settings"].to_string(),
+    ) {
+        println!("FAIL soak: could not write the settings: {e}");
+        return 1;
+    }
     let mut s = match Session::launch(&env, &case) {
         Ok(s) => s,
         Err(e) => {
@@ -1109,6 +1197,18 @@ pub fn soak(args: &[String]) -> i32 {
             return 1;
         }
     };
+    // Fail closed if the app is not running with those settings.
+    if let Err(e) = step(
+        &env,
+        "soak",
+        &case,
+        &mut s,
+        &json!({ "wait": { "settings.queue_folder": !typical, "settings.resume": false }, "timeout": 5000 }),
+    ) {
+        println!("FAIL soak: the app is not running with the soak's settings: {e}");
+        let _ = s.close();
+        return 1;
+    }
     let mut rng = 0x2545_F491_4F6C_DD1Du64;
     let mut next = move |n: usize| -> usize {
         rng ^= rng << 13;
@@ -1121,12 +1221,16 @@ pub fn soak(args: &[String]) -> i32 {
     } else {
         minutes * 60.0
     };
-    let warmup = if let Some(n) = opens {
-        (n / 5).max(1) as f64
+    // `--warmup-opens N` (default 200; none with --every, which has no memory verdict).
+    let warm_opens: usize = if every {
+        0
     } else {
-        (total / 5.0).min(120.0)
+        args.iter()
+            .position(|a| a == "--warmup-opens")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(200)
     };
-    let t0 = Instant::now();
     let mut baseline: Option<(f64, u32, u32, u32)> = None;
     let mut last = (0.0, 0u32, 0u32, 0u32);
     let (mut actions, mut opened) = (0u64, 0usize);
@@ -1140,22 +1244,41 @@ pub fn soak(args: &[String]) -> i32 {
             user,
         ))
     };
-    // The start and end values are read in the same state: one small file open and paused, the pointer away from
-    // the seek bar, and 8 s for the thumbnail engine (released 5 s after the pointer leaves) and the bars to go.
+    // The start and end values are read in the same state: a normal window (not full screen, not the mini player)
+    // with a 1280×720 client area, one small file open and paused, the pointer away from the seek bar. The value is
+    // then the settled one of G1.2 (DEC-029): one sample a second until five in a row lie within 1 MB, from 10 s
+    // (the thumbnail engine goes 5 s after the pointer leaves) to 60 s. Swap chains and surfaces follow the window's
+    // size, so a run that ended full screen on a large monitor read as growth (DEC-040).
     let reference = corpus
         .join("video")
         .join("h264.mp4")
         .to_string_lossy()
         .into_owned();
     let settle = |s: &mut Session, env: &Env| -> Result<(f64, u32, u32, u32), String> {
-        step(env, "soak", &case, s, &json!({ "drop": [reference] }))?;
-        step(
-            env,
-            "soak",
-            &case,
-            s,
-            &json!({ "wait": { "phase": "Playing", "title": "h264" }, "timeout": 8000 }),
-        )?;
+        let mode = s.dump(env)?["mode"].as_str().unwrap_or("Normal").to_string();
+        if mode != "Normal" {
+            send_key(s, if mode == "Mini" { "Esc" } else { "F" })?;
+            step(
+                env,
+                "soak",
+                &case,
+                s,
+                &json!({ "wait": { "mode": "Normal" }, "timeout": 3000 }),
+            )?;
+        }
+        s.set_client_size(1280, 720);
+        // Twice: what the file before the reference left is then the reference file's own (DEC-040).
+        for _ in 0..2 {
+            step(env, "soak", &case, s, &json!({ "drop": [reference] }))?;
+            step(
+                env,
+                "soak",
+                &case,
+                s,
+                &json!({ "wait": { "phase": "Playing", "title": "h264" }, "timeout": 8000 }),
+            )?;
+            std::thread::sleep(Duration::from_millis(500));
+        }
         step(env, "soak", &case, s, &json!({ "move": [200, 150] }))?;
         send_key(s, "Space")?;
         step(
@@ -1165,32 +1288,160 @@ pub fn soak(args: &[String]) -> i32 {
             s,
             &json!({ "wait": { "paused": true }, "timeout": 3000 }),
         )?;
-        std::thread::sleep(Duration::from_secs(8));
-        sample(s, env)
+        let t0 = Instant::now();
+        let mut curve: Vec<f64> = Vec::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let v = sample(s, env)?;
+            curve.push(v.0);
+            let last5 = &curve[curve.len().saturating_sub(5)..];
+            let (lo, hi) = last5
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(*x), b.max(*x)));
+            let t = t0.elapsed().as_secs();
+            if hold > 0 {
+                // `--hold N` (a diagnosis): N seconds in the reference state, the curve printed.
+                if t >= hold {
+                    println!(
+                        "  held {hold} s: {}",
+                        curve
+                            .iter()
+                            .map(|v| format!("{v:.0}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    );
+                    return Ok(v);
+                }
+                continue;
+            }
+            if (t >= 10 && last5.len() == 5 && hi - lo < 1.0) || t >= 60 {
+                return Ok(v);
+            }
+        }
     };
     // Every 20 actions a sample goes to the trail, with what was open: a climb can then be told from noise.
     let trail_path = crate::util::scratch("soak-trail").join("soak.log");
     let mut trail = std::fs::File::create(&trail_path).ok();
     let mut points: Vec<(f64, f64)> = Vec::new();
-    loop {
-        let elapsed = t0.elapsed().as_secs_f64();
-        let progress = match opens {
-            Some(_) => opened as f64,
-            None => elapsed,
-        };
-        if baseline.is_none() && progress >= warmup {
-            match settle(&mut s, &env) {
-                Ok(v) => baseline = Some(v),
-                Err(e) => {
-                    println!("FAIL soak: {e}");
-                    return 1;
+    // The warm-up: `warm_opens` files of the set opened one after another, each waited for. The engine's and the
+    // driver's pools grow to their working size over the first one to two hundred opens and then stay there (2000
+    // opens measured, DEC-040); the baseline is read after it, and the run measured is what follows.
+    for i in 0..warm_opens {
+        let f = files[next(files.len())].clone();
+        let r = step(&env, "soak", &case, &mut s, &json!({ "drop": [f] })).and_then(|_| {
+            step(
+                &env,
+                "soak",
+                &case,
+                &mut s,
+                &json!({ "wait": { "phase": { "not": "Loading" } }, "timeout": 8000 }),
+            )
+        });
+        // In the timed (mixed-use) soak the window takes its sizes too: video and interface buffers follow the
+        // window, and the first full screen alone costs about 65 MB once (DEC-040).
+        let mut r = r;
+        if r.is_ok() && opens.is_none() {
+            let sizes = [(1280, 720), (960, 540), (640, 400), (1600, 900)];
+            let (w, h) = sizes[i % sizes.len()];
+            s.set_client_size(w, h);
+            if i % 4 == 3 {
+                for mode in ["Fullscreen", "Normal"] {
+                    r = send_key(&s, "F").and_then(|_| {
+                        step(
+                            &env,
+                            "soak",
+                            &case,
+                            &mut s,
+                            &json!({ "wait": { "mode": mode }, "timeout": 3000 }),
+                        )
+                    });
+                    if r.is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(300));
                 }
             }
+            // The thumbnail engine's first uses too (the pointer over the seek bar, as the run does).
+            if r.is_ok() && i % 4 == 1 {
+                let at = (next(100) as f64) / 100.0;
+                let _ = step(
+                    &env,
+                    "soak",
+                    &case,
+                    &mut s,
+                    &json!({ "move": "seek", "at": [at, 0.5] }),
+                );
+                std::thread::sleep(Duration::from_millis(400));
+            }
         }
+        if let Err(e) = r {
+            println!("FAIL soak: warm-up open {i}: {e}");
+            return 1;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // A set of reference readings (DEC-041): what the engine and the driver keep depends on the history of opens,
+    // within about ±8 MB and with no climb over 2000 opens, so one reading cannot tell +5 MB. Eight readings, ten
+    // random opens of the set apart, and the lowest is taken: a leak raises that floor, the history moves readings
+    // above it.
+    const READINGS: usize = 8;
+    let reading_set = |s: &mut Session,
+                       next: &mut dyn FnMut(usize) -> usize,
+                       label: &str|
+     -> Result<(f64, u32, u32, u32), String> {
+        let mut values = Vec::new();
+        for j in 0..READINGS {
+            if j > 0 {
+                for _ in 0..10 {
+                    let f = files[next(files.len())].clone();
+                    step(&env, "soak", &case, s, &json!({ "drop": [f] }))?;
+                    step(
+                        &env,
+                        "soak",
+                        &case,
+                        s,
+                        &json!({ "wait": { "phase": { "not": "Loading" } }, "timeout": 8000 }),
+                    )?;
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            values.push(settle(s, &env)?);
+        }
+        let lowest = values.iter().map(|v| v.0).fold(f64::MAX, f64::min);
+        println!(
+            "  reference readings {label}: {} (lowest {lowest:.1} MB)",
+            values
+                .iter()
+                .map(|v| format!("{:.1}", v.0))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        let last = values[values.len() - 1];
+        Ok((lowest, last.1, last.2, last.3))
+    };
+    if !every {
+        match reading_set(&mut s, &mut next, "after the warm-up") {
+            Ok(v) => baseline = Some(v),
+            Err(e) => {
+                println!("FAIL soak: {e}");
+                return 1;
+            }
+        }
+    }
+    let t0 = Instant::now();
+    loop {
+        let elapsed = t0.elapsed().as_secs_f64();
         if opens.map(|n| opened >= n).unwrap_or(elapsed >= total) {
             break;
         }
-        let r = if opens.is_some() { 0 } else { next(100) };
+        // `--only window` (a diagnosis): full screen and resizes only.
+        let r = if opens.is_some() {
+            0
+        } else if only_window {
+            45 + next(16)
+        } else {
+            next(100)
+        };
         let result = match r {
             0..=14 => {
                 // Open a file (as a drop) and wait until it plays or fails.
@@ -1276,6 +1527,39 @@ pub fn soak(args: &[String]) -> i32 {
             return 1;
         }
         actions += 1;
+        // `--checkpoint N` (a diagnosis): the reference state read every N opens (every N actions with
+        // `--only window`), to tell a plateau from a climb.
+        let at_checkpoint = checkpoint
+            .map(|n| {
+                if only_window {
+                    actions % n as u64 == 0
+                } else {
+                    r <= 14 && opened % n == 0
+                }
+            })
+            .unwrap_or(false);
+        if at_checkpoint {
+            match settle(&mut s, &env) {
+                Ok(v) => {
+                    let k = private_classes(&s.child);
+                    println!(
+                        "  after {opened} opens ({:.0} s): {:.1} MB, handles {}, GDI {}, USER {}; private by allocation: <1 MB {:.1} MB ({}), 1-16 MB {:.1} MB ({}), >=16 MB {:.1} MB ({})",
+                        t0.elapsed().as_secs_f64(),
+                        v.0,
+                        v.1,
+                        v.2,
+                        v.3,
+                        k[0].0,
+                        k[0].1,
+                        k[1].0,
+                        k[1].1,
+                        k[2].0,
+                        k[2].1
+                    )
+                }
+                Err(e) => println!("  after {opened} opens: {e}"),
+            }
+        }
         if every && rounds > 1 && r <= 14 && opened % files.len() == 0 {
             match settle(&mut s, &env) {
                 Ok(v) => println!(
@@ -1319,20 +1603,45 @@ pub fn soak(args: &[String]) -> i32 {
                     use std::io::Write;
                     let _ = writeln!(
                         t,
-                        "{at:.1} s {:.1} MB handles {} gdi {} user {} | {} {} thumbs {}",
-                        v.0, v.1, v.2, v.3, d["phase"], d["title"], d["thumbs_active"]
+                        "{at:.1} s {:.1} MB handles {} gdi {} user {} | {} {} thumbs {} | {} {} | queue {} folder {}",
+                        v.0,
+                        v.1,
+                        v.2,
+                        v.3,
+                        d["phase"],
+                        d["title"],
+                        d["thumbs_active"],
+                        d["mode"],
+                        d["client"],
+                        d["queue"],
+                        d["settings"]["queue_folder"]
                     );
                 }
             }
         }
     }
-    let end = settle(&mut s, &env).unwrap_or(last);
+    let end = if every {
+        settle(&mut s, &env).unwrap_or(last)
+    } else {
+        match reading_set(&mut s, &mut next, "at the end") {
+            Ok(v) => v,
+            Err(e) => {
+                println!("FAIL soak: {e}");
+                let _ = s.close();
+                return 1;
+            }
+        }
+    };
     println!(
         "  samples during the run, after warm-up: {}",
         crate::fuzz::trend(&points)
     );
     let _ = s.close();
     let base = baseline.unwrap_or(end);
+    println!(
+        "  reference state (normal window 1280×720, h264.mp4 paused, settled; lowest of {READINGS}): after warm-up {:.1} MB, at the end {:.1} MB",
+        base.0, end.0
+    );
     let grew = end.0 - base.0;
     let (dh, dg, du) = (
         end.1 as i64 - base.1 as i64,
@@ -1360,7 +1669,7 @@ pub fn soak(args: &[String]) -> i32 {
     }
     let ok = grew <= 5.0 && dh.abs() <= 8 && dg.abs() <= 8 && du.abs() <= 8 && errors == 0;
     println!(
-        "{} soak: {actions} actions, {opened} opens in {:.0} s; after warm-up: private bytes {grew:+.1} MB, handles {dh:+}, GDI {dg:+}, USER {du:+}; error.log {} bytes",
+        "{} soak: {actions} actions, {opened} opens in {:.0} s after a warm-up of {warm_opens} opens: private bytes {grew:+.1} MB, handles {dh:+}, GDI {dg:+}, USER {du:+}; error.log {} bytes",
         if ok { "PASS" } else { "FAIL" },
         t0.elapsed().as_secs_f64(),
         errors

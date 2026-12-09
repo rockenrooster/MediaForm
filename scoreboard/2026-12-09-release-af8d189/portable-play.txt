@@ -1,0 +1,1 @@
+first_frame_ms=264.4 capture_ms=11.0
