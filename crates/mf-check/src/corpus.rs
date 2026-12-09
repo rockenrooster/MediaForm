@@ -30,6 +30,15 @@ struct RowSpec {
     class: Option<String>,
     #[serde(default)]
     expect: Expect,
+    /// `verbatim`: opened through a `\\?\` path.
+    #[serde(default)]
+    open_as: Option<String>,
+    /// Held open exclusively by the test while the engine tries it (a `fail` row).
+    #[serde(default)]
+    lock: bool,
+    /// Extension of a subtitle file of the same name beside the video.
+    #[serde(default)]
+    sidecar: Option<String>,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -48,6 +57,22 @@ struct Expect {
     hw: Option<String>,
     mono: Option<bool>,
     keyframe_tolerance: Option<f64>,
+    /// `split` (default): blue top, orange bottom. `rotated`: the two colours side by side. `hdr`: tone-mapped,
+    /// so only "the top is bluer than the bottom and neither is black". `any`: drawn and not black.
+    picture: Option<String>,
+    /// Channels of the first audio track as the demuxer reports them.
+    channels: Option<u32>,
+    /// Subtitle tracks loaded from files beside the video.
+    external_subs: Option<u32>,
+    /// `type:value` per track of that type in order, e.g. `["audio:eng", "audio:jpn", "sub:eng"]`.
+    languages: Option<Vec<String>>,
+    track_titles: Option<Vec<String>>,
+    /// Display aspect ratio of the video (anamorphic rows), within 0.01.
+    aspect: Option<f64>,
+    /// A file cut short: it plays to the cut and ends; frame count and engine messages are not held against it.
+    partial: Option<bool>,
+    /// Variable frame rate: the frame count is not compared with a container rate.
+    variable_rate: Option<bool>,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -144,10 +169,40 @@ pub fn run(corpus: &Path, filter: Option<&str>, hw: bool, json_out: Option<&Path
             if entry.get("missing").is_none() {
                 verify_file(&path, entry, &mut checks);
             }
+            if let Some(ext) = &row.sidecar {
+                let side = path.with_extension(ext);
+                checks.add(
+                    "sidecar",
+                    side.is_file(),
+                    side.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                );
+            }
             if checks.ok() {
+                // `open_as: verbatim`: the engine gets the path with the `\\?\` prefix.
+                let open = if row.open_as.as_deref() == Some("verbatim") {
+                    PathBuf::from(format!(
+                        "\\\\?\\{}",
+                        std::path::absolute(&path).unwrap_or(path.clone()).display()
+                    ))
+                } else {
+                    path.clone()
+                };
                 match row.class.as_deref().unwrap_or("play") {
-                    "fail" => check_fail(&path, &mut checks),
-                    _ => check_play(row, &path, hw, &mut checks),
+                    "fail" => {
+                        // `lock`: held open with no sharing while the engine tries it.
+                        let _held = row.lock.then(|| {
+                            use std::os::windows::fs::OpenOptionsExt;
+                            std::fs::OpenOptions::new()
+                                .read(true)
+                                .share_mode(0)
+                                .open(&path)
+                                .ok()
+                        });
+                        check_fail(&open, &mut checks)
+                    }
+                    _ => check_play(row, &open, hw, &mut checks),
                 }
             }
             if checks.ok() { "pass" } else { "fail" }
@@ -275,14 +330,45 @@ fn close(a: [f64; 3], b: [f64; 3]) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() <= COLOR_TOLERANCE)
 }
 
-fn picture(r: &OffscreenRenderer, checks: &mut Checks, name: &str) {
+fn picture(r: &OffscreenRenderer, checks: &mut Checks, name: &str, mode: &str) {
     match r.capture() {
         Ok(px) => {
             let (w, h) = (r.width, r.height);
-            let top = mf_win::d3d::average_rgb(&px, w, h, w / 2, h / 4, 9);
-            let bottom = mf_win::d3d::average_rgb(&px, w, h, w / 2, h * 3 / 4, 9);
-            let ok = close(top, COLOR_TOP) && close(bottom, COLOR_BOTTOM);
-            checks.add(name, ok, format!("top {:.0?} bottom {:.0?}", top, bottom));
+            match mode {
+                "rotated" => {
+                    // A 4:3 picture turned upright fills the middle 56% of the width: sample inside it, clear of
+                    // the moving box that runs along the original top edge.
+                    let left = mf_win::d3d::average_rgb(&px, w, h, w * 3 / 8, h / 2, 9);
+                    let right = mf_win::d3d::average_rgb(&px, w, h, w * 5 / 8, h / 2, 9);
+                    let ok = (close(left, COLOR_TOP) && close(right, COLOR_BOTTOM))
+                        || (close(left, COLOR_BOTTOM) && close(right, COLOR_TOP));
+                    checks.add(name, ok, format!("left {:.0?} right {:.0?}", left, right));
+                }
+                "hdr" => {
+                    let top = mf_win::d3d::average_rgb(&px, w, h, w / 2, h / 4, 9);
+                    let bottom = mf_win::d3d::average_rgb(&px, w, h, w / 2, h * 3 / 4, 9);
+                    let lit = |c: [f64; 3]| c.iter().any(|v| *v > 16.0);
+                    let ok = lit(top) && lit(bottom) && (top[2] - top[0]) > (bottom[2] - bottom[0]);
+                    checks.add(
+                        name,
+                        ok,
+                        format!(
+                            "top {:.0?} bottom {:.0?} (top must be bluer, neither black)",
+                            top, bottom
+                        ),
+                    );
+                }
+                "any" => {
+                    let c = mf_win::d3d::average_rgb(&px, w, h, w / 2, h / 2, 9);
+                    checks.add(name, c.iter().any(|v| *v > 8.0), format!("centre {:.0?}", c));
+                }
+                _ => {
+                    let top = mf_win::d3d::average_rgb(&px, w, h, w / 2, h / 4, 9);
+                    let bottom = mf_win::d3d::average_rgb(&px, w, h, w / 2, h * 3 / 4, 9);
+                    let ok = close(top, COLOR_TOP) && close(bottom, COLOR_BOTTOM);
+                    checks.add(name, ok, format!("top {:.0?} bottom {:.0?}", top, bottom));
+                }
+            }
         }
         Err(e) => checks.add(name, false, e),
     }
@@ -353,9 +439,10 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
         .ok()
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0);
+    let partial = e.partial == Some(true);
     checks.add(
         "duration",
-        (duration - want_duration).abs() <= 0.2,
+        partial || (duration - want_duration).abs() <= 0.2,
         format!("{duration:.3}s"),
     );
     let tracks = h.get_property("track-list").unwrap_or_default();
@@ -385,6 +472,45 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
     }
     if let Some(n) = e.sub_tracks {
         checks.add("subtitle tracks", ns == n, format!("{ns}"));
+    }
+    let list = tracks.as_array();
+    if let Some(n) = e.external_subs {
+        let ext = list
+            .iter()
+            .filter(|t| t.get_str("type") == Some("sub") && t.get_bool("external") == Some(true))
+            .count() as u32;
+        checks.add("external subtitles", ext == n, format!("{ext}"));
+    }
+    if let Some(n) = e.channels {
+        let c = list
+            .iter()
+            .find(|t| t.get_str("type") == Some("audio"))
+            .and_then(|t| t.get_i64("demux-channel-count"));
+        checks.add("channels", c == Some(i64::from(n)), format!("{c:?}"));
+    }
+    for (field, want, name) in [
+        ("lang", &e.languages, "languages"),
+        ("title", &e.track_titles, "track titles"),
+    ] {
+        let Some(want) = want else { continue };
+        // Each `type:value` names the next track of that type, in order.
+        let mut seen: Vec<String> = Vec::new();
+        let mut ok = true;
+        let mut used: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for w in want {
+            let (kind, value) = w.split_once(':').unwrap_or((w.as_str(), ""));
+            let k = used.entry(kind).or_insert(0);
+            let got = list
+                .iter()
+                .filter(|t| t.get_str("type") == Some(kind))
+                .nth(*k)
+                .and_then(|t| t.get_str(field))
+                .unwrap_or("");
+            *k += 1;
+            ok &= got == value;
+            seen.push(format!("{kind}:{got}"));
+        }
+        checks.add(name, ok, seen.join(", "));
     }
     if let Some(n) = e.chapters {
         let c = h
@@ -422,13 +548,25 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
 
     if real_video {
         for (frac, name) in [(0.25, "picture 25%"), (0.75, "picture 75%")] {
+            // A cut file has no picture past the cut; 75% of the stated duration is beyond it.
+            if partial && frac > 0.5 {
+                continue;
+            }
             let before = renderer.frames();
             if seek(&h, duration * frac, "absolute+exact", &mut errors).is_none() {
                 checks.add(name, false, "seek did not complete");
                 continue;
             }
             wait_frame(&renderer, before, 1500);
-            picture(&renderer, checks, name);
+            picture(&renderer, checks, name, e.picture.as_deref().unwrap_or("split"));
+        }
+        if let Some(want) = e.aspect {
+            let a = h
+                .get_property("video-params/aspect")
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            checks.add("aspect", (a - want).abs() <= 0.01, format!("{a:.4}"));
         }
         if hw {
             let cur = h.get_property_string("hwdec-current").unwrap_or_default();
@@ -525,7 +663,7 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
         matches!(end, Some((EndReason::Eof, _))),
         format!("{end:?}"),
     );
-    if real_video && fps > 0.0 {
+    if real_video && fps > 0.0 && !partial && e.variable_rate != Some(true) {
         let rendered = renderer.frames() - start_frames;
         let expected = duration * fps;
         checks.add(
@@ -534,7 +672,11 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
             format!("{rendered} of ~{expected:.0}"),
         );
     }
-    checks.add("no engine errors", errors.is_empty(), errors.join(" | "));
+    checks.add(
+        "no engine errors",
+        partial || errors.is_empty(),
+        errors.join(" | "),
+    );
     drop(renderer);
     drop(h);
     drop(started);
@@ -550,6 +692,7 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
                 [440.0, 660.0]
             },
             want_duration,
+            !partial,
             checks,
             "sound",
         );
@@ -559,6 +702,7 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
                 Some(2),
                 [hz, hz],
                 want_duration,
+                !partial,
                 checks,
                 "second audio track",
             );
@@ -571,6 +715,7 @@ fn sound(
     aid: Option<u32>,
     freqs: [f64; 2],
     want_duration: f64,
+    check_length: bool,
     checks: &mut Checks,
     name: &str,
 ) {
@@ -621,11 +766,13 @@ fn sound(
         }
     };
     let secs = w.seconds();
-    checks.add(
-        &format!("{name} length"),
-        (secs - want_duration).abs() <= want_duration * 0.05,
-        format!("{secs:.3}s"),
-    );
+    if check_length {
+        checks.add(
+            &format!("{name} length"),
+            (secs - want_duration).abs() <= want_duration * 0.05,
+            format!("{secs:.3}s"),
+        );
+    }
     let from = w.rate as usize;
     let len = w.rate as usize / 2;
     for (c, f) in freqs.iter().enumerate().take(w.channels.min(2)) {

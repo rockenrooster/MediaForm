@@ -233,6 +233,566 @@
       "file": "fail/does-not-exist.mp4",
       "class": "fail",
       "missing": true
+    },
+    "h264-444-mkv": {
+      "file": "video/h264-444.mkv",
+      "class": "play",
+      "size": 55646,
+      "sha256": "a2a4227daac5a0e3fa1a727c98619dddae67aa478d5c060629ec804e8bee7afd"
+    },
+    "h264-interlaced-ts": {
+      "file": "video/h264-interlaced.ts",
+      "class": "play",
+      "size": 79148,
+      "sha256": "2579adc0a9f690d346a48cbf833b7b8ffc056de4e655974add20472d99346579"
+    },
+    "h264-odd-size": {
+      "file": "video/h264-322x242.mp4",
+      "class": "play",
+      "size": 57012,
+      "sha256": "1842d257a54f87f70dcb93612c42f4530268d62e0ee78225db453e6f375fdaf8"
+    },
+    "h264-anamorphic": {
+      "file": "video/h264-anamorphic.mp4",
+      "class": "play",
+      "size": 58379,
+      "sha256": "ad04d38e301f64dfe9e2243ef83cd83e50dc503c9aa58866108baddd0be395f0"
+    },
+    "h264-rotated-mp4": {
+      "file": "video/h264-rotated.mp4",
+      "class": "play",
+      "size": 55677,
+      "sha256": "05a6edcd4fc6f35b090b5463b40db15c1c12d2a9020876d49039416d199b344e"
+    },
+    "h264-vfr-mkv": {
+      "file": "video/h264-vfr.mkv",
+      "class": "play",
+      "size": 53467,
+      "sha256": "6ad3c2ed13ab7a863528ae8b68bbce544a0c49c63fb02491774ffdf4d103b5fa"
+    },
+    "h264-m4v": {
+      "file": "video/h264.m4v",
+      "class": "play",
+      "size": 55665,
+      "sha256": "4add9d08fd2836d8b6bdbdd8c15444130b30a0f207f4c58f7f5c177ba0999417"
+    },
+    "hevc-mkv": {
+      "file": "video/hevc.mkv",
+      "class": "play",
+      "size": 55648,
+      "sha256": "50806da232cfb69d5f98abef1e8e2c9d69db3246c42cc6f2d6f7374dfb420821"
+    },
+    "hevc-ts": {
+      "file": "video/hevc.ts",
+      "class": "play",
+      "size": 85164,
+      "sha256": "e48a2c80fbec0f7d514f990f48f524096d8247b88d02b546e429ee625c4fe89e"
+    },
+    "hevc-mov": {
+      "file": "video/hevc.mov",
+      "class": "play",
+      "size": 57172,
+      "sha256": "3f818c732e4577bcc639c1631d8e78f517742ddceee0f131137aec449a34353e"
+    },
+    "hevc-10bit-mp4": {
+      "file": "video/hevc-10bit.mp4",
+      "class": "play",
+      "size": 57271,
+      "sha256": "a4cf7fa6d87a26abbc865a480117e734fa80ae685f3554b71c4150d61fb0275a"
+    },
+    "hevc-10bit-ts": {
+      "file": "video/hevc-10bit.ts",
+      "class": "play",
+      "size": 84976,
+      "sha256": "aa848bf0e3303aeb9efee5fb6527f817b1860a4c86251af1be5bca420a157c39"
+    },
+    "hevc-hdr10-mkv": {
+      "file": "video/hevc-hdr10.mkv",
+      "class": "play",
+      "size": 63613,
+      "sha256": "3baa25421d020ed56024b6d12c9d2c9dd7f50896dd4c0f9199d6c5ac47bf3179"
+    },
+    "av1-10bit-mkv": {
+      "file": "video/av1-10bit.mkv",
+      "class": "play",
+      "size": 55891,
+      "sha256": "1bc3c21242f4529ee485c126afce5b4d81e0f625ee2729e7f40f191babe85c1a"
+    },
+    "av1-8bit-mp4": {
+      "file": "video/av1-8bit.mp4",
+      "class": "play",
+      "size": 55486,
+      "sha256": "f46a28b59c477ada2d360c187b02f5d93a4db8188d5bd952d0c4e9dcaf38b129"
+    },
+    "av1-webm": {
+      "file": "video/av1.webm",
+      "class": "play",
+      "size": 55750,
+      "sha256": "b551fdd7d30d952596fbfd690ff5fd32fcbf96e3392c7ae9f1023049a9d4bb33"
+    },
+    "av1-10bit-webm": {
+      "file": "video/av1-10bit.webm",
+      "class": "play",
+      "size": 55807,
+      "sha256": "e916dddf21e84c760ad1e02cb4749e456e3c98affe1464bd5d21670422bc7a4b"
+    },
+    "vp9-10bit-webm": {
+      "file": "video/vp9-10bit.webm",
+      "class": "play",
+      "size": 54745,
+      "sha256": "ccb3cad6a611dcdbe07a09e7deff10433bb438e2e7b7f86243eb6c4f7aa854e9"
+    },
+    "vp9-mkv": {
+      "file": "video/vp9.mkv",
+      "class": "play",
+      "size": 54485,
+      "sha256": "ae39116bfb3b194046496430bd58a14e77fe747ed933d9679dffaaa0adb9648d"
+    },
+    "vp9-10bit-mkv": {
+      "file": "video/vp9-10bit.mkv",
+      "class": "play",
+      "size": 54829,
+      "sha256": "d81b8da084cb811c75b5e25fc58dcc2419d7b27187d717df2ea32b329f3dafd6"
+    },
+    "mpeg2-ts": {
+      "file": "video/mpeg2.ts",
+      "class": "play",
+      "size": 184992,
+      "sha256": "2e8d6a75e6a47f27dffd7435a719c55a714273f411d7fd90e607c9f88bbd78f1"
+    },
+    "mpeg2-vob": {
+      "file": "video/mpeg2.vob",
+      "class": "play",
+      "size": 94208,
+      "sha256": "5ca9ce2983f311ffabc217fdb7a4cb36270ff40e4a06ceb2007e63a43501cb9c"
+    },
+    "mpeg2-interlaced": {
+      "file": "video/mpeg2-interlaced.mpg",
+      "class": "play",
+      "size": 167936,
+      "sha256": "3d8cdfb62e9fd1c8d9574e87477e3bf7ccc41d60f1f42b5d69816185e695e078"
+    },
+    "mpeg4-mp4": {
+      "file": "video/mpeg4.mp4",
+      "class": "play",
+      "size": 65118,
+      "sha256": "f40b25ff492a527b6bf7ea7afd0d30a50f2f0016ed8db4a106071b8dd1871b8f"
+    },
+    "msmpeg4v3-avi": {
+      "file": "video/msmpeg4v3.avi",
+      "class": "play",
+      "size": 70734,
+      "sha256": "9c0f26ec31a5dbf315263b43b0da9430b6f55db9ebc2aff3f33853ea13d3c6c1"
+    },
+    "msmpeg4v2-avi": {
+      "file": "video/msmpeg4v2.avi",
+      "class": "play",
+      "size": 71466,
+      "sha256": "899e1dcb2ef698ef6dcdabfd29404a2e22e632b6f47d1580cafe7e13e4a8df43"
+    },
+    "wmv1-wmv": {
+      "file": "video/wmv1.wmv",
+      "class": "play",
+      "size": 64907,
+      "sha256": "f30f9196eccd696e9c26f5f2a81720b69d2d57a19390b805e21c2e391d16517b"
+    },
+    "wmv2-asf": {
+      "file": "video/wmv2.asf",
+      "class": "play",
+      "size": 80911,
+      "sha256": "07b627e09079be876336a4535db347f7213c4b57646be1bb21d279e360eae517"
+    },
+    "h263-3gp": {
+      "file": "video/h263.3gp",
+      "class": "play",
+      "size": 68234,
+      "sha256": "dccfb9ad13f0337f0bbd555f2f01c654c3bd4445ba264ad3461a24a22a8deea9"
+    },
+    "flv1-flv": {
+      "file": "video/flv1.flv",
+      "class": "play",
+      "size": 63824,
+      "sha256": "6d8676565256410c23b18c600d17c29c3e39d381cfd6b390faa952a5befd66ae"
+    },
+    "mjpeg-mov": {
+      "file": "video/mjpeg.mov",
+      "class": "play",
+      "size": 658169,
+      "sha256": "216e47fc6a0fd65c195ece23a566b9b6c19405546e7ad4d5abcd45911778f966"
+    },
+    "dnxhr-mov": {
+      "file": "video/dnxhr.mov",
+      "class": "play",
+      "size": 1192512,
+      "sha256": "1de131525ab19288a41135f78efbfa0c075dc68437f0615c8915b365dc4380dc"
+    },
+    "dnxhr-mxf": {
+      "file": "video/dnxhr.mxf",
+      "class": "play",
+      "size": 1312813,
+      "sha256": "b6e4a4653cc418607f2be5e93077570e61f528f4e43df7988ccfe976253f1a87"
+    },
+    "ffv1-mkv": {
+      "file": "video/ffv1.mkv",
+      "class": "play",
+      "size": 124219,
+      "sha256": "de570d95dd8b68add167fd1f37e93639e2f36977bb28336d9ffac1dd60887b7a"
+    },
+    "huffyuv-avi": {
+      "file": "video/huffyuv.avi",
+      "class": "play",
+      "size": 3483280,
+      "sha256": "5e40244d9b3a0bbd83d8e442e9f03c1a57d7884528f73b0942550a4e36161d48"
+    },
+    "dv-pal": {
+      "file": "video/pal.dv",
+      "class": "play",
+      "size": 10800000,
+      "sha256": "4ad41250a0a411720b4bad18c364da829cf5c467c07fdf5764f7ad7991f5855e"
+    },
+    "cinepak-avi": {
+      "file": "video/cinepak.avi",
+      "class": "play",
+      "size": 664106,
+      "sha256": "7cdc880691b53feb0fe289e0880a0fc018c974c59f23ac6d13445574aacd7e9c"
+    },
+    "rawvideo-avi": {
+      "file": "video/raw.avi",
+      "class": "play",
+      "size": 9231174,
+      "sha256": "5dc5a9b332716dabe0c8e29b85b698e35842a5da344e15d6438aa2e9049f7a4e"
+    },
+    "utvideo-avi": {
+      "file": "video/utvideo.avi",
+      "class": "play",
+      "size": 1731190,
+      "sha256": "c001bd91f673fe887dc2f1dd06784995543903bc9e6e9695736a380000202089"
+    },
+    "svq1-mov": {
+      "file": "video/svq1.mov",
+      "class": "play",
+      "size": 610599,
+      "sha256": "4673c8768cc5887f23fb3228bd6086c6d6e4d8a0ac73cc0e960a888693669875"
+    },
+    "qtrle-mov": {
+      "file": "video/qtrle.mov",
+      "class": "play",
+      "size": 604003,
+      "sha256": "d7554fd3b5ba41682f0fbe7b3b703cc07a26aea29c423d79a4777b4943089616"
+    },
+    "gif": {
+      "file": "video/anim.gif",
+      "class": "play",
+      "size": 9139,
+      "sha256": "b595e1ad85d74da92d4e34c8b68f30c30a9633c78e47ebfcb86f9ceca072f46d"
+    },
+    "mp3-vbr": {
+      "file": "audio/vbr.mp3",
+      "class": "play",
+      "size": 27212,
+      "sha256": "7853a9c094c42ee4c12d42d1ad3f2d4af06778a7116e027d2fe9f47f49a82965"
+    },
+    "aac-adts": {
+      "file": "audio/stereo.aac",
+      "class": "play",
+      "size": 48997,
+      "sha256": "4498d923b5a66a706ba9ac5eb0db6f6fd0c3d94a2da4e7ca152e258bdf3b8113"
+    },
+    "flac-24-96": {
+      "file": "audio/hires-96k.flac",
+      "class": "play",
+      "size": 1170557,
+      "sha256": "7857b93bf2b10d792e162cf4ee5c37e755040e1a1b4e61e01c1a5f19f821dd2c"
+    },
+    "flac-24-192": {
+      "file": "audio/hires-192k.flac",
+      "class": "play",
+      "size": 2249128,
+      "sha256": "2c64e8afdee2e55b24d7fb4b75a297511947b85268622e2f45ed2ed69759b0bf"
+    },
+    "opus-webm": {
+      "file": "audio/stereo.webm",
+      "class": "play",
+      "size": 50755,
+      "sha256": "326d66a44374471985d3e55de1f248b056d84fc3925782e79c680502353fe459"
+    },
+    "wav-u8": {
+      "file": "audio/stereo-u8.wav",
+      "class": "play",
+      "size": 288078,
+      "sha256": "9c9a670a28c61271aabb6f97ff0c215658dc5dace8665d81737dc0dd6f717940"
+    },
+    "wav-s24": {
+      "file": "audio/stereo-s24.wav",
+      "class": "play",
+      "size": 864102,
+      "sha256": "5624cd0feeb251bd5bbfc4ce4ceaf6be8f91752bfcbe2dd4f00d1eaee68a1779"
+    },
+    "wav-s32": {
+      "file": "audio/stereo-s32.wav",
+      "class": "play",
+      "size": 1152102,
+      "sha256": "678df0646dab00fb1817f17a353501389a85e287e40a8b09de73ca5327c13c4a"
+    },
+    "wav-float": {
+      "file": "audio/stereo-float.wav",
+      "class": "play",
+      "size": 1152092,
+      "sha256": "3dd2c13351a26395902565591e0cc9b37792ce03715159096587d8e2fc04ee6d"
+    },
+    "wav-alaw": {
+      "file": "audio/stereo-alaw.wav",
+      "class": "play",
+      "size": 288092,
+      "sha256": "7488d2555f7b1003f31e77f5e443f2246c38a98db791a830e485642fdbc894ad"
+    },
+    "wav-mulaw": {
+      "file": "audio/stereo-mulaw.wav",
+      "class": "play",
+      "size": 288092,
+      "sha256": "4b25457205dcc126774f70025f453abd0f665fc21347b541bb9314df2361ae55"
+    },
+    "wav-adpcm-ms": {
+      "file": "audio/stereo-adpcm-ms.wav",
+      "class": "play",
+      "size": 146556,
+      "sha256": "4e2378859a265540353a436e6a64180a2d5c04b45c6228cea10b4c03b86e1062"
+    },
+    "wav-adpcm-ima": {
+      "file": "audio/stereo-adpcm-ima.wav",
+      "class": "play",
+      "size": 145502,
+      "sha256": "8258c353ee47583098a8cf8bd6d05f435b519f511e17949a61ba9516e1efde9c"
+    },
+    "aiff": {
+      "file": "audio/stereo.aiff",
+      "class": "play",
+      "size": 576054,
+      "sha256": "0304a18a48623e2ccf820a4d9248b3dda4d0f55749ebbbc051cb60d8a0d71760"
+    },
+    "eac3": {
+      "file": "audio/stereo.eac3",
+      "class": "play",
+      "size": 72192,
+      "sha256": "0becd0d185391bccaf6ead3217bf9f594b59ca8eae86901fb99a7307b4d48edb"
+    },
+    "dts": {
+      "file": "audio/stereo.dts",
+      "class": "play",
+      "size": 531288,
+      "sha256": "752f5bdbe492e81c3657c373959f47eceeac77de908b4bb4d797d530a325fed3"
+    },
+    "truehd-mka": {
+      "file": "audio/truehd.mka",
+      "class": "play",
+      "size": 189328,
+      "sha256": "3b5e661501a111132cbe3971eb3939e0d5a5a68aa4aed73cc994a7c45b122462"
+    },
+    "mlp-mka": {
+      "file": "audio/mlp.mka",
+      "class": "play",
+      "size": 189321,
+      "sha256": "cbe70bc5ec8aaf17bf1da1d1bf3b95bb155535c7016ba4939eb95660e6df7f5a"
+    },
+    "mp2": {
+      "file": "audio/stereo.mp2",
+      "class": "play",
+      "size": 72000,
+      "sha256": "104c59e1818ff3ab693d3be17c022b28a566473d996bb57b13cc1407023f5074"
+    },
+    "tta": {
+      "file": "audio/stereo.tta",
+      "class": "play",
+      "size": 109991,
+      "sha256": "4e2e6f16d851d73a7c5a7c9502ca6d91b9046ba3debdeecbf1d163a46c0f3bc9"
+    },
+    "amr-nb": {
+      "file": "audio/mono.amr",
+      "class": "play",
+      "size": 4838,
+      "sha256": "2c8b747115e56ae369c5dee18ed9f81dbaa8759c083919d9e8b47d4573c15eb9"
+    },
+    "mka-flac": {
+      "file": "audio/stereo.mka",
+      "class": "play",
+      "size": 80069,
+      "sha256": "487aa781491db226392426c9d3d86abf35933d5fe66826266a3111e4b182451d"
+    },
+    "w64": {
+      "file": "audio/stereo.w64",
+      "class": "play",
+      "size": 576104,
+      "sha256": "dddc65eaf9b8e39d5df827db786385a1c67b864c574bd8f34125c4d63ddfd66f"
+    },
+    "caf-alac": {
+      "file": "audio/alac.caf",
+      "class": "play",
+      "size": 117880,
+      "sha256": "65149a249328b2a7527bdc7704b6494086d0511421bdaae8e49d3dcb4f01d050"
+    },
+    "au": {
+      "file": "audio/stereo.au",
+      "class": "play",
+      "size": 576032,
+      "sha256": "bf85dcd0deed74591be8d59a2860f25ebf7a7ee3e11f8efddf7ee72d04573ab0"
+    },
+    "flac-ogg": {
+      "file": "audio/flac.oga",
+      "class": "play",
+      "size": 79813,
+      "sha256": "ae1752bde73dfbbc2d2cfbb32604126803f4cbe38b94ca48db6c47adb30ab56d"
+    },
+    "mono-mp3": {
+      "file": "audio/mono.mp3",
+      "class": "play",
+      "size": 24428,
+      "sha256": "84e9dbb8d80c559a984da44e5799b25db8fc9e8d2948d545a247619099a76144"
+    },
+    "surround-51-flac": {
+      "file": "audio/surround-51.flac",
+      "class": "play",
+      "size": 166752,
+      "sha256": "2fd05e72d49098c89b294d364cacd68fae709833db621d7957e1145f54788272"
+    },
+    "surround-51-ac3": {
+      "file": "audio/surround-51.ac3",
+      "class": "play",
+      "size": 168448,
+      "sha256": "6cb385a11ba353692ce605f976f9b5ee4899a83967dcea78d07f14175d70df80"
+    },
+    "surround-51-aac": {
+      "file": "audio/surround-51.m4a",
+      "class": "play",
+      "size": 130326,
+      "sha256": "19ae761a5df72148aee0332dbbcea982afda7676f0247b2196f36c541b037078"
+    },
+    "surround-71-wav": {
+      "file": "audio/surround-71.wav",
+      "class": "play",
+      "size": 2304102,
+      "sha256": "643e06136b6a61b1cd9ca460609d4719323610fffc94cf83ae475a30a1e2c7b8"
+    },
+    "surround-71-flac": {
+      "file": "audio/surround-71.flac",
+      "class": "play",
+      "size": 245692,
+      "sha256": "6b19b761211b92269b70d733827afa704c6ee66bf7abf4ab93cf124c389b20a5"
+    },
+    "ass-mkv": {
+      "file": "tracks/subs-ass.mkv",
+      "class": "play",
+      "size": 55062,
+      "sha256": "2ae5f3c3a3d675ed061c089d01d6f40c67b35a9f387b467296ac78cb4133a09a"
+    },
+    "movtext-mp4": {
+      "file": "tracks/subs-movtext.mp4",
+      "class": "play",
+      "size": 56212,
+      "sha256": "7c3e805a3148c0d1e2a88a167fa24170a2f5edde809e4ea76992e5751996909e"
+    },
+    "pgs-mkv": {
+      "file": "tracks/subs-pgs.mkv",
+      "class": "play",
+      "size": 54799,
+      "sha256": "49954f80a7b3f663695fa0e0a0b3bfce1dc952972f04facba51e8dd7f4d691d2"
+    },
+    "external-srt": {
+      "file": "sidecar/external-srt.mp4",
+      "class": "play",
+      "sidecar_sha256": "8b57ee2d36bc9beb3b6bbe7310a14fe5284899c3159561504df6e5aca02f6dbf",
+      "size": 55677,
+      "sha256": "9c15389638966a7dfdf5fceb773d8ab862798f9885dcbb936225752911253712"
+    },
+    "external-ass": {
+      "file": "sidecar/external-ass.mkv",
+      "class": "play",
+      "sidecar_sha256": "3671aa78ebfa792852d6544f6181a7584a657acd396dcc26bc586395e5b23c14",
+      "size": 54278,
+      "sha256": "29bc7204d904e2069627f930581393967ad08c0f9546919132e49854e9b9b7cf"
+    },
+    "chapters-mp4": {
+      "file": "tracks/chapters.mp4",
+      "class": "play",
+      "size": 56415,
+      "sha256": "041904b9ffb807926e3eb64fce42e89aaae3bd6b5c8b5ba74629e1069f348fa3"
+    },
+    "track-titles-mkv": {
+      "file": "tracks/track-titles.mkv",
+      "class": "play",
+      "size": 104159,
+      "sha256": "76e504a879cfaeda3f097ac1246e23cb170a9ddf72111f312e54d2a50bdeacc9"
+    },
+    "tags-flac": {
+      "file": "tracks/tags.flac",
+      "class": "play",
+      "size": 87601,
+      "sha256": "7d21771a32e20799fcebb2ffb9551d6303050e3e13fa2a6abd9c6df15a709edd"
+    },
+    "tags-mp3": {
+      "file": "tracks/tags.mp3",
+      "class": "play",
+      "size": 48687,
+      "sha256": "a7f600aee1b2460448bdbd7b7527c50c746184a1b09b09f8e0c1a6a06ab912ad"
+    },
+    "tags-m4a": {
+      "file": "tracks/tags.m4a",
+      "class": "play",
+      "size": 49468,
+      "sha256": "932114a969404e1937faa814ee16cb1326f39a2dd561c4763c88c15c437bee03"
+    },
+    "cover-flac": {
+      "file": "tracks/cover.flac",
+      "class": "play",
+      "size": 88394,
+      "sha256": "a0a1c564c71b9101bbdb137ac769dfb3d695c0ca0c240716f847645e1365e2bc"
+    },
+    "cover-m4a": {
+      "file": "tracks/cover.m4a",
+      "class": "play",
+      "size": 50239,
+      "sha256": "e417b9831c6099f808a8367a61e05736aad7f2e07d2e41dddcb6a4716b2962c8"
+    },
+    "unicode-audio-name": {
+      "file": "paths/音楽 ¡Ünï! 🎵.flac",
+      "class": "play",
+      "size": 87537,
+      "sha256": "c246d4b298bc3a87cf4430325d6b69ee2f2e222973b9509d2a940977d9f86e69"
+    },
+    "brackets-name": {
+      "file": "paths/[brackets] {braces} ~tilde, comma; semi=eq.mkv",
+      "class": "play",
+      "size": 54278,
+      "sha256": "7b4f783373b6c16613039560a1e744154cd71e6cdb9d4c895683bc2fc3281dd7"
+    },
+    "long-path": {
+      "file": "paths/long/this-folder-name-is-long-on-purpose-so-that-the-whole-path-passes-300-characters-a/this-folder-name-is-long-on-purpose-so-that-the-whole-path-passes-300-characters-b/this-folder-name-is-long-on-purpose-so-that-the-whole-path-passes-300-characters-c/a file name that ends the long path.mp4",
+      "class": "play",
+      "size": 55677,
+      "sha256": "9c15389638966a7dfdf5fceb773d8ab862798f9885dcbb936225752911253712"
+    },
+    "verbatim-path": {
+      "file": "paths/verbatim.mp4",
+      "class": "play",
+      "size": 55677,
+      "sha256": "9c15389638966a7dfdf5fceb773d8ab862798f9885dcbb936225752911253712"
+    },
+    "partial-mkv": {
+      "file": "partial/cut-at-60.mkv",
+      "class": "play",
+      "size": 32566,
+      "sha256": "1f07040163caef7875c49691e6cee5fdaf326801b6d6e17abeebcf19879b2997"
+    },
+    "mp4-cut-before-index": {
+      "file": "fail/cut-before-index.mp4",
+      "class": "fail",
+      "size": 27838,
+      "sha256": "b510f3b7a53165d947c4723ba73662a2646e937a4d3b2cd167ca00a5cc5991ff"
+    },
+    "locked-file": {
+      "file": "fail/locked.mp4",
+      "class": "fail",
+      "size": 55677,
+      "sha256": "9c15389638966a7dfdf5fceb773d8ab862798f9885dcbb936225752911253712"
     }
   }
 }

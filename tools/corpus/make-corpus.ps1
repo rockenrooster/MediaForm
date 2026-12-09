@@ -28,9 +28,45 @@ $chapters = Join-Path $work "chapters.txt"
 
 $cover = Join-Path $work "cover.jpg"
 if (-not (Test-Path $cover)) { & ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=0x2060C0:s=300x300:d=1" -frames:v 1 $cover }
+$subAss = Join-Path $work "cue.ass"
+& ffmpeg -hide_banner -loglevel error -y -i $sub $subAss
+
+# A bitmap (PGS) subtitle: ffmpeg cannot turn text into bitmaps, so the .sup file is written here by hand.
+# One white 200x40 box at the bottom of a 320x240 picture from 1.0 s to 2.5 s, the times of cue.srt.
+function New-PgsSegment([int]$type, [long]$pts, [byte[]]$body) {
+    $h = [Collections.Generic.List[byte]]::new()
+    $h.AddRange([byte[]](0x50, 0x47))
+    # (PowerShell's comma binds tighter than -band: every element is parenthesised.)
+    foreach ($v in $pts, 0) { $h.AddRange([byte[]]((($v -shr 24) -band 255), (($v -shr 16) -band 255), (($v -shr 8) -band 255), ($v -band 255))) }
+    $h.Add([byte]$type)
+    $h.AddRange([byte[]]((($body.Length -shr 8) -band 255), ($body.Length -band 255)))
+    $h.AddRange($body)
+    return , $h.ToArray()
+}
+function U16([int]$v) { return [byte[]]((($v -shr 8) -band 255), ($v -band 255)) }
+$pgs = Join-Path $work "cue.sup"
+$bx, $by, $bw, $bh = 60, 176, 200, 40
+$rle = [Collections.Generic.List[byte]]::new()
+for ($y = 0; $y -lt $bh; $y++) { $rle.AddRange([byte[]](0x00, (0xC0 -bor ($bw -shr 8)), ($bw -band 255), 0x01, 0x00, 0x00)) }
+$window = [byte[]](@(1, 0) + (U16 $bx) + (U16 $by) + (U16 $bw) + (U16 $bh))
+$len = $rle.Count + 4
+$sup = [Collections.Generic.List[byte]]::new()
+# An empty display set at 0 s: ffmpeg moves an input's first timestamp to zero, which would shift the cue.
+$sup.AddRange((New-PgsSegment 0x16 0 ([byte[]]((U16 320) + (U16 240) + @(0x10) + (U16 0) + @(0x80, 0, 0, 0)))))
+$sup.AddRange((New-PgsSegment 0x80 0 ([byte[]]@())))
+$sup.AddRange((New-PgsSegment 0x16 90000 ([byte[]]((U16 320) + (U16 240) + @(0x10) + (U16 1) + @(0x80, 0, 0, 1) + (U16 0) + @(0, 0) + (U16 $bx) + (U16 $by)))))
+$sup.AddRange((New-PgsSegment 0x17 90000 $window))
+$sup.AddRange((New-PgsSegment 0x14 90000 ([byte[]](0, 0, 1, 235, 128, 128, 255))))
+$sup.AddRange((New-PgsSegment 0x15 90000 ([byte[]]((U16 0) + @(0, 0xC0) + @((($len -shr 16) -band 255), (($len -shr 8) -band 255), ($len -band 255)) + (U16 $bw) + (U16 $bh) + $rle.ToArray()))))
+$sup.AddRange((New-PgsSegment 0x80 90000 ([byte[]]@())))
+$sup.AddRange((New-PgsSegment 0x16 225000 ([byte[]]((U16 320) + (U16 240) + @(0x10) + (U16 2) + @(0x00, 0, 0, 0)))))
+$sup.AddRange((New-PgsSegment 0x17 225000 $window))
+$sup.AddRange((New-PgsSegment 0x80 225000 ([byte[]]@())))
+[IO.File]::WriteAllBytes($pgs, $sup.ToArray())
+
 $ffver = ((& ffmpeg -hide_banner -version 2>$null) | Select-Object -First 1)
 function Expand([string]$s) {
-    $s = $s.Replace('$SUB', $sub).Replace('$CHAPTERS', $chapters).Replace('$COVER', $cover)
+    $s = $s.Replace('$SUBASS', $subAss).Replace('$SUB', $sub).Replace('$CHAPTERS', $chapters).Replace('$COVER', $cover).Replace('$PGS', $pgs)
     foreach ($k in $spec.sources.PSObject.Properties.Name) { $s = $s.Replace('$' + $k, $spec.sources.$k) }
     return $s
 }
@@ -63,14 +99,33 @@ foreach ($row in $spec.rows) {
         if ($args2) {
             $tmp = Join-Path $work ("tmp" + [IO.Path]::GetExtension($path))
             $err = & ffmpeg -hide_banner -loglevel error -y @args2 -strict -2 $tmp 2>&1
+            # `post`: a second ffmpeg pass over the first output ($IN), such as a remux that adds a display matrix.
+            if ($LASTEXITCODE -eq 0 -and $row.post) {
+                $tmp2 = Join-Path $work ("post" + [IO.Path]::GetExtension($path))
+                $args3 = @($row.post | ForEach-Object { (Expand $_).Replace('$IN', $tmp) })
+                $err = & ffmpeg -hide_banner -loglevel error -y @args3 $tmp2 2>&1
+                if ($LASTEXITCODE -eq 0) { Move-Item -LiteralPath $tmp2 -Destination $tmp -Force }
+            }
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmp)) {
                 $entry["ungenerated"] = (($err | Out-String).Trim() -split "`n" | Select-Object -Last 1)
                 Write-Warning "$($row.id): not generated: $($entry['ungenerated'])"
                 $lock.rows[$row.id] = $entry
                 continue
             }
+            # `truncate`: keep only this share of the bytes (a file cut short).
+            if ($row.truncate) {
+                $fs = [IO.File]::Open($tmp, "Open", "ReadWrite")
+                try { $fs.SetLength([long][math]::Floor($fs.Length * [double]$row.truncate)) } finally { $fs.Dispose() }
+            }
             Move-Item -LiteralPath $tmp -Destination $path -Force
         }
+    }
+    # `sidecar`: a subtitle file of the same name beside the video (srt or ass).
+    if ($row.sidecar) {
+        $side = [IO.Path]::ChangeExtension($path, $row.sidecar)
+        $from = if ($row.sidecar -eq "ass") { $subAss } else { $sub }
+        if ($Force -or -not (Test-Path -LiteralPath $side)) { Copy-Item -LiteralPath $from -Destination $side -Force }
+        $entry["sidecar_sha256"] = (Get-FileHash -LiteralPath $side -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     if ($row.kind -eq "missing") {
         $entry["missing"] = $true

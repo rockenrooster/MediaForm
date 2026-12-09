@@ -83,23 +83,102 @@ so some file-association registry keys on this PC are locked. Fixing that would 
 players rely on, so it is left to the owner. Meanwhile the baselines are VLC and the mpv floor, plus the
 Windows-codec proxy (`mfcheck mfdecode`).
 
-**DEC-014 — Budgets confirmed from the M0.5 measurements** (G0.6; the owner delegated decisions, DEC-001). Measured`nentirely off-screen on 2026-12-07 (`scoreboard/2026-12-07-M0`): first frame MediaForm 258 ms, mpv floor 365 ms, VLC`n636 ms; playing 1080p30 CPU 43.8 / 51.6 / 32.7 ms/s, private working set 94 / 82 / 71 MB; idle working set 58 / 56 /`n7 MB; disk 98 / 119 / 188 MB. B1 becomes 100 ms (the spike window takes 149 ms; M2 optimises the path). B2 compares`nwith the floor and with VLC until the Windows 11 Media Player can be installed. B8 is set relative to the floor:`nthe engine alone idles at 55.5 MB, so 40 MB was never reachable with this engine. B15 (own engine build) stays`nprovisional until M6.
+**DEC-014 — Budgets confirmed from the M0.5 measurements** (G0.6; the owner delegated decisions, DEC-001). Measured
+entirely off-screen on 2026-12-07 (`scoreboard/2026-12-07-M0`): first frame MediaForm 258 ms, mpv floor 365 ms, VLC
+636 ms; playing 1080p30 CPU 43.8 / 51.6 / 32.7 ms/s, private working set 94 / 82 / 71 MB; idle working set 58 / 56 /
+7 MB; disk 98 / 119 / 188 MB. B1 becomes 100 ms (the spike window takes 149 ms; M2 optimises the path). B2 compares
+with the floor and with VLC until the Windows 11 Media Player can be installed. B8 is set relative to the floor:
+the engine alone idles at 55.5 MB, so 40 MB was never reachable with this engine. B15 (own engine build) stays
+provisional until M6.
 
-**DEC-015 — No system menu style.** The window extends its frame into the client area so that Mica shows where no`nvisual covers it; with `WS_SYSMENU` the window manager then draws its own caption buttons behind MediaForm's (seen`nin the first M2 captures). The window is created without `WS_SYSMENU`: MediaForm's caption buttons and the hit codes`n(`HTMAXBUTTON` keeps snap layouts) work as before; the Alt+Space system menu is not offered.`n
-**DEC-016 — `collapsible_if` allowed.** Clippy's suggestion (let-chains) reads worse than nested ifs in the window`ncode; the lint is allowed workspace-wide. Items kept for later milestones carry their own `allow(dead_code)`.
+**DEC-015 — No system menu style.** The window extends its frame into the client area so that Mica shows where no
+visual covers it; with `WS_SYSMENU` the window manager then draws its own caption buttons behind MediaForm's (seen
+in the first M2 captures). The window is created without `WS_SYSMENU`: MediaForm's caption buttons and the hit codes
+(`HTMAXBUTTON` keeps snap layouts) work as before; the Alt+Space system menu is not offered.
 
-**DEC-017 — The interface's renderer is attached after the window is shown.** Measured (development timing marks):`nthe window appeared at about 200 ms because `Gfx::new` created the interface's D3D11 device (60–130 ms) before showing`nit. The composition device is now created without a rendering device (`DCompositionCreateDevice3(null)`, a few`nmilliseconds), the window is shown at once (Mica backdrop), and the interface's D3D11 device and Direct2D are made on a`nworker thread and attached through `IDCompositionDevice::CreateSurfaceFactory`: at once when no file is opened, after the`nfirst frame is committed when one is, or on a failure, an audio-only file or a 600 ms fallback. The accent colour is read`non that worker so the first draw already has it. Result: window 35–60 ms (B1 ≤ 100 ms); first frame by the probe`n260 ms median against the floor's 362 ms in the same session (B2). The two-device architecture is unchanged.
+**DEC-016 — `collapsible_if` allowed.** Clippy's suggestion (let-chains) reads worse than nested ifs in the window
+code; the lint is allowed workspace-wide. Items kept for later milestones carry their own `allow(dead_code)`.
 
-**DEC-018 — What the off-screen interface tests can and cannot see.** `mfcheck ui` drives a development instance`nwith posted messages only, so nothing takes focus (owner request, DEC-011). Measured on this PC: a window of a process`nthat is not in the foreground does not enter the topmost band (`SetWindowPos(HWND_TOPMOST)` returns success but`n`WS_EX_TOPMOST` stays clear, also for a plain WinForms window), so the always-on-top cases check what MediaForm asked`nfor (`topmost_requested`); the real band is checked by the owner at demo 1. Maximise in an off-screen instance is`nemulated on the off-screen monitor rectangle, because a real maximise moves the window onto a real monitor. Window drag,`nsnap layouts and real hover are owner checks. The minimum window size (480×270, plans/02-ui.md §2) is for the content, so`nthe 420-wide narrow rule can never apply in the normal window; the case checks that the window stops at 480.`n
-**DEC-019 — Exact relative seeks; moving through the queue plays.** The ←/→, J/L and ±10/30 buttons seek with`n`relative+exact`: with the default keyframe seeks the long-GOP 1080p test clip landed 6.7 s from the asked position`n(`mfcheck ui`, case 02). Next, Previous and choosing a queue row unpause, as the Windows 11 Media Player and VLC do;`nmpv's default keeps the pause.
+**DEC-017 — The interface's renderer is attached after the window is shown.** Measured (development timing marks):
+the window appeared at about 200 ms because `Gfx::new` created the interface's D3D11 device (60–130 ms) before showing
+it. The composition device is now created without a rendering device (`DCompositionCreateDevice3(null)`, a few
+milliseconds), the window is shown at once (Mica backdrop), and the interface's D3D11 device and Direct2D are made on a
+worker thread and attached through `IDCompositionDevice::CreateSurfaceFactory`: at once when no file is opened, after the
+first frame is committed when one is, or on a failure, an audio-only file or a 600 ms fallback. The accent colour is read
+on that worker so the first draw already has it. Result: window 35–60 ms (B1 ≤ 100 ms); first frame by the probe
+260 ms median against the floor's 362 ms in the same session (B2). The two-device architecture is unchanged.
 
-**DEC-020 — Installer AppId.** `{7C526CFF-4677-4054-BDC4-4DCDFF987AC8}`, generated once for `installer\MediaForm.iss`.`nIt never changes once a build has been released (PLAN §4.4). The installer is per user (`%LOCALAPPDATA%\Programs\MediaForm`),`nregisters file types by calling `MediaForm.exe --register` (a task the user can untick) and removes them on uninstall.`n
-**DEC-021 — MediaForm writes resume positions itself.** Measured: with `save-position-on-quit` the engine wrote an`nempty entry, because MediaForm stops the video output before quitting the engine (render context before core,`nplans/01-engine.md §11) and the engine's position is unknown by then; the engine's own code at the pinned commit`n(`player/configfiles.c`, `mp_write_watch_later_conf`) skips `start=` when the time is unknown. A standalone run`nwith the same options wrote `start=300.000000`. MediaForm now writes the entry with `write-watch-later-config` while`nthe file is still open (resume policy permitting) and switches the engine's save on quit off before quitting.
+**DEC-018 — What the off-screen interface tests can and cannot see.** `mfcheck ui` drives a development instance
+with posted messages only, so nothing takes focus (owner request, DEC-011). Measured on this PC: a window of a process
+that is not in the foreground does not enter the topmost band (`SetWindowPos(HWND_TOPMOST)` returns success but
+`WS_EX_TOPMOST` stays clear, also for a plain WinForms window), so the always-on-top cases check what MediaForm asked
+for (`topmost_requested`); the real band is checked by the owner at demo 1. Maximise in an off-screen instance is
+emulated on the off-screen monitor rectangle, because a real maximise moves the window onto a real monitor. Window drag,
+snap layouts and real hover are owner checks. The minimum window size (480×270, plans/02-ui.md §2) is for the content, so
+the 420-wide narrow rule can never apply in the normal window; the case checks that the window stops at 480.
 
-**DEC-022 — Memory budget B8: two remediation cycles, then a question for the owner.** Measured off-screen on this PC`n(`scoreboard\local\baselines-m2.txt`): private working set idle 68.9 MB against the floor's 51.4 MB (+17.5, budget +5)`nand playing 106.0 MB against 81.5 MB (+24.5, budget +20). With the interface's device left out (development switch`n`MEDIAFORM_DEV_NO_UI=1`) MediaForm idles at 49.3 MB, below the floor: the whole excess is the second D3D11 hardware device`n(about 19.5 MB of private working set, 38 MB of private bytes and 32 threads of the AMD driver). Cycle 1: creation flags`nand the accent-colour lookup (`D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS` kept: −1 MB, −2 threads; the`nWinRT accent lookup costs nothing measurable). Cycle 2: `IDXGIDevice3::Trim` after drawing (no change; removed). What`nremains needs the owner: (a) keep two devices and relax B8 to about floor + 20 MB idle and floor + 26 MB playing, or (b)`nlet the interface draw with the video device under one lock shared with the render thread (a change to the locked`ntwo-device decision, AGENTS.md "Two graphics devices"), or (c) another idea. Until then B8 is reported as failing.
+**DEC-019 — Exact relative seeks; moving through the queue plays.** The ←/→, J/L and ±10/30 buttons seek with
+`relative+exact`: with the default keyframe seeks the long-GOP 1080p test clip landed 6.7 s from the asked position
+(`mfcheck ui`, case 02). Next, Previous and choosing a queue row unpause, as the Windows 11 Media Player and VLC do;
+mpv's default keeps the pause.
 
-**DEC-023 — Automated runs are silent.** The owner heard the corpus test tones (440/660 Hz) while the fuzz and the`ninterface cases ran. From now on nothing automated plays through the speakers: off-screen development instances of`nMediaForm use the engine's null audio output unless `MEDIAFORM_DEV_AUDIO=1`; `mfcheck` fuzz, play and doctor use`n`ao=null` (the corpus already used `null` or `pcm` to a file); the comparison runs give mpv `--ao=null` and VLC`n`--aout=adummy`, so every player still decodes sound and the measurements stay like for like. Case 01 checks that the`nengine's `current-ao` is `null`. Start-up and CPU figures measured before this change included real audio output for`nevery player.
+**DEC-020 — Installer AppId.** `{7C526CFF-4677-4054-BDC4-4DCDFF987AC8}`, generated once for `installer\MediaForm.iss`.
+It never changes once a build has been released (PLAN §4.4). The installer is per user (`%LOCALAPPDATA%\Programs\MediaForm`),
+registers file types by calling `MediaForm.exe --register` (a task the user can untick) and removes them on uninstall.
 
-**DEC-019 (addendum).** Opening files (replace) also unpauses: a file dropped, picked or handed over while another`nwas paused starts playing (case 31). Appending to the queue leaves the pause as it is.
+**DEC-021 — MediaForm writes resume positions itself.** Measured: with `save-position-on-quit` the engine wrote an
+empty entry, because MediaForm stops the video output before quitting the engine (render context before core,
+plans/01-engine.md §11) and the engine's position is unknown by then; the engine's own code at the pinned commit
+(`player/configfiles.c`, `mp_write_watch_later_conf`) skips `start=` when the time is unknown. A standalone run
+with the same options wrote `start=300.000000`. MediaForm now writes the entry with `write-watch-later-config` while
+the file is still open (resume policy permitting) and switches the engine's save on quit off before quitting.
 
-**DEC-024 — An engine crash found by the fuzz, and the guard against it.** `mfcheck fuzz` seed 2 ended with an access`nviolation (0xC0000005) three times out of three. Under the debugger the fault is in `ucrtbase` called from inside`n`libmpv-2.dll` on one of the engine's own threads (decoder code), not in MediaForm. Minimal reproduction (`mfcheck fuzz`n--repro 300`, deterministic at round 29): a fresh engine with `hwdec=auto` (d3d11va), `loadfile tracks/chapters.mkv`nappend`, `playlist-next` 20–60 ms later, `frame-back-step` within 10 ms. With the step held back until the engine's`n`PLAYBACK_RESTART` (`MEDIAFORM_REPRO_GUARD=1`) all 300 rounds pass. MediaForm now ignores frame steps until the file has`nstarted (loaded, not seeking, playing/paused/ended), and the fuzz follows the same rule. The engine bug itself is for the`nowner to report upstream (mpv) or to re-test with MediaForm's own engine build (M6).
+**DEC-022 — Memory budget B8: two remediation cycles, then a question for the owner.** Measured off-screen on this PC
+(`scoreboard\local\baselines-m2.txt`): private working set idle 68.9 MB against the floor's 51.4 MB (+17.5, budget +5)
+and playing 106.0 MB against 81.5 MB (+24.5, budget +20). With the interface's device left out (development switch
+`MEDIAFORM_DEV_NO_UI=1`) MediaForm idles at 49.3 MB, below the floor: the whole excess is the second D3D11 hardware device
+(about 19.5 MB of private working set, 38 MB of private bytes and 32 threads of the AMD driver). Cycle 1: creation flags
+and the accent-colour lookup (`D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS` kept: −1 MB, −2 threads; the
+WinRT accent lookup costs nothing measurable). Cycle 2: `IDXGIDevice3::Trim` after drawing (no change; removed). What
+remains needs the owner: (a) keep two devices and relax B8 to about floor + 20 MB idle and floor + 26 MB playing, or (b)
+let the interface draw with the video device under one lock shared with the render thread (a change to the locked
+two-device decision, AGENTS.md "Two graphics devices"), or (c) another idea. Until then B8 is reported as failing.
+
+**DEC-023 — Automated runs are silent.** The owner heard the corpus test tones (440/660 Hz) while the fuzz and the
+interface cases ran. From now on nothing automated plays through the speakers: off-screen development instances of
+MediaForm use the engine's null audio output unless `MEDIAFORM_DEV_AUDIO=1`; `mfcheck` fuzz, play and doctor use
+`ao=null` (the corpus already used `null` or `pcm` to a file); the comparison runs give mpv `--ao=null` and VLC
+`--aout=adummy`, so every player still decodes sound and the measurements stay like for like. Case 01 checks that the
+engine's `current-ao` is `null`. Start-up and CPU figures measured before this change included real audio output for
+every player.
+
+**DEC-019 (addendum).** Opening files (replace) also unpauses: a file dropped, picked or handed over while another
+was paused starts playing (case 31). Appending to the queue leaves the pause as it is.
+
+**DEC-024 — An engine crash found by the fuzz, and the guard against it.** `mfcheck fuzz` seed 2 ended with an access
+violation (0xC0000005) three times out of three. Under the debugger the fault is in `ucrtbase` called from inside
+`libmpv-2.dll` on one of the engine's own threads (decoder code), not in MediaForm. Minimal reproduction (`mfcheck fuzz
+--repro 300`, deterministic at round 29): a fresh engine with `hwdec=auto` (d3d11va), `loadfile tracks/chapters.mkv
+append`, `playlist-next` 20–60 ms later, `frame-back-step` within 10 ms. With the step held back until the engine's
+`PLAYBACK_RESTART` (`MEDIAFORM_REPRO_GUARD=1`) all 300 rounds pass. MediaForm now ignores frame steps until the file has
+started (loaded, not seeking, playing/paused/ended), and the fuzz follows the same rule. The engine bug itself is for the
+owner to report upstream (mpv) or to re-test with MediaForm's own engine build (M6).
+
+**DEC-025 — The corpus grows to 132 rows (G1.1).** The families of plans/04-quality.md §3.4, made by `make-corpus.ps1`
+from `rows.json`. Choices made on the way:
+- The bitmap subtitle row uses a PGS (`.sup`) file that `make-corpus.ps1` writes byte by byte (one white box from 1.0 to
+  2.5 s), because ffmpeg cannot turn text into bitmap subtitles. It starts with an empty display set at 0 s: ffmpeg
+  moves an input's first timestamp to zero, which otherwise shifted the cue by a second.
+- `mfcheck.exe` now carries a manifest with the app's file-opening settings (long paths, UTF-8 code page; not DPI
+  awareness, which would move the interface runner's coordinates), so the 345-character path is opened under the same
+  conditions as `MediaForm.exe`.
+- The cut-short row (`partial`) is held to: loads, picture at 25%, both seeks to 50%, plays to the cut and ends with
+  EOF, the tones of the sound pass. Not to: duration, picture at 75% (past the cut), frame count, sound length and
+  engine messages (the demuxer reports the cut).
+- New ASF rows take the keyframe tolerance of DEC-010. The animated GIF row takes the same 2 s: only its first frame
+  is a keyframe (1 of 75 packets; later frames draw over the previous one), so a keyframe seek to 1.5 s can land only at
+  0 s, which is correct. Its exact seek is held to 0.1 s like every row.
+- New facts checked where a row asks for them: channel count, external subtitle tracks, track languages and titles,
+  display aspect, and an `hdr` picture mode (top bluer than bottom, neither black) for the tone-mapped HDR10 row.
+- `mfcheck fuzz` draws its files from the corpus folders, so every seed's sequence changes with the corpus; the G1.2
+  verdict is taken on the 132-row corpus.
