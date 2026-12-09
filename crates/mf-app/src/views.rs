@@ -586,13 +586,12 @@ fn focus_ring(p: &Painter, c: &Ctx, ctl: &Control, origin: (f32, f32), radius: f
     }
 }
 
-/// The top layer: scrim, title, caption buttons. Origin (0, 0), height TOP_SCRIM.
-pub fn draw_top(p: &Painter, c: &Ctx) {
-    let w = c.w;
+/// The top bar's scrim, drawn `w` wide and stretched across the window by the compositor (DEC-039).
+pub fn draw_top_scrim(p: &Painter, c: &Ctx, w: f32, h: f32) {
     if c.has_media {
         // The title row stays dark enough for white text over a white frame.
         p.vgradient_stops(
-            rect(0.0, 0.0, w, c.px(TOP_SCRIM)),
+            rect(0.0, 0.0, w, h),
             &[
                 (0.0, Color::black(0.72)),
                 (0.38, Color::black(0.62)),
@@ -600,6 +599,28 @@ pub fn draw_top(p: &Painter, c: &Ctx) {
             ],
         );
     }
+}
+
+/// The bottom bar's scrim, drawn `w` wide and stretched across the window by the compositor (DEC-039).
+pub fn draw_bottom_scrim(p: &Painter, c: &Ctx, w: f32, h: f32) {
+    if c.has_media {
+        // Over a white frame everything from the seek row down stays at or below #707070 (plans/02-ui.md §11,
+        // item 4; checked by tests/ui/18-contrast-white.json).
+        p.vgradient_stops(
+            rect(0.0, 0.0, w, h),
+            &[
+                (0.0, Color::black(0.0)),
+                (0.38, Color::black(0.64)),
+                (0.62, Color::black(0.70)),
+                (1.0, Color::black(0.80)),
+            ],
+        );
+    }
+}
+
+/// The top layer: title, caption buttons, over its scrim layer. Origin (0, 0), height TOP_SCRIM.
+pub fn draw_top(p: &Painter, c: &Ctx) {
+    let w = c.w;
     let th = c.px(TOP_H);
     let title_right = w - c.px(46.0) * if c.fullscreen { 1.0 } else { 3.0 } - c.px(8.0);
     p.text(
@@ -638,22 +659,11 @@ pub fn draw_top(p: &Painter, c: &Ctx) {
     }
 }
 
-/// The bottom layer: scrim, seek row, buttons. Origin (0, h - BOTTOM_SCRIM).
+/// The bottom layer: seek row, buttons, over its scrim layer. Origin (0, h - BOTTOM_SCRIM).
 pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
     let o = (0.0, oy);
     let w = c.w;
     let sh = c.px(BOTTOM_SCRIM);
-    // Over a white frame everything from the seek row down stays at or below #707070 (plans/02-ui.md §11,
-    // item 4; checked by tests/ui/18-contrast-white.json).
-    p.vgradient_stops(
-        rect(0.0, 0.0, w, sh),
-        &[
-            (0.0, Color::black(0.0)),
-            (0.38, Color::black(0.64)),
-            (0.62, Color::black(0.70)),
-            (1.0, Color::black(0.80)),
-        ],
-    );
     // Audio view text without a cover (first version): title, artist and album above the bar.
     if c.st.kind == MediaKind::Audio && c.has_media && c.cover.is_none() {
         let x = c.px(32.0);

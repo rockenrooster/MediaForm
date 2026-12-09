@@ -307,3 +307,8 @@ script with the pinned rustc: refused with the file and both versions named, cle
 while playing (a pipe that closes after 4 MB of Matroska: playback ends on its own, the window keeps answering).
 Robustness: 8 rows pass off-screen; the panic message on screen, a driver reset, a pulled drive's read error, an
 unplugged monitor and sleep/lock/remote desktop need a person.
+**DEC-039 — The bars' scrims are stretched by the compositor.** With the interface on WARP (DEC-034), showing the
+bars redrew both full-width layers on the CPU, gradients included: the worst `flush()` measured 3.4–4.6 ms against
+B10's 4 ms. Each bar's scrim is now its own layer, 4 pixels wide (it only changes from top to bottom), scaled across
+the window by the compositor and sliding with its bar; the bar layers draw only their controls and text. Worst flush
+2.9–3.1 ms over three runs; contrast over white (case 18), high contrast (case 30) and all 37 cases pass.

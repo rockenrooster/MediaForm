@@ -48,6 +48,8 @@ pub struct Args {
     pub outcome: LoadOutcome,
 }
 
+/// Width of the bars' scrim surfaces, stretched across the window by the compositor.
+const SCRIM_W: u32 = 4;
 const Z_BG: u32 = 0;
 const Z_VIDEO: u32 = 10;
 const Z_ART_BG: u32 = 12;
@@ -72,7 +74,11 @@ struct Layers {
     art: Layer,
     empty: Layer,
     chrome: IDCompositionVisual2,
+    /// The bars' gradient scrims: a few pixels wide, stretched across the window by the compositor, so that showing
+    /// the bars redraws only their controls (B10 with the interface on WARP, DEC-039).
+    top_scrim: Layer,
     top: Layer,
+    bottom_scrim: Layer,
     bottom: Layer,
     mini: Layer,
     center: Layer,
@@ -515,6 +521,17 @@ impl App {
         let bh = (self.px(views::BOTTOM_SCRIM) as u32).min(h);
         let _ = self.layers.bottom.set_size(&self.gfx, w, bh);
         self.layers.bottom.set_offset(0.0, (h - bh) as f32);
+        // The scrims: SCRIM_W wide, stretched to the window's width (they only change from top to bottom).
+        let _ = self.layers.top_scrim.set_size(&self.gfx, SCRIM_W, top_h);
+        let _ = self.layers.bottom_scrim.set_size(&self.gfx, SCRIM_W, bh);
+        // SAFETY: composition calls on the UI thread.
+        unsafe {
+            let m = windows::Foundation::Numerics::Matrix3x2::scale(w as f32 / SCRIM_W as f32, 1.0);
+            let _ = self.layers.top_scrim.visual.SetTransform2(&m);
+            let _ = self.layers.bottom_scrim.visual.SetTransform2(&m);
+        }
+        self.layers.top_scrim.set_offset(0.0, 0.0);
+        self.layers.bottom_scrim.set_offset(0.0, (h - bh) as f32);
         self.layers.mini.set_size_lazy(w, h);
         let cs = self.px(72.0) as u32;
         let _ = self.layers.center.set_size(&self.gfx, cs, cs);
@@ -816,6 +833,27 @@ impl App {
             let l = views::art_layout(&c);
             let _ = self.layers.art.draw(|p| views::draw_art(p, &c, &l));
         }
+        // The scrims are a few pixels wide, so redrawing them with the bars costs nothing.
+        let scrims = all
+            || self.layers.top.dirty
+            || self.layers.bottom.dirty
+            || self.layers.top_scrim.dirty
+            || self.layers.bottom_scrim.dirty;
+        if chrome_on && scrims {
+            let (sw, th, bh) = (
+                SCRIM_W as f32,
+                self.layers.top_scrim.h as f32,
+                self.layers.bottom_scrim.h as f32,
+            );
+            let _ = self
+                .layers
+                .top_scrim
+                .draw(|p| views::draw_top_scrim(p, &c, sw, th));
+            let _ = self
+                .layers
+                .bottom_scrim
+                .draw(|p| views::draw_bottom_scrim(p, &c, sw, bh));
+        }
         if chrome_on && (all || self.layers.top.dirty) {
             let _ = self.layers.top.draw(|p| views::draw_top(p, &c));
         }
@@ -1037,7 +1075,6 @@ impl App {
             // The bars also move 8 on their axis (plans/02-ui.md §3.4).
             let d = self.px(8.0);
             let base = self.size.1.saturating_sub(self.layers.bottom.h) as f32;
-            let (top, bottom) = (self.layers.top.visual.clone(), self.layers.bottom.visual.clone());
             let ms = if reduced {
                 0
             } else if show {
@@ -1045,15 +1082,24 @@ impl App {
             } else {
                 tokens::BARS_OUT
             };
-            if show {
-                self.gfx.slide(&top, false, -d, 0.0, ms);
-                self.gfx.slide(&bottom, false, base + d, base, ms);
-            } else {
-                self.gfx.slide(&top, false, 0.0, -d, ms);
-                self.gfx.slide(&bottom, false, base, base + d, ms);
+            // Each bar and its scrim move together.
+            for (v, top_bar) in [
+                (self.layers.top.visual.clone(), true),
+                (self.layers.top_scrim.visual.clone(), true),
+                (self.layers.bottom.visual.clone(), false),
+                (self.layers.bottom_scrim.visual.clone(), false),
+            ] {
+                match (show, top_bar) {
+                    (true, true) => self.gfx.slide(&v, false, -d, 0.0, ms),
+                    (true, false) => self.gfx.slide(&v, false, base + d, base, ms),
+                    (false, true) => self.gfx.slide(&v, false, 0.0, -d, ms),
+                    (false, false) => self.gfx.slide(&v, false, base, base + d, ms),
+                }
             }
             self.layers.top.forget_offset();
             self.layers.bottom.forget_offset();
+            self.layers.top_scrim.forget_offset();
+            self.layers.bottom_scrim.forget_offset();
             if show {
                 self.gfx
                     .fade(&chrome, 0.0, 1.0, if reduced { 0 } else { tokens::BARS_IN });
@@ -4502,7 +4548,9 @@ pub fn run(args: Args) -> i32 {
             art: Layer::new(&gfx)?,
             empty: Layer::new(&gfx)?,
             chrome: gfx.visual()?,
+            top_scrim: Layer::new(&gfx)?,
             top: Layer::new(&gfx)?,
+            bottom_scrim: Layer::new(&gfx)?,
             bottom: Layer::new(&gfx)?,
             mini: Layer::new(&gfx)?,
             center: Layer::new(&gfx)?,
@@ -4524,6 +4572,13 @@ pub fn run(args: Args) -> i32 {
         let _ = layers
             .chrome
             .AddVisual(&layers.bottom.visual, true, &layers.top.visual);
+        // Each scrim directly behind its bar.
+        let _ = layers
+            .chrome
+            .AddVisual(&layers.top_scrim.visual, false, &layers.top.visual);
+        let _ = layers
+            .chrome
+            .AddVisual(&layers.bottom_scrim.visual, false, &layers.bottom.visual);
     }
     let size = win::client_size(hwnd);
     let mut app = App {
