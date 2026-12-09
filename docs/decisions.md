@@ -296,3 +296,14 @@ The soak trail reads private bytes (committed memory), which run high for the en
 playing 1080p30 against MediaForm's 371 MB, while their private working sets (B8) are 81 and 105 MB; the 500–800 MB
 in a soak's trail is that commit across many formats and window sizes, not resident memory. First everyday soak with
 the folder queue off: -11.3 MB after warm-up, handles -1 (pass).
+
+**DEC-038 — Shutdown never waits on a stalled engine; more robustness rows run off-screen.** plans/03 §12 asks that
+closing during a slow network load closes the window at once and ends the process within 3 s. A local named pipe that
+sends 64 KB and stalls stands in for a stalled share (nothing leaves the PC): the window went in 7 ms but the process
+waited on the engine's blocked read past 3 s. Once settings and the resume entry are written and the window is hidden,
+a watchdog now ends the process 2.5 s later if the engine has not stopped (normal shutdown takes well under a second):
+2.52 s. Also exercised now: an engine too old (a stand-in DLL with every function and client API 1.0, built by the
+script with the pinned rustc: refused with the file and both versions named, clean close) and a source that goes away
+while playing (a pipe that closes after 4 MB of Matroska: playback ends on its own, the window keeps answering).
+Robustness: 8 rows pass off-screen; the panic message on screen, a driver reset, a pulled drive's read error, an
+unplugged monitor and sleep/lock/remote desktop need a person.

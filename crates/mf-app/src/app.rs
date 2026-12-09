@@ -4041,6 +4041,19 @@ impl App {
         unsafe {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
+        // Settings and the resume entry are written. If the engine cannot stop (a read stalled on a slow network share
+        // holds its thread), the process ends anyway 2.5 s from here (plans/03-platform-release.md §12, DEC-038).
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(2500));
+            mf_core::log::warn("shutdown: the engine did not stop within 2.5 s; ending the process");
+            // SAFETY: ending our own process; nothing is left to save.
+            unsafe {
+                let _ = windows::Win32::System::Threading::TerminateProcess(
+                    windows::Win32::System::Threading::GetCurrentProcess(),
+                    0,
+                );
+            }
+        });
         self.video.shutdown();
         if let Some(p) = self.player.take() {
             p.blocking_allowed("shutdown", |h| {

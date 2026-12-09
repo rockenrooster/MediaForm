@@ -78,15 +78,39 @@ try {
         $d = New-Copy "engine-$case"
         $dll = Join-Path $d "libmpv-2.dll"
         if ($case -eq "missing") { Remove-Item $dll } else { $fs = [IO.File]::Open($dll, "Open", "ReadWrite"); try { $fs.SetLength(1MB) } finally { $fs.Dispose() } }
-        $sc = (& (Join-Path $d "MediaForm.exe") --self-check 2>&1 | Out-String).Trim()
-        $scOk = $LASTEXITCODE -ne 0 -and $sc -match 'libmpv-2\.dll'
+        # A GUI program: waited for explicitly, its output collected from a file.
+        $scP = Start-Process (Join-Path $d "MediaForm.exe") -ArgumentList "--self-check" -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $work "$case.txt")
+        $sc = "$(Get-Content (Join-Path $work "$case.txt") -Raw -ErrorAction SilentlyContinue)".Trim()
+        $scOk = $scP.ExitCode -ne 0 -and $sc -match 'libmpv-2\.dll'
         $pr = Start-App $d -Arguments @($clip)
         $st = $null
         $shown = Wait-Until { $script:st = Get-State $pr; $script:st -and $script:st.failed } 15
         $closed = Close-App $pr
         Report "engine $case" (V ($scOk -and $shown -and $closed -and $pr.ExitCode -eq 0)) ("--self-check: '{0}'; the window says: '{1}'; closed cleanly: {2} (exit {3})" -f $sc, $(if ($script:st) { $script:st.failed } else { "nothing" }), $closed, $pr.ExitCode)
     }
-    Report "engine too old" "OWNER" "needs an engine build older than client API 2.7; the loader refuses one with a sentence naming the file and both versions (mf-engine loader.rs)"
+    # Too old: a stand-in DLL that exports every function the loader looks for and reports client API 1.0. It is
+    # never called beyond the version, so its functions are empty. Built from source here with the pinned rustc.
+    Clear-Data
+    $d = New-Copy "engine-too-old"
+    $syms = [regex]::Matches((Get-Content (Join-Path $root "crates\mf-engine\src\sys.rs") -Raw), '"(mpv_[a-z0-9_]+)"') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique
+    $src = Join-Path $work "old-engine.rs"
+    $body = @("// A stand-in for an old libmpv: client API 1.0. Test only (scripts\test-robustness.ps1).")
+    foreach ($s in $syms) {
+        if ($s -eq "mpv_client_api_version") { $body += "#[no_mangle] pub extern `"C`" fn $s() -> u32 { 1 << 16 }" }
+        else { $body += "#[no_mangle] pub extern `"C`" fn $s() -> usize { 0 }" }
+    }
+    Set-Content $src -Value ($body -join "`n") -Encoding utf8NoBOM
+    Remove-Item (Join-Path $d "libmpv-2.dll")
+    Push-Location $root
+    try { & rustc --edition 2021 --crate-type cdylib -C opt-level=1 -C target-feature=+crt-static -o (Join-Path $d "libmpv-2.dll") $src 2>&1 | Out-Null } finally { Pop-Location }
+    $scP = Start-Process (Join-Path $d "MediaForm.exe") -ArgumentList "--self-check" -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $work "old.txt")
+    $sc = (Get-Content (Join-Path $work "old.txt") -Raw -ErrorAction SilentlyContinue)
+    $pr = Start-App $d -Arguments @($clip)
+    $script:st = $null
+    $shown = Wait-Until { $script:st = Get-State $pr; $script:st -and $script:st.failed } 15
+    $closed = Close-App $pr
+    $ok = $scP.ExitCode -ne 0 -and "$sc" -match 'too old' -and $shown -and "$($script:st.failed)" -match 'too old' -and $closed
+    Report "engine too old" (V $ok) ("--self-check exit {0}: '{1}'; the window says: '{2}'; closed cleanly: {3}" -f $scP.ExitCode, "$sc".Trim(), $(if ($script:st) { $script:st.failed } else { "nothing" }), $closed)
 
     # 2. No usable GPU: WARP for the interface and the video.
     Clear-Data
@@ -110,6 +134,56 @@ try {
     Report "panic" (V ($ended -and $logged)) ("ended by itself: {0} (exit 0x{1:X8}); error.log: {2}" -f $ended, $(if ($ended) { $pr.ExitCode } else { 0 }), $(if ($err) { $err.Trim() } else { "empty" }))
     Report "panic message box" "OWNER" "an on-screen instance shows where error.log is; off-screen runs only log (to keep the desktop untouched)"
 
+    # 9. Closing while a slow source loads: a local named pipe stands in for a stalled network share (nothing leaves
+    # the PC). It sends the first 64 KB of a clip, then stalls; MediaForm opens the pipe as a file and is closed while
+    # it waits. The window must go at once and the process end within 3 s.
+    Clear-Data
+    $pipeName = "mediaform-slow-$PID"
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $root "tools\corpus\out\perf\perf-1080p30-h264.mp4"))
+    $server = Start-ThreadJob -ArgumentList $pipeName, $bytes -ScriptBlock {
+        param($name, $data)
+        $s = [System.IO.Pipes.NamedPipeServerStream]::new($name, "Out")
+        $s.WaitForConnection()
+        try { $s.Write($data, 0, 65536); $s.Flush(); Start-Sleep -Seconds 40 } catch {} finally { $s.Dispose() }
+    }
+    Start-Sleep -Milliseconds 500
+    $pr = Start-App $dist -Arguments @("\\.\pipe\$pipeName")
+    $loading = Wait-Until { $s = Get-State $pr; $s -and $s.phase -eq "Loading" } 10
+    Start-Sleep -Seconds 1
+    $t0 = Get-Date
+    $h = [WinProbe]::FindByProcess([uint32]$pr.Id)
+    [WinProbe]::PostMessageW($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null # WM_CLOSE
+    $gone = Wait-Until { -not [WinProbe]::IsWindowVisible($h) } 3
+    $windowMs = ((Get-Date) - $t0).TotalMilliseconds
+    $ended = $pr.WaitForExit(3000)
+    $exitMs = ((Get-Date) - $t0).TotalMilliseconds
+    if (-not $ended) { $pr.Kill() }
+    Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue
+    Report "closing while a slow source loads" (V ($loading -and $gone -and $ended)) ("was loading: {0}; window gone after {1:N0} ms; process ended within 3 s: {2} ({3:N0} ms)" -f $loading, $windowMs, $ended, $exitMs)
+
+    # 5 (in part). The source goes away while playing: the pipe sends the first 4 MB of a clip at full speed, then
+    # closes. Playback must end on its own and the window keep answering; a pulled drive (a read error rather than
+    # the end of the data) still needs a person.
+    Clear-Data
+    $pipeName = "mediaform-gone-$PID"
+    # Matroska streams without seeking (an MP4's index may sit at its end, which a pipe cannot reach).
+    $mkv = [IO.File]::OpenRead((Join-Path $root "tools\corpus\out\perf\perf-2160p60-hevc10.mkv"))
+    $part = [byte[]]::new(4MB); [void]$mkv.Read($part, 0, $part.Length); $mkv.Dispose()
+    $server = Start-ThreadJob -ArgumentList $pipeName, $part -ScriptBlock {
+        param($name, $data)
+        $s = [System.IO.Pipes.NamedPipeServerStream]::new($name, "Out")
+        $s.WaitForConnection()
+        try { $s.Write($data, 0, 4MB); $s.Flush() } catch {} finally { $s.Dispose() }
+    }
+    Start-Sleep -Milliseconds 500
+    $pr = Start-App $dist -Arguments @("\\.\pipe\$pipeName")
+    $played = Wait-Until { $s = Get-State $pr; $s -and $s.phase -eq "Playing" } 10
+    $ended = Wait-Until { $s = Get-State $pr; $s -and $s.phase -in "Ended", "Error" } 30
+    $answers = $null -ne (Get-State $pr)
+    $closed = Close-App $pr
+    Remove-Job $server -Force -ErrorAction SilentlyContinue
+    Report "source gone while playing (pipe closed)" (V ($played -and $ended -and $answers -and $closed)) ("played: {0}; playback ended on its own: {1}; window still answering: {2}; closed cleanly: {3}" -f $played, $ended, $answers, $closed)
+
     # 4. Settings unreadable or from a newer version: interface cases 23 and 35.
     $env:MEDIAFORM_ENGINE_DIR = Join-Path $root "engine\bin"
     $u = & (Join-Path $root "target\release\mfcheck.exe") ui run (Join-Path $root "tests\ui\23-corrupt-settings.json") (Join-Path $root "tests\ui\35-newer-settings.json") 2>&1 | ForEach-Object { "$_" }
@@ -119,8 +193,7 @@ try {
             "GPU driver restarted while playing: needs a driver reset (TDR), which an unprivileged test cannot cause",
             "file deleted or drive removed while playing: the engine holds the file open without delete sharing, so a test cannot delete it; a USB drive pulled by hand",
             "monitor unplugged while fullscreen: needs the cable",
-            "sleep and resume, lock and unlock, remote desktop: would interrupt the owner's session",
-            "closing while loading a slow network file: needs a slow network share")) {
+            "sleep and resume, lock and unlock, remote desktop: would interrupt the owner's session")) {
         Report ($row.Split(':')[0]) "OWNER" ($row.Substring($row.IndexOf(':') + 2))
     }
 }
