@@ -2,8 +2,10 @@
   { "wait": { "phase": "Playing", "renderer": true, "client.0": 2560 }, "timeout": 8000 },
   { "key": "Space" }, { "wait": { "paused": true } },
   { "move": "seek", "at": [0.4, 0.5] }, { "wait": { "thumb_time": { "not": null } }, "timeout": 3000 },
-  { "key": "Q" }, { "wait": { "sheet": "Queue" } },
   { "click": "more" }, { "wait": { "flyout": "More/Main" } },
+  { "print": ["surface_bytes", "flyout"] },
+  { "key": "Esc" }, { "wait": { "flyout": null } },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } },
   { "key": "Ctrl+T" },
   { "print": ["surface_bytes", "sheet", "flyout", "toast", "tooltip"] },
   { "expect": { "surface_bytes": { "max": 16777216 } } }

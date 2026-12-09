@@ -1,5 +1,5 @@
 { "launch": { "args": ["{corpus}/video/h264.mp4"], "settings": { "single_window": false } }, "steps": [
   { "wait": { "phase": "Playing" }, "timeout": 8000 },
   { "independent": ["{corpus}/video/h264.mkv"] },
-  { "expect": { "queue_items.0": "av1.mkv" } }
+  { "expect": { "queue_items.0": "av1-8bit.mp4" } }
 ] }

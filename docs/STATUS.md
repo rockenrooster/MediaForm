@@ -30,14 +30,19 @@ measured value and verdict. `scripts\gate.ps1 <Mn>` makes them.
 
 ## Measured against budgets (release build, off-screen)
 
-See the newest M2 and M5 entries in `scoreboard\SUMMARY.md` for the full table. Known before this session's runs:
-B1 35–60 ms pass; B2 260 vs floor 362 ms pass; B4 16 ms / 24 ms pass; B13 ~40 ms, +57 MB pass; B14 0.82 MB pass;
-**B8 fails** (DEC-022).
+See the newest M2 and M5 entries in `scoreboard\SUMMARY.md` for the full table. From the first gate runs: B1 37 ms,
+B2 240 ms (floor 315, VLC 669), B4 16 ms / 24 ms, B5 46 ms/s (floor 54), B6 and B7 0.04 ms/s, B9 0 and 0 frames
+dropped (DEC-031), B13 ~40 ms and +57 MB, B14 0.82 MB: pass. **B3** cold start 394 ms against 375 (DEC-031), **B8**
+memory (DEC-022) and **B12** soak (DEC-032): fail, with the owner.
 
 ## Waiting for the owner
 
 - **B8 memory** (DEC-022): relax it to about floor + 20 MB idle and + 26 MB playing, or let the interface share the
   video device (changes a locked decision).
+- **B3 cold start** (DEC-031): 19 ms over; the remedy would be shipping a pre-built shader cache.
+- **B12 soak** (DEC-032): the engine keeps about 175 MB for the formats it has met (no growth when they come back);
+  the whole-corpus soak grows +191 MB, an everyday set +19.5 MB, against 5 MB. Choose the measure, or ask for the
+  renderer to be remade to bound it.
 - **G1.2 fuzz** (DEC-029): seeds 1 and 3 pass, seed 2 measures +44.5 MB against +30 MB. Replaying seed 2 after a full
   pass grows +15.4 MB, which matches the graphics driver's own retention per device made; the rest is paid once by
   formats first used after the 60 s warm-up. Accept the replay as the measure, or keep the gate as failing.
@@ -51,3 +56,5 @@ B1 35–60 ms pass; B2 260 vs floor 362 ms pass; B4 16 ms / 24 ms pass; B13 ~40 
 - The Windows 11 Media Player app cannot be installed here (DEC-013); VLC stands in for the head-to-head.
 - The engine crash of DEC-024 is worth reporting upstream (mpv).
 - **M8:** the owner's library scan, sign-off and version 1.0.
+- **Re-verification** from a clean clone (plans/04-quality.md §2) is run once a milestone's failing gates are settled
+  with the owner; until then no milestone is declared done.
