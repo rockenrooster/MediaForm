@@ -182,3 +182,18 @@ from `rows.json`. Choices made on the way:
   display aspect, and an `hdr` picture mode (top bluer than bottom, neither black) for the tone-mapped HDR10 row.
 - `mfcheck fuzz` draws its files from the corpus folders, so every seed's sequence changes with the corpus; the G1.2
   verdict is taken on the 132-row corpus.
+**DEC-026 — How the fuzz reads memory.** The invariant is unchanged (after the final stop, handles within ±16 and
+private bytes within +30 MB of the value after the warm-up); the way the two values are read changed. Before, each
+was one sample 1.5 s after a teardown, and the same seed measured +119 MB in one run and +36 MB in the next.
+Measured: after a teardown the process keeps releasing memory in steps for about five seconds, on threads of the
+graphics driver and the engine's libraries, after `mpv_render_context_free` and `mpv_terminate_destroy` have returned
+(seed 1, MB once a second: 142 141 135 104 104 89 80 80 80). Both values are now read once memory has stopped
+moving: one sample a second until five in a row lie within 1 MB (at least 10 s, at most 60 s). The run prints both
+settling curves. Engine restarts now tear the old engine down before making the new one, and the trail records
+memory after each one; the run reports the trend of those unsettled samples as context, not as a verdict.
+**DEC-028 — The folder queue takes MediaForm's own file types.** Opening a file queues its folder's files of the same
+kind (D10), but the engine decided "the same kind" from its own built-in extension lists, which leave out types
+MediaForm registers and plays (`.asf`, `.vob`, `.dv` among the corpus files: case 27 queued 58 of the folder's 62
+files). MediaForm now hands the engine its one file-type table (`mf-core/filetypes.rs`) as `video-exts` and
+`audio-exts`; the folder of 62 now queues 61 (the animated GIF is an image and stays out), and case 27 checks the
+`.vob`, `.dv` and `.asf` entries.

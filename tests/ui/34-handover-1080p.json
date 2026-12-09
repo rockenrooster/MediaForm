@@ -1,0 +1,8 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "settings": { "queue_folder": false, "resume": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "sleep": 2000, "why": "past the 1.5 s in which a forwarded file joins the app's own launch (an Explorer multi-select)" },
+  { "second-launch": ["{corpus}/perf/perf-1080p30-h264.mp4"] },
+  { "wait": { "phase": "Playing", "queue": 1, "title": "perf-1080p30-h264" }, "timeout": 5000 },
+  { "sleep": 1000 },
+  { "print": ["title", "phase"] }
+] }

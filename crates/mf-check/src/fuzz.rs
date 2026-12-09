@@ -52,6 +52,57 @@ fn process_now() -> (u32, u64) {
     (handles, mem.PrivateUsage as u64)
 }
 
+/// After a teardown the process keeps releasing memory for many seconds (the graphics driver frees on its own
+/// threads; measured: +115 MB at 1.5 s, +44 MB at 10 s). The start and end values are therefore read once memory
+/// has stopped moving: one sample a second until five in a row lie within 1 MB, at least 10 s and at most 60 s.
+/// Returns the final sample and the curve in MB.
+fn settle(progress: &AtomicU64, mark: &impl Fn(&AtomicU64)) -> ((u32, u64), Vec<f64>) {
+    let t0 = Instant::now();
+    let mut curve = Vec::new();
+    loop {
+        for _ in 0..4 {
+            mark(progress);
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let now = process_now();
+        curve.push(now.1 as f64 / (1024.0 * 1024.0));
+        let last5 = &curve[curve.len().saturating_sub(5)..];
+        let (lo, hi) = last5
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        let elapsed = t0.elapsed().as_secs();
+        if (elapsed >= 10 && last5.len() == 5 && hi - lo < 1.0) || elapsed >= 60 {
+            mark(progress);
+            return (now, curve);
+        }
+    }
+}
+
+fn curve_text(c: &[f64]) -> String {
+    c.iter().map(|v| format!("{v:.0}")).collect::<Vec<_>>().join(" ")
+}
+
+/// Least-squares slope of (seconds, MB) points in MB per minute, with the band they lie in.
+fn trend(points: &[(f64, f64)]) -> String {
+    if points.len() < 3 {
+        return "too few points".into();
+    }
+    let n = points.len() as f64;
+    let (mx, my) = points
+        .iter()
+        .fold((0.0, 0.0), |(a, b), (x, y)| (a + x / n, b + y / n));
+    let (num, den) = points.iter().fold((0.0, 0.0), |(a, b), (x, y)| {
+        (a + (x - mx) * (y - my), b + (x - mx) * (x - mx))
+    });
+    let slope = if den > 0.0 { num / den * 60.0 } else { 0.0 };
+    let lo = points.iter().map(|p| p.1).fold(f64::MAX, f64::min);
+    let hi = points.iter().map(|p| p.1).fold(f64::MIN, f64::max);
+    format!(
+        "{slope:+.1} MB/min over {} points, {lo:.0}–{hi:.0} MB",
+        points.len()
+    )
+}
+
 fn media_files(corpus: &Path) -> Vec<PathBuf> {
     let corpus = corpus.join("out");
     let mut out = Vec::new();
@@ -98,7 +149,10 @@ impl Session {
     }
 }
 
-pub fn run(corpus: &Path, seconds: f64, seed: u64, only: Option<&str>) -> i32 {
+/// `repeat` (diagnosis, not the gate): the warm-up is one whole pass of the seed, and the measured pass replays the
+/// same command stream. Costs paid once on first use (a codec, a picture format, a shader) then fall in the warm-up,
+/// and what remains is what grows with repetition.
+pub fn run(corpus: &Path, seconds: f64, seed: u64, only: Option<&str>, repeat: bool) -> i32 {
     if let Err(e) = loader::load(&[]) {
         println!("FAIL fuzz: {e}");
         return 1;
@@ -119,7 +173,12 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64, only: Option<&str>) -> i32 {
     }
     let mut baseline: Option<(u32, u64)> = None;
     // The first fifth of the run (at most 60 s) is warm-up: codecs, drivers and caches load once on first use.
-    let warmup = (seconds / 5.0).min(60.0);
+    let warmup = if repeat {
+        seconds
+    } else {
+        (seconds / 5.0).min(60.0)
+    };
+    let seconds = if repeat { 2.0 * seconds } else { seconds };
     let progress = Arc::new(AtomicU64::new(0));
     let t0 = Instant::now();
     {
@@ -149,16 +208,30 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64, only: Option<&str>) -> i32 {
     let trail_path = util::scratch("fuzz-trail").join(format!("seed-{seed}.log"));
     let mut trail = std::fs::File::create(&trail_path).ok();
     let mut fatal_lines = Vec::new();
+    // (seconds, MB) with nothing open, after each engine restart past the warm-up.
+    let mut rest: Vec<(f64, f64)> = Vec::new();
+    let mut baseline_curve: Vec<f64> = Vec::new();
     // Frame steps only once the current file has started, as MediaForm does (DEC-024).
     let mut started = false;
     while t0.elapsed().as_secs_f64() < seconds {
         if baseline.is_none() && t0.elapsed().as_secs_f64() >= warmup {
-            // Measured with no session, as at the end.
+            // Measured with no session and the same settling time as at the end.
             s.end();
-            mark(&progress);
-            std::thread::sleep(Duration::from_millis(1500));
-            mark(&progress);
-            baseline = Some(process_now());
+            let (b, curve) = settle(&progress, &mark);
+            baseline = Some(b);
+            baseline_curve = curve;
+            if repeat {
+                rng = Rng(seed.max(1) ^ 0x9E37_79B9_7F4A_7C15);
+            }
+            if let (Some(t), Some((hn, pb))) = (trail.as_mut(), baseline) {
+                use std::io::Write;
+                let _ = writeln!(
+                    t,
+                    "{:.3} baseline {:.1} MB handles {hn}",
+                    t0.elapsed().as_secs_f64(),
+                    pb as f64 / (1024.0 * 1024.0)
+                );
+            }
             s = match start((640, 360), true) {
                 Ok(n) => n,
                 Err(e) => {
@@ -240,19 +313,29 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64, only: Option<&str>) -> i32 {
             _ => {
                 // Tear everything down and start again.
                 drop(h);
-                let old = std::mem::replace(
-                    &mut s,
-                    match start((640, 360), rng.below(2) == 0) {
-                        Ok(n) => n,
-                        Err(e) => {
-                            println!("FAIL fuzz seed {seed}: the engine could not be made again: {e}");
-                            return 1;
-                        }
-                    },
-                );
-                old.end();
+                let hw = rng.below(2) == 0;
+                s.end();
                 started = false;
                 recreated += 1;
+                // With nothing open, the process is sampled: after warm-up these points show whether memory
+                // climbs (a leak) or only moves within a band (allocator and driver caches).
+                let (hn, pb) = process_now();
+                let mb = pb as f64 / (1024.0 * 1024.0);
+                let now = t0.elapsed().as_secs_f64();
+                if baseline.is_some() {
+                    rest.push((now, mb));
+                }
+                if let Some(t) = trail.as_mut() {
+                    use std::io::Write;
+                    let _ = writeln!(t, "{now:.3} rest {mb:.1} MB handles {hn}");
+                }
+                s = match start((640, 360), hw) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        println!("FAIL fuzz seed {seed}: the engine could not be made again: {e}");
+                        return 1;
+                    }
+                };
                 Ok(())
             }
         };
@@ -281,17 +364,23 @@ pub fn run(corpus: &Path, seconds: f64, seed: u64, only: Option<&str>) -> i32 {
     }
     let _ = s.handle.command(&["stop"]);
     s.end();
-    mark(&progress);
-    // Let the engine's threads wind down before measuring.
-    std::thread::sleep(Duration::from_millis(1500));
-    let (handles1, private1) = process_now();
+    let ((handles1, private1), end_curve) = settle(&progress, &mark);
     let (handles0, private0) = baseline.unwrap_or((handles1, private1));
     let dh = handles1 as i64 - handles0 as i64;
-    let dp = (private1 as i64 - private0 as i64) as f64 / (1024.0 * 1024.0);
+    let mib = |b: i64| b as f64 / (1024.0 * 1024.0);
+    let dp = mib(private1 as i64 - private0 as i64);
     let summary = format!(
-        "seed {seed}: {commands} commands in {:.0} s ({resized} renderer remakes, {recreated} engine restarts); after warm-up: handles {dh:+}, private bytes {dp:+.1} MB; fatal engine messages {fatal}",
-        t0.elapsed().as_secs_f64()
+        "seed {seed}: {commands} commands in {:.0} s ({resized} renderer remakes, {recreated} engine restarts); after warm-up: handles {dh:+}, private bytes {dp:+.1} MB (settled {:.0} -> {:.0} MB); right after each restart: {}; fatal engine messages {fatal}",
+        t0.elapsed().as_secs_f64(),
+        mib(private0 as i64),
+        mib(private1 as i64),
+        trend(&rest),
     );
+    println!(
+        "  settling after the warm-up, MB per second: {}",
+        curve_text(&baseline_curve)
+    );
+    println!("  settling at the end, MB per second: {}", curve_text(&end_curve));
     // Fatal engine messages come from states the commands create (for example the only audio track cycled
     // off); they are reported, not failed: the plan's invariant is the app's error.log.
     let ok = dh.abs() <= 16 && dp <= 30.0;

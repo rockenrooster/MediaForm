@@ -91,6 +91,10 @@ pub fn startup_options(cfg: &EngineConfig) -> Vec<OptionSpec> {
             if cfg.queue_folder { "same" } else { "no" },
             false,
         ),
+        // The folder queue takes the same file types MediaForm registers and opens (filetypes.rs), not the engine's
+        // shorter built-in lists (which leave out asf, vob and dv, for example).
+        opt("video-exts", crate::filetypes::VIDEO.join(","), false),
+        opt("audio-exts", crate::filetypes::AUDIO.join(","), false),
         opt("save-position-on-quit", yes_no(cfg.resume), false),
         opt("resume-playback", yes_no(cfg.resume), false),
         opt("watch-later-dir", cfg.watch_later_dir.to_string_lossy(), false),

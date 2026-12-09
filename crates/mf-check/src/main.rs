@@ -10,6 +10,7 @@ mod play;
 mod shot;
 mod smtc_probe;
 mod ui;
+mod updatehost;
 mod util;
 mod wav;
 
@@ -29,7 +30,11 @@ commands:
   play <file> [--seconds N] [--sw]   real-time offscreen playback, frame counters
   corpus [--hw] [--filter id] [--json <file>]   every corpus row through the oracles
   firstframe [--runs N] [--env K=V] -- <exe> [args]   time to the first frame, off-screen
-  ui run <case.json | folder>... [--exe <path>] [--json <file>]   interface cases, off-screen";
+  ui run <case.json | folder>... [--exe <path>] [--json <file>]   interface cases, off-screen
+  ui soak (--minutes N | --opens N | --every) [--exe <path>]   long runs; --every opens each corpus file once
+  fuzz --seconds N --seed S   random engine commands; invariants of plans/04-quality.md 5.1
+  smtc-probe                  the media overlay session of an off-screen instance
+  update-host --root <dir> [--port N] [--throttle bytes/s] [--log file]   the update drill's release host";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -52,6 +57,22 @@ fn main() {
         Some("ui") if rest.get(1).map(String::as_str) == Some("soak") => ui::soak(&rest[2..]),
         Some("ui") => ui::run(&rest[1..], json.as_deref()),
         Some("smtc-probe") => smtc_probe::run(&ui::repo_root()),
+        Some("update-host") => match flag_value(&rest, "--root") {
+            Some(root) => updatehost::run(
+                std::path::Path::new(root),
+                flag_value(&rest, "--port")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(8123),
+                flag_value(&rest, "--throttle").and_then(|v| v.parse().ok()),
+                flag_value(&rest, "--log").map(std::path::PathBuf::from),
+            ),
+            None => {
+                eprintln!(
+                    "usage: mfcheck update-host --root <dir> [--port N] [--throttle bytes/s] [--log file]"
+                );
+                2
+            }
+        },
         Some("fuzz") => {
             let dir = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
             let seconds = flag_value(&rest, "--seconds")
@@ -65,7 +86,13 @@ fn main() {
             }
             match flag_value(&rest, "--repro").and_then(|v| v.parse().ok()) {
                 Some(n) => fuzz::repro(&dir, n),
-                None => fuzz::run(&dir, seconds, seed, flag_value(&rest, "--only")),
+                None => fuzz::run(
+                    &dir,
+                    seconds,
+                    seed,
+                    flag_value(&rest, "--only"),
+                    rest.iter().any(|a| a == "--repeat"),
+                ),
             }
         }
         Some("mfdecode") => {

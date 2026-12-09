@@ -1,5 +1,6 @@
 { "launch": { "args": ["{corpus}/video/h264.mp4"], "settings": { "queue_folder": true } }, "steps": [
-  { "wait": { "phase": "Playing", "queue": 20 }, "timeout": 8000 },
+  { "wait": { "phase": "Playing", "queue": 61 }, "timeout": 8000 },
   { "print": ["queue_items", "queue_pos"] },
-  { "expect": { "queue_items.0": "av1.mkv", "queue_items.1": "av1.mp4", "queue_items.19": "wmv2.wmv", "queue_items.7": "h264.mp4", "queue_pos": 7 } }
+  { "expect": { "queue_items.0": "av1-8bit.mp4", "queue_items.1": "av1-10bit.mkv", "queue_items.24": "h264.mp4", "queue_pos": 24,
+                "queue_items.41": "mpeg2.vob", "queue_items.46": "pal.dv", "queue_items.59": "wmv2.asf", "queue_items.60": "wmv2.wmv" } }
 ] }

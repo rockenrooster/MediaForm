@@ -859,7 +859,8 @@ fn run_case(env: &Env, file: &Path) -> (String, Result<(), String>, f64) {
         let _ = std::fs::create_dir_all(&env.roaming);
         let _ = std::fs::write(env.roaming.join("settings.json"), raw);
     }
-    let error_log = env.local.join("logs").join("error.log");
+    // The app keeps its logs with its settings, in the roaming folder (mf-core paths.rs).
+    let error_log = env.roaming.join("logs").join("error.log");
     let error_before = std::fs::metadata(&error_log).and_then(|m| m.modified()).ok();
     let mut s = match Session::launch(env, &case) {
         Ok(s) => s,
@@ -1017,8 +1018,15 @@ pub fn soak(args: &[String]) -> i32 {
     let localappdata = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_default();
+    // `--exe`: another build, such as the debug build for G1.4.
+    let exe = args
+        .iter()
+        .position(|a| a == "--exe")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("target").join("release").join("MediaForm.exe"));
     let env = Env {
-        exe: root.join("target").join("release").join("MediaForm.exe"),
+        exe,
         shots: root.join("scoreboard").join("local").join("shots").join("ui"),
         roaming: appdata.join(format!("MediaForm.{INSTANCE}")),
         local: localappdata.join(format!("MediaForm.{INSTANCE}")),
@@ -1028,20 +1036,39 @@ pub fn soak(args: &[String]) -> i32 {
     let error_log = env.roaming.join("logs").join("error.log");
     let _ = std::fs::remove_file(&error_log);
     let corpus = env.root.join("tools").join("corpus").join("out");
+    // `--every`: every corpus file once, in order, and nothing else (G1.4 with `--exe` naming the debug build).
+    let every = args.iter().any(|a| a == "--every");
     let mut files: Vec<String> = Vec::new();
-    for d in ["video", "audio", "tracks", "perf", "ui"] {
-        for e in std::fs::read_dir(corpus.join(d)).into_iter().flatten().flatten() {
-            let p = e.path();
-            let name = p
-                .file_name()
-                .map(|n| n.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            if p.is_file() && !name.ends_with(".log") && !name.contains("2160p") {
-                files.push(p.to_string_lossy().into_owned());
+    if every {
+        fn walk(dir: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if !matches!(p.extension().and_then(|x| x.to_str()), Some("srt" | "ass")) {
+                    out.push(p.to_string_lossy().into_owned());
+                }
+            }
+        }
+        for d in ["video", "audio", "tracks", "sidecar", "paths", "partial", "fail"] {
+            walk(&corpus.join(d), &mut files);
+        }
+    } else {
+        for d in ["video", "audio", "tracks", "perf", "ui"] {
+            for e in std::fs::read_dir(corpus.join(d)).into_iter().flatten().flatten() {
+                let p = e.path();
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                if p.is_file() && !name.ends_with(".log") && !name.contains("2160p") {
+                    files.push(p.to_string_lossy().into_owned());
+                }
             }
         }
     }
     files.sort();
+    let opens = if every { Some(files.len()) } else { opens };
     let case = json!({ "launch": { "args": [files[0].clone()], "settings": { "resume": false } } });
     let mut s = match Session::launch(&env, &case) {
         Ok(s) => s,
@@ -1104,7 +1131,11 @@ pub fn soak(args: &[String]) -> i32 {
         let result = match r {
             0..=14 => {
                 // Open a file (as a drop) and wait until it plays or fails.
-                let f = files[next(files.len())].clone();
+                let f = if every {
+                    files[opened % files.len()].clone()
+                } else {
+                    files[next(files.len())].clone()
+                };
                 opened += 1;
                 let st = json!({ "drop": [f] });
                 step(&env, "soak", &case, &mut s, &st).and_then(|_| {
@@ -1170,13 +1201,23 @@ pub fn soak(args: &[String]) -> i32 {
             .or(Ok(())),
             _ => send_key(&s, "Esc"),
         };
+        let tail = || {
+            let t = std::fs::read_to_string(&error_log).unwrap_or_default();
+            t.lines().rev().take(5).collect::<Vec<_>>().join(" | ")
+        };
         if let Err(e) = result {
-            println!("FAIL soak after {actions} actions: {e}");
+            println!(
+                "FAIL soak after {actions} actions ({opened} opens): {e}; error.log: {}",
+                tail()
+            );
             return 1;
         }
         actions += 1;
         if !s.running() {
-            println!("FAIL soak: MediaForm exited after {actions} actions");
+            println!(
+                "FAIL soak: MediaForm exited after {actions} actions ({opened} opens); error.log: {}",
+                tail()
+            );
             return 1;
         }
         std::thread::sleep(Duration::from_millis(if opens.is_some() {
@@ -1201,6 +1242,24 @@ pub fn soak(args: &[String]) -> i32 {
         end.3 as i64 - base.3 as i64,
     );
     let errors = std::fs::metadata(&error_log).map(|m| m.len()).unwrap_or(0);
+    if every {
+        // G1.4: the debug assertion of plans/01-engine.md §6.4 never fires and the app survives every file.
+        // Failed files are expected to be logged; the log is shown, not held against the run.
+        let text = std::fs::read_to_string(&error_log).unwrap_or_default();
+        let fired = text.contains("blocking engine call");
+        println!(
+            "{} every file: {opened} opens of {} files in {:.0} s, MediaForm still running; D8 assertion {}; error.log {} lines",
+            if fired { "FAIL" } else { "PASS" },
+            files.len(),
+            t0.elapsed().as_secs_f64(),
+            if fired { "FIRED" } else { "never fired" },
+            text.lines().count()
+        );
+        for l in text.lines().take(12) {
+            println!("  {l}");
+        }
+        return if fired { 1 } else { 0 };
+    }
     let ok = grew <= 5.0 && dh.abs() <= 8 && dg.abs() <= 8 && du.abs() <= 8 && errors == 0;
     println!(
         "{} soak: {actions} actions, {opened} opens in {:.0} s; after warm-up: private bytes {grew:+.1} MB, handles {dh:+}, GDI {dg:+}, USER {du:+}; error.log {} bytes",
