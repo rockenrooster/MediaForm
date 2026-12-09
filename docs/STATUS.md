@@ -57,7 +57,8 @@ M7 4/4 local, release 4/5 (the key); every milestone also has its owner-judged l
   release (`scripts\release.ps1`; G7.4).
 - **M6** own engine build: needs a Linux build environment (O7).
 - **Demo 1** (sound, lip-sync, look and feel, icon) and **demo 2** (mini player, thumbnails, audio view, motion,
-  taskbar buttons and jump list); the looks checklists (G2.4, G3.4, G5.5).
+  taskbar buttons and jump list); the looks checklists (G2.4, G3.4, G5.5): captures and the checklist, with the lines
+  automated cases already measure marked, are in `scoreboard\2026-12-09-looks-320a88e\checklist.md`.
 - **Robustness rows that need a person** (G7.6): driver reset, a too-old engine, the panic message on screen, a pulled
   drive, an unplugged monitor, sleep/lock/remote desktop, a slow network share.
 - The Windows 11 Media Player app cannot be installed here (DEC-013); VLC stands in for the head-to-head.
