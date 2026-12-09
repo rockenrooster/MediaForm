@@ -34,7 +34,8 @@ Files without a picture show their cover (or a music note) with title, artist an
 
 Settings → **Register MediaForm for media files** adds MediaForm to Windows' list of players. Windows then asks, or
 choose it under **Choose defaults in Windows Settings**. MediaForm never makes itself the default. **Remove
-registration** takes everything back out exactly.
+registration** takes everything back out exactly. If you move a portable copy to another folder, it registers its new
+place by itself the next time it plays something.
 
 ## Updates
 
@@ -46,3 +47,6 @@ MediaForm's signature before it runs, and playback continues where it was afterw
 
 Settings, resume positions and logs: `%APPDATA%\MediaForm`. Screenshots: `Pictures\MediaForm`. The program:
 `%LOCALAPPDATA%\Programs\MediaForm` (installer) or any folder (portable zip). Uninstalling leaves your settings.
+
+If MediaForm ever stops because of an internal error, it says so and names the file with the details
+(`%APPDATA%\MediaForm\logs\error.log`); nothing is sent anywhere.

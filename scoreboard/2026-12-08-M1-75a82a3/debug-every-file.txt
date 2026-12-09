@@ -1,0 +1,1 @@
+PASS every file: 146 opens of 146 files in 18 s, MediaForm still running; D8 assertion never fired; error.log 0 lines

@@ -59,6 +59,12 @@ try {
         $m = $R.Lines | Select-String -Pattern $Pattern | Select-Object -Last 1
         if ($m) { $m.Line.Trim() } else { "(no result line; exit $($R.Exit))" }
     }
+    # cargo test prints one result line per test binary; the sum is the meaningful figure.
+    function Get-TestTotal($R) {
+        $p = 0; $f = 0
+        foreach ($m in ($R.Lines | Select-String 'test result: \w+\. (\d+) passed; (\d+) failed')) { $p += [int]$m.Matches[0].Groups[1].Value; $f += [int]$m.Matches[0].Groups[2].Value }
+        "$p tests passed, $f failed"
+    }
     function Get-Median([double[]]$Values) {
         if ($Values.Count -eq 0) { return [double]::NaN }
         $s = $Values | Sort-Object
@@ -168,7 +174,7 @@ try {
                 $r = Invoke-Step "fuzz-seed-$seed" { & $mfcheck fuzz --seconds 300 --seed $seed }
                 [pscustomobject]@{ Seed = $seed; Exit = $r.Exit; Line = (Get-Line $r '^(PASS|FAIL) fuzz') }
             }
-            $measured = "cargo test -p mf-core: $(Get-Line $t 'test result:' ) | " + (($seeds | ForEach-Object { $_.Line }) -join " | ")
+            $measured = "cargo test -p mf-core: $(Get-TestTotal $t) | " + (($seeds | ForEach-Object { $_.Line }) -join " | ")
             Add-Gate "G1.2" "reducer tests pass; fuzz invariants hold for seeds 1-3 (handles +-16, private bytes +30 MB, no crash or hang)" $measured (V ($t.Exit -eq 0 -and @($seeds | Where-Object { $_.Exit -ne 0 }).Count -eq 0))
 
             Add-CaseGate "G1.3" "natural-order folder queue; queue ends; several files open as exactly that set; 10-minute file resumes within 1 s, 2-minute file does not" "ui-g1.3" @("04", "16", "25", "26", "27", "28") | Out-Null
@@ -188,7 +194,7 @@ try {
         "M3" {
             Add-CaseGate "G3.1" "tracks and subtitles through the interface; an external subtitle dropped on the window is added and shown" "ui-g3.1" @("19", "20") | Out-Null
             Add-CaseGate "G3.2" "queue sheet: play, remove, clear, loop, shuffle; rows match the engine's playlist" "ui-g3.2" @("21") | Out-Null
-            Add-CaseGate "G3.3" "every setting applies at once and survives a restart; a corrupt settings file falls back to defaults" "ui-g3.3" @("22", "23") | Out-Null
+            Add-CaseGate "G3.3" "every setting applies at once and survives a restart; a corrupt settings file falls back to defaults" "ui-g3.3" @("22", "23", "35") | Out-Null
             Add-Gate "G3.4" "the looks checklist for flyouts, sheets and the audio view" "owner: demo 1" "owner"
         }
         "M4" {
@@ -200,10 +206,10 @@ try {
             Add-Gate "G4.1" "twenty launches make one queue of exactly those files; separate windows with the setting off; B4: forwarding process <= 30 ms, hand-over to first frame <= 250 ms" ("{0}; process lifetime worst median {1:N1} ms; first frame worst {2:N1} ms" -f (Get-Line $r '^ui: '), $worstLife, $worstFf) (V ($r.Exit -eq 0 -and $life.Count -gt 0 -and $worstLife -le 30 -and $ff.Count -gt 0 -and $worstFf -le 250))
             $p = Invoke-Step "smtc-probe" { & $mfcheck smtc-probe }
             Add-Gate "G4.2" "the media overlay shows the session, title, artist and status, and pauses and resumes through it" (Get-Line $p '(PASS|FAIL)') (V ($p.Exit -eq 0))
-            $f = Invoke-Step "filetypes" { pwsh -NoProfile -File scripts\test-filetypes.ps1 }
+            $f = Invoke-Step "filetypes" { pwsh -NoProfile -File scripts\test-filetypes.ps1 -Exe (Join-Path $root "target\release\MediaForm.exe") }
             Add-Gate "G4.3" "--register then --unregister restores the touched keys exactly; listed as a handler; UserChoice untouched" (Get-Line $f '(PASS|FAIL)') (V ($f.Exit -eq 0))
             $t = Invoke-Step "cargo-test-power" { cargo test -p mf-core power }
-            Add-Gate "G4.4" "power-state unit tests; taskbar buttons and jump list checked by the owner" ((Get-Line $t 'test result:') + "; owner: demo 2") "owner"
+            Add-Gate "G4.4" "power-state unit tests; taskbar buttons and jump list checked by the owner" ((Get-TestTotal $t) + "; owner: demo 2") "owner"
         }
         "M5" {
             Add-CaseGate "G5.1" "mini player: in and out by key, button and double-click; playback continues; topmost requested; aspect kept; placement restored" "ui-g5.1" @("24") | Out-Null
