@@ -26,12 +26,19 @@ $dll = Join-Path $root "engine\bin\libmpv-2.dll"
 if (-not (Test-Path $dll)) { throw "The engine is missing: run scripts\fetch-engine.ps1 first." }
 if ((Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant() -ne $lock.dll.sha256) { throw "engine\bin\libmpv-2.dll does not match engine.lock.json" }
 
+# The distributed program is built in its own target folder with the build machine's paths rewritten, so panic
+# locations name `cargo\…` and `mediaform\…` instead of a user profile (plan rule 9, gate G7.5). The prefixes are
+# computed here, never committed; `--config` adds them to .cargo\config.toml's flags (the static C runtime) instead
+# of replacing them, as RUSTFLAGS would. The last matching prefix wins in rustc, so the most specific comes last.
+$distTarget = Join-Path $root "target\dist"
 if (-not $SkipBuild) {
     $env:CARGO_INCREMENTAL = "0"
-    & cargo build --release -p mf-app
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+    $remap = @("$($env:USERPROFILE)=home", "$root=mediaform", "$cargoHome=cargo") | ForEach-Object { "'--remap-path-prefix=$_'" }
+    & cargo build --release -p mf-app --target-dir $distTarget --config "target.x86_64-pc-windows-msvc.rustflags=[$($remap -join ', ')]"
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 }
-$exe = Join-Path $root "target\release\MediaForm.exe"
+$exe = Join-Path $distTarget "release\MediaForm.exe"
 
 # The C runtime must be linked statically: no vcruntime, msvcp or universal-CRT imports (PLAN §3).
 function Get-PeImports([string]$path) {

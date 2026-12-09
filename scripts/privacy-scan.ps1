@@ -31,16 +31,21 @@ $emailPattern = '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}
 $allowFile = Join-Path $PSScriptRoot "privacy-allowlist.txt"
 $allow = if (Test-Path $allowFile) { Get-Content $allowFile | Where-Object { $_ -and -not $_.StartsWith('#') } } else { @() }
 
-function Test-Text([string]$text, [string]$label) {
+function Test-Text([string]$text, [string]$label, [switch]$ThirdParty) {
     $found = @()
     foreach ($p in $patterns) {
         foreach ($m in [regex]::Matches($text, $p)) { $found += "$label : personal pattern near '" + $m.Value.Substring(0, [Math]::Min(3, $m.Value.Length)) + "…'" }
     }
-    foreach ($m in [regex]::Matches($text, $emailPattern)) {
-        if ($allow -notcontains $m.Value.ToLowerInvariant()) { $found += "$label : e-mail address '$($m.Value)'" }
+    # Upstream binaries carry their authors' public addresses; only this PC's patterns are looked for in them.
+    if (-not $ThirdParty) {
+        foreach ($m in [regex]::Matches($text, $emailPattern)) {
+            if ($allow -notcontains $m.Value.ToLowerInvariant()) { $found += "$label : e-mail address '$($m.Value)'" }
+        }
     }
     return $found
 }
+# The pinned engine (verified by its hash in engine\engine.lock.json) is third-party code.
+$engineHash = try { (Get-Content (Join-Path $root "engine\engine.lock.json") -Raw | ConvertFrom-Json).dll.sha256 } catch { "" }
 
 $problems = @()
 if ($History) {
@@ -56,8 +61,9 @@ if ($History) {
     foreach ($dir in ($Binaries -split ',')) {
         foreach ($f in Get-ChildItem $dir -Recurse -File) {
             $bytes = [IO.File]::ReadAllBytes($f.FullName)
-            $problems += Test-Text ([Text.Encoding]::ASCII.GetString($bytes)) $f.FullName
-            $problems += Test-Text ([Text.Encoding]::Unicode.GetString($bytes)) "$($f.FullName) (UTF-16)"
+            $third = $f.Name -eq "libmpv-2.dll" -and $engineHash -and ((Get-FileHash $f.FullName -Algorithm SHA256).Hash -eq $engineHash)
+            $problems += Test-Text ([Text.Encoding]::ASCII.GetString($bytes)) $f.FullName -ThirdParty:$third
+            $problems += Test-Text ([Text.Encoding]::Unicode.GetString($bytes)) "$($f.FullName) (UTF-16)" -ThirdParty:$third
         }
     }
 } else {

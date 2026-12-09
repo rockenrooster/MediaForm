@@ -30,10 +30,14 @@ measured value and verdict. `scripts\gate.ps1 <Mn>` makes them.
 
 ## Measured against budgets (release build, off-screen)
 
-See the newest M2 and M5 entries in `scoreboard\SUMMARY.md` for the full table. From the first gate runs: B1 37 ms,
-B2 240 ms (floor 315, VLC 669), B4 16 ms / 24 ms, B5 46 ms/s (floor 54), B6 and B7 0.04 ms/s, B9 0 and 0 frames
-dropped (DEC-031), B13 ~40 ms and +57 MB, B14 0.82 MB: pass. **B3** cold start 394 ms against 375 (DEC-031), **B8**
-memory (DEC-022) and **B12** soak (DEC-032): fail, with the owner.
+See the newest M2 and M5 entries in `scoreboard\SUMMARY.md` for the full table. Pass: B1 32 ms; B2 225 ms (floor
+298, VLC 571); B4 16 ms / 31 ms; B5 36 ms/s (floor 43); B6 and B7 0.04 ms/s; B9 0 and 0 frames dropped (DEC-031);
+B10 worst flush 1.7 ms, input 1.4 ms and B11 5.3 MB (DEC-033); B13 ~40 ms and +57 MB; B14 0.82 MB. Fail, with the
+owner: **B3** cold start 378–538 ms against floor + 60 (DEC-031), **B8** memory (DEC-022), **B12** soaks: 10 min
++188 MB, 30 min +67 MB, 200 opens +65 MB, handles flat (DEC-032).
+
+Gate runs: M1 3/4 (G1.2), M2 (re-run after DEC-033), M3 3/3, M4 3/3, M5 10/16 (B3, B8, the G5.4 soaks, G5.3 which needs
+every budget green, and B10/B11 measured before DEC-033's fix); every milestone also has its owner-judged looks or demo gates.
 
 ## Waiting for the owner
 

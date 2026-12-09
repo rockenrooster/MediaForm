@@ -238,14 +238,23 @@ try {
             $port = Join-Path ([IO.Path]::GetTempPath()) "MediaForm portable Ünï 测试"
             Remove-Item $port -Recurse -Force -ErrorAction SilentlyContinue
             Copy-Item (Join-Path $root "dist\win-x64") $port -Recurse
+            # The copy must use its own engine: the gate's engine folder is hidden from it.
+            $savedEngine = $env:MEDIAFORM_ENGINE_DIR
+            Remove-Item Env:MEDIAFORM_ENGINE_DIR -ErrorAction SilentlyContinue
             try {
-                $sc = Invoke-Step "portable-self-check" { & (Join-Path $port "MediaForm.exe") --self-check }
+                # A GUI program: wait for it explicitly and collect what it prints.
+                $scOut = Join-Path ([IO.Path]::GetTempPath()) "mediaform-self-check.txt"
+                $scP = Start-Process (Join-Path $port "MediaForm.exe") -ArgumentList "--self-check" -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $scOut
+                $scText = (Get-Content $scOut -Raw -ErrorAction SilentlyContinue)
+                Remove-Item $scOut -ErrorAction SilentlyContinue
+                Save-Raw "portable-self-check.txt" ("exit $($scP.ExitCode)`n$scText")
                 $magenta = Join-Path $perf "startup-magenta-1080p30-h264.mp4"
                 $pl = Invoke-Step "portable-play" { & $mfcheck firstframe --runs 1 --env MEDIAFORM_DEV=portable --env MEDIAFORM_DEV_OFFSCREEN=1 -- (Join-Path $port "MediaForm.exe") $magenta }
                 $drive = (Split-Path $port -Qualifier) -ne (Split-Path $root -Qualifier)
                 $ff = Get-Line $pl 'first_frame_ms='
-                Add-Gate "G7.2" "the portable folder on another drive, in a path with spaces and non-ASCII characters, passes --self-check and plays a clip" ("other drive: $drive; " + (Get-Line $sc 'self-check|engine') + "; $ff") (V ($drive -and $sc.Exit -eq 0 -and $ff -match 'first_frame_ms=[0-9]'))
+                Add-Gate "G7.2" "the portable folder on another drive, in a path with spaces and non-ASCII characters, passes --self-check and plays a clip with its own engine" ("other drive: $drive; self-check exit $($scP.ExitCode): $("$scText".Trim()); $ff") (V ($drive -and $scP.ExitCode -eq 0 -and $ff -match 'first_frame_ms=[0-9]'))
             } finally {
+                if ($savedEngine) { $env:MEDIAFORM_ENGINE_DIR = $savedEngine }
                 Remove-Item $port -Recurse -Force -ErrorAction SilentlyContinue
                 Remove-Item (Join-Path $env:APPDATA "MediaForm.portable"), (Join-Path $env:LOCALAPPDATA "MediaForm.portable") -Recurse -Force -ErrorAction SilentlyContinue
             }

@@ -1,0 +1,5 @@
+first_frame_ms=397.7 capture_ms=11.2
+first_frame_ms=397.9 capture_ms=10.0
+first_frame_ms=393.8 capture_ms=11.5
+first_frame_ms=374.0 capture_ms=12.4
+first_frame_ms=375.1 capture_ms=11.4
