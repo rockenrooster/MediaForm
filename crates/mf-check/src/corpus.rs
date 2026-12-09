@@ -73,6 +73,9 @@ struct Expect {
     partial: Option<bool>,
     /// Variable frame rate: the frame count is not compared with a container rate.
     variable_rate: Option<bool>,
+    /// The format stores no duration (a raw elementary stream), so the engine's figure is an estimate: it must exist,
+    /// and the frame count is held to the real duration instead.
+    duration_estimated: Option<bool>,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -440,11 +443,20 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0);
     let partial = e.partial == Some(true);
-    checks.add(
-        "duration",
-        partial || (duration - want_duration).abs() <= 0.2,
-        format!("{duration:.3}s"),
-    );
+    let estimated = e.duration_estimated == Some(true);
+    if estimated {
+        checks.add(
+            "duration (an estimate)",
+            duration > 0.0,
+            format!("{duration:.3}s; the format stores none"),
+        );
+    } else {
+        checks.add(
+            "duration",
+            partial || (duration - want_duration).abs() <= 0.2,
+            format!("{duration:.3}s"),
+        );
+    }
     let tracks = h.get_property("track-list").unwrap_or_default();
     let (nv, na, ns) = (
         count_tracks(&tracks, "video"),
@@ -665,7 +677,7 @@ fn check_play(row: &RowSpec, path: &Path, hw: bool, checks: &mut Checks) {
     );
     if real_video && fps > 0.0 && !partial && e.variable_rate != Some(true) {
         let rendered = renderer.frames() - start_frames;
-        let expected = duration * fps;
+        let expected = if estimated { want_duration } else { duration } * fps;
         checks.add(
             "frames",
             rendered as f64 >= 0.9 * expected - 1.0,

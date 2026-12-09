@@ -793,6 +793,96 @@
       "class": "fail",
       "size": 55677,
       "sha256": "9c15389638966a7dfdf5fceb773d8ab862798f9885dcbb936225752911253712"
+    },
+    "ext-f4v": {
+      "file": "ext/h264.f4v",
+      "class": "play",
+      "size": 55661,
+      "sha256": "cac6d2eb24b312959bff215cca4b4d0418050a5602f6b41d8e2f294b6c63b314"
+    },
+    "ext-m1v": {
+      "file": "ext/mpeg1.m1v",
+      "class": "play",
+      "size": 15936,
+      "sha256": "82738ecb1fb38ebbc1cf3dd4319efe66af28946ea3b6d5494c6119d973457347"
+    },
+    "ext-m2v": {
+      "file": "ext/mpeg2.m2v",
+      "class": "play",
+      "size": 16866,
+      "sha256": "d747410e877f2fcf6225310f2bdcee28747f7f7019496bec88dab467eadf0af0"
+    },
+    "ext-m2ts": {
+      "file": "ext/h264.m2ts",
+      "class": "play",
+      "size": 110592,
+      "sha256": "0ff018d828b80058f93e540255421471cac4f44ae9142e5d40df9bb4157efdc2"
+    },
+    "ext-mts": {
+      "file": "ext/h264.mts",
+      "class": "play",
+      "size": 103588,
+      "sha256": "3cd8ceef35dd310c2d652d659fd3eed53ce78f543faca8681a6a4f91dd42d35e"
+    },
+    "ext-ogm": {
+      "file": "ext/theora.ogm",
+      "class": "play",
+      "size": 26685,
+      "sha256": "0c966b26f7f3e9f7c2195f26e0438b41d819248628f09fbfcd8ed7177107fb51"
+    },
+    "ext-3g2": {
+      "file": "ext/h264.3g2",
+      "class": "play",
+      "size": 55540,
+      "sha256": "be188aa962ff277a12c354b84fdf15ae6c9ac34a8b0abf61d0754adc18ed22e1"
+    },
+    "ext-divx": {
+      "file": "ext/mpeg4.divx",
+      "class": "play",
+      "size": 77394,
+      "sha256": "7358ec8c0659209878712cab538ddf1541a5d0bd21191d97e7b106054b3236d2"
+    },
+    "ext-nut": {
+      "file": "ext/h264.nut",
+      "class": "play",
+      "size": 53362,
+      "sha256": "97b377c101da69a8dab1b615fbdd80278ee85b193d23dd3e4abfd4e3730caf6c"
+    },
+    "ext-wtv": {
+      "file": "ext/mpeg2.wtv",
+      "class": "play",
+      "size": 217088,
+      "sha256": "f16062399fc650614bca3be06e26c3749583ae5b963d2e8b1bc2a8d88a323283"
+    },
+    "ext-m4b": {
+      "file": "ext/book.m4b",
+      "class": "play",
+      "size": 49377,
+      "sha256": "db0307bce91b28091f01a6dd5d53812579dad062f9a6cc6860c4b2bc8f94d965"
+    },
+    "ext-aif": {
+      "file": "ext/stereo.aif",
+      "class": "play",
+      "size": 576054,
+      "sha256": "0304a18a48623e2ccf820a4d9248b3dda4d0f55749ebbbc051cb60d8a0d71760"
+    },
+    "ext-spx": {
+      "file": "ext/speex.spx",
+      "class": "play",
+      "size": 10921,
+      "sha256": "8d3743cd2ed496c9c346f17f5152403817da59bec034355abfb53ed75ae6d011"
+    },
+    "ext-mpeg": {
+      "file": "ext/mpeg2.mpeg",
+      "class": "play",
+      "size": 165888,
+      "sha256": "d385a68d4f63cff653673af63b6da8844a82a2e847aa9e05d292e46aeff00f44"
+    },
+    "ext-mlp": {
+      "file": "ext/stereo.mlp",
+      "class": "play",
+      "size": 166950,
+      "sha256": "0ed7e8999f750aef16edf45211d1fc4411ed27b9e6fb34ff4a49112a2d1c114f"
     }
   }
 }

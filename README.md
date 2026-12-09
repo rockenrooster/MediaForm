@@ -56,10 +56,24 @@ Inno Setup 6 for the installer. From the repository root:
 ```powershell
 scripts\fetch-engine.ps1     # the pinned playback engine into engine\bin (fails closed on any mismatch)
 scripts\check.ps1            # format, lint, tests, privacy scan
-scripts\build.ps1 -Zip       # dist\win-x64 and the portable zip
+scripts\build.ps1 -Zip       # dist\win-x64 and the portable zip (-Installer: the setup; -Sign: its signed manifest)
+scripts\dev.ps1 clip.mkv     # build and run a development instance
 cargo run -p mf-check -- doctor
 cargo run -p mf-check -- ui run tests\ui    # the interface cases, off-screen and silent
 ```
+
+Measuring and testing (everything automated runs off-screen and silent):
+
+```powershell
+scripts\gate.ps1 M1          # a milestone's gates, written to scoreboard\<date>-M1-<commit>\
+tools\corpus\make-corpus.ps1 # the test files (needs ffmpeg), then: cargo run -p mf-check -- corpus [--hw]
+scripts\update-drill.ps1     # the updater end to end against a local stand-in for GitHub
+scripts\test-installer.ps1   # install, upgrade and uninstall, silently
+scripts\test-robustness.ps1  # engine missing, no GPU, a panic, bad settings
+```
+
+Releasing (the owner): `scripts\new-signing-key.ps1` once, then `scripts\release.ps1 -Version x.y.z.w`, which
+asks before it pushes; the tag starts `.github\workflows\release.yml`.
 
 ## Licence
 

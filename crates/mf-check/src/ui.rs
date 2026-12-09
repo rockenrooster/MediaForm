@@ -1050,7 +1050,9 @@ pub fn soak(args: &[String]) -> i32 {
                 }
             }
         }
-        for d in ["video", "audio", "tracks", "sidecar", "paths", "partial", "fail"] {
+        for d in [
+            "video", "audio", "tracks", "sidecar", "paths", "partial", "fail", "ext",
+        ] {
             walk(&corpus.join(d), &mut files);
         }
     } else {

@@ -1,0 +1,14 @@
+PASS engine missing: --self-check: 'self-check: The playback engine (libmpv-2.dll) was not found. Searched: %TEMP%\mediaform-robust\engine-missing; %TEMP%\mediaform-robust\engine-missing'; the window says: 'The playback engine (libmpv-2.dll) was not found. Searched: %TEMP%\mediaform-robust\engine-missing'; closed cleanly: True (exit 0)
+PASS engine truncated: --self-check: 'self-check: The playback engine could not be loaded (%TEMP%\mediaform-robust\engine-truncated\libmpv-2.dll, Windows error 193).'; the window says: 'The playback engine could not be loaded (%TEMP%\mediaform-robust\engine-truncated\libmpv-2.dll, Windows error 193).'; closed cleanly: True (exit 0)
+OWNER engine too old: needs an engine build older than client API 2.7; the loader refuses one with a sentence naming the file and both versions (mf-engine loader.rs)
+PASS no hardware device: played: True; interface on WARP: True; video on WARP: True
+PASS panic: ended by itself: True (exit 0xC0000409); error.log: 1796791235.101 [main] panic: panicked at crates\mf-app\src\app.rs:3878:21:
+MEDIAFORM_DEV_PANIC: the panic path, on purpose
+OWNER panic message box: an on-screen instance shows where error.log is; off-screen runs only log (to keep the desktop untouched)
+PASS settings unreadable or newer: ui: 2/2 cases passed
+OWNER GPU driver restarted while playing: needs a driver reset (TDR), which an unprivileged test cannot cause
+OWNER file deleted or drive removed while playing: the engine holds the file open without delete sharing, so a test cannot delete it; a USB drive pulled by hand
+OWNER monitor unplugged while fullscreen: needs the cable
+OWNER sleep and resume, lock and unlock, remote desktop: would interrupt the owner's session
+OWNER closing while loading a slow network file: needs a slow network share
+

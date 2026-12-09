@@ -218,3 +218,13 @@ making a new D3D11 device) matches the graphics driver's own retention measured 
 `mfcheck fuzz --churn`). MediaForm makes one video device per window and one per thumbnail session, not one per
 file. Remediation: two cycles done (the settling measurement; this diagnosis). The gate stays as the plan measures it
 and is reported as failing for seed 2; whether the replayed pass should be the measure is the owner's call.
+**DEC-030 — Every registered extension is covered or listed.** plans/03 §4.1 asks for a passing corpus row per
+extension in the file-type table, or a reason in `tools\corpus\unverified-extensions.md`. Sixteen rows were added
+(f4v, m1v, m2v, m2ts, mts, mpeg, ogm, 3g2, divx, nut, wtv, mlp, m4b, aif, spx and the like): 147 rows. Two
+oracle details follow the formats, not the results: raw elementary streams (`.m1v`, `.m2v`, `.mlp`) store no
+duration, so for them the engine's estimate (1.04 s and 0.81 s for 3 s files) must exist and the frame count is held
+to the real length (`duration_estimated`); and Speex is tested in mono, because its intensity stereo cannot keep a
+left and a right tone apart (the stereo file measured 0.49 against the 0.5 threshold). RealMedia (`.rm`, `.rmvb`,
+`.ra`) is listed instead of tested: FFmpeg's muxer writes files without a usable index or duration that FFmpeg's own
+demuxer cannot seek in, so they do not stand for real RealMedia files; `.ape`, `.tak`, `.mpc`, `.dsf` and `.dff` have
+no encoder. All of them stay registered; the owner's library scan (M8.2) checks real ones.

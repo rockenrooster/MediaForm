@@ -62,8 +62,20 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; AppUserModelID: 
 [Run]
 Filename: "{app}\{#ExeName}"; Parameters: "--register"; Flags: runhidden waituntilterminated; Tasks: filetypes; StatusMsg: "Registering file types..."
 Filename: "{app}\{#ExeName}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
-; After a silent install (the updater) MediaForm starts again and continues where playback was.
-Filename: "{app}\{#ExeName}"; Flags: nowait skipifnotsilent
+; After a silent install (the updater) MediaForm starts again and continues where playback was. /NOLAUNCH (for
+; deployment tools and the installer test) leaves it closed.
+Filename: "{app}\{#ExeName}"; Flags: nowait skipifnotsilent; Check: LaunchAfterSilentInstall
+
+[Code]
+function LaunchAfterSilentInstall: Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/NOLAUNCH') = 0 then
+      Result := False;
+end;
 
 [UninstallRun]
 Filename: "{app}\{#ExeName}"; Parameters: "--unregister"; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterFileTypes"

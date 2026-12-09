@@ -146,6 +146,22 @@
 
     { "id": "partial-mkv", "file": "partial/cut-at-60.mkv", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac"], "truncate": 0.6, "expect": { "hw": "d3d11va", "partial": true } },
     { "id": "mp4-cut-before-index", "file": "fail/cut-before-index.mp4", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac"], "truncate": 0.5, "class": "fail" },
-    { "id": "locked-file", "file": "fail/locked.mp4", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac"], "lock": true, "class": "fail" }
+    { "id": "locked-file", "file": "fail/locked.mp4", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac"], "lock": true, "class": "fail" },
+
+    { "id": "ext-f4v", "file": "ext/h264.f4v", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac"], "expect": { "hw": "d3d11va" } },
+    { "id": "ext-m1v", "file": "ext/mpeg1.m1v", "kind": "custom", "args": ["-f", "lavfi", "-i", "$V", "-c:v", "mpeg1video", "-q:v", "2", "-g", "25", "-t", "3"], "expect": { "audio": false, "hw": "no", "duration_estimated": true, "why": "a raw elementary stream stores no duration; the engine estimates one from the bit rate (DEC-030)" } },
+    { "id": "ext-m2v", "file": "ext/mpeg2.m2v", "kind": "custom", "args": ["-f", "lavfi", "-i", "$V", "-c:v", "mpeg2video", "-q:v", "2", "-g", "25", "-t", "3"], "expect": { "audio": false, "hw": "no", "duration_estimated": true, "why": "a raw elementary stream stores no duration; the engine estimates one from the bit rate (DEC-030)" } },
+    { "id": "ext-m2ts", "file": "ext/h264.m2ts", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "ac3"], "expect": { "hw": "d3d11va" } },
+    { "id": "ext-mts", "file": "ext/h264.mts", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "ac3"], "expect": { "hw": "d3d11va" } },
+    { "id": "ext-ogm", "file": "ext/theora.ogm", "kind": "av", "v": ["-c:v", "libtheora", "-pix_fmt", "yuv420p", "-q:v", "8"], "a": ["-c:a", "libvorbis", "-f", "ogg"], "expect": { "hw": "no" } },
+    { "id": "ext-3g2", "file": "ext/h264.3g2", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac"], "expect": { "hw": "d3d11va" } },
+    { "id": "ext-divx", "file": "ext/mpeg4.divx", "kind": "av", "v": ["-c:v", "mpeg4", "-vtag", "DIVX", "-q:v", "2"], "a": ["-c:a", "libmp3lame", "-f", "avi"], "expect": { "hw": "no" } },
+    { "id": "ext-nut", "file": "ext/h264.nut", "kind": "av", "v": ["-c:v", "libx264", "-pix_fmt", "yuv420p"], "a": ["-c:a", "aac"], "expect": { "hw": "d3d11va" } },
+    { "id": "ext-wtv", "file": "ext/mpeg2.wtv", "kind": "av", "v": ["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-q:v", "2"], "a": ["-c:a", "mp2"], "expect": { "hw": "no" } },
+    { "id": "ext-mpeg", "file": "ext/mpeg2.mpeg", "kind": "av", "v": ["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-q:v", "2"], "a": ["-c:a", "mp2"], "expect": { "hw": "no" } },
+    { "id": "ext-mlp", "file": "ext/stereo.mlp", "kind": "a", "a": ["-c:a", "mlp"], "expect": { "video": false, "duration_estimated": true, "why": "a raw elementary stream stores no duration; the engine estimates one from the bit rate (DEC-030)" } },
+    { "id": "ext-m4b", "file": "ext/book.m4b", "kind": "a", "a": ["-c:a", "aac"], "expect": { "video": false } },
+    { "id": "ext-aif", "file": "ext/stereo.aif", "kind": "a", "a": ["-c:a", "pcm_s16be"], "expect": { "video": false } },
+    { "id": "ext-spx", "file": "ext/speex.spx", "kind": "custom", "args": ["-f", "lavfi", "-i", "$A1", "-ac", "1", "-ar", "16000", "-c:a", "libspeex", "-t", "3"], "expect": { "video": false, "mono": true, "channels": 1, "why": "Speex is a speech codec whose stereo is intensity stereo, which cannot keep two tones apart; mono is its normal use" } }
   ]
 }

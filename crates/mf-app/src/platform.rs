@@ -552,6 +552,18 @@ pub fn unregister() -> String {
     "MediaForm's file-type registration was removed".into()
 }
 
+/// Self-repair (plans/03-platform-release.md §4.2): when the registration names another program file that no longer
+/// exists (a portable copy was moved), register this one again, quietly. A registration of a copy that still exists
+/// elsewhere is left alone: the user chose it. Returns what was done, for the log.
+pub fn repair_if_moved() -> Option<String> {
+    let registered = reg_string(HKEY_CURRENT_USER, OUR_KEY, "RegisteredExe")?;
+    let me = exe_path();
+    if me.is_empty() || registered.eq_ignore_ascii_case(&me) || std::path::Path::new(&registered).exists() {
+        return None;
+    }
+    Some(format!("file types: the registered copy moved; {}", register()))
+}
+
 pub fn registration_status() -> String {
     match reg_string(HKEY_CURRENT_USER, OUR_KEY, "RegisteredExe") {
         Some(p) if p.eq_ignore_ascii_case(&exe_path()) => {

@@ -60,4 +60,24 @@ exactly); updater (`updates.rs` over `mf_core::update`).
 `scripts\check.ps1` (fmt, clippy, tests, privacy scan) before every commit. `mfcheck corpus` runs every corpus row
 through the oracles; `mfcheck ui run tests\ui` drives an off-screen, silent development instance through JSON cases
 by posted input and its state dump; `mfcheck fuzz` hammers the engine; `tools\measure\baselines.ps1` compares
-start-up, CPU and memory with the mpv floor and VLC, all off-screen and silent (DEC-011, DEC-023).
+start-up, CPU and memory with the mpv floor and VLC, all off-screen and silent (DEC-011, DEC-023). `scripts\gate.ps1`
+runs a milestone's gates into a scoreboard entry. `scripts\update-drill.ps1` installs a build into a temporary folder
+and updates it from `mfcheck update-host` (DEC-027); `scripts\test-installer.ps1` and `scripts\test-robustness.ps1`
+cover the installer and the failure paths.
+
+Development instances (`MEDIAFORM_DEV=<name>`) have their own folders and single-instance slot and never touch the
+registry or check for updates. Switches that only they honour:
+
+| Switch | Effect |
+|---|---|
+| `MEDIAFORM_DEV_OFFSCREEN=1` | the window lives beyond every monitor and never takes focus (DEC-011) |
+| `MEDIAFORM_DEV_AUDIO=1` | real audio output (off-screen instances are otherwise silent, DEC-023) |
+| `MEDIAFORM_DEV_DPI`, `MEDIAFORM_DEV_HC` | a display scale; high-contrast colours |
+| `MEDIAFORM_DEV_NO_UI=1` | no interface device (memory diagnosis, DEC-022) |
+| `MEDIAFORM_DEV_ENGINE_LOG=<level>` | more of the engine's log |
+| `MEDIAFORM_DEV_UPDATE_URL`, `MEDIAFORM_DEV_UPDATE_KEY` | the update drill's host (`http://127.0.0.1:<port>`) and public key |
+| `MEDIAFORM_DEV_FORCE_WARP=1` | both D3D11 devices on WARP, as on a PC without a usable GPU |
+| `MEDIAFORM_DEV_PANIC=1` | a panic shortly after start, to test the panic path |
+| `--update-now` | check, download and install without a window (the drill) |
+
+`MEDIAFORM_BUILD_VERSION` overrides `VERSION` at build time; only the drill's N+1 build uses it.

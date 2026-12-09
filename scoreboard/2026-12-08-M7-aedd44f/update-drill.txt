@@ -1,0 +1,10 @@
+PASS 7 dev instance, no override: update-now: update: stands down (no drill host); requests to the host: 0
+PASS 5 older version: check: MediaForm is up to date. (current 0.1.0.0, latest 0.0.0.1, can_download false, can_install false)
+PASS 2 manifest changed: check: An update was found, but it could not be verified: the manifest signature is invalid. (current 0.1.0.0, latest 0.1.0.1, can_download false, can_install false); installer requests: 0
+PASS 4 another key: check: An update was found, but it could not be verified: the manifest signature is invalid. (current 0.1.0.0, latest 0.1.0.1, can_download false, can_install false); installer requests: 0
+PASS 3 installer changed: check: MediaForm 0.1.0.1 is available. (current 0.1.0.0, latest 0.1.0.1, can_download true, can_install true) / download: The downloaded installer does not match the signed manifest.; files left in updates: 0
+PASS 6 interrupted download: partial file seen: True; left by the killed process: True; removed by the next start: True (the retry is scenario 1)
+PASS 1 update N to N+1: relaunched: True; --version: MediaForm 0.1.0.1; 5.1 s from the request to the continued picture
+PASS 8 settings, resume, continue: resume entries kept: True (8 before); volume 37 -> 37; continued: playing-b at 120.8 s
+PASS clean-up: uninstall entry removed: True; program folder removed: True
+

@@ -1414,6 +1414,14 @@ impl App {
                     }
                     if !self.first_frame_logged {
                         self.first_frame_logged = true;
+                        // A moved portable copy registers itself again (plans/03 §4.2); never a development instance.
+                        if self.paths.dev.is_none() {
+                            std::thread::spawn(|| {
+                                if let Some(m) = crate::platform::repair_if_moved() {
+                                    mf_core::log::info(&m);
+                                }
+                            });
+                        }
                         if self.paths.dev.is_some() {
                             let (since, cpu, private_kb, ws_kb) = dev::process_now();
                             let at_ms = since - at.elapsed().as_secs_f64() * 1000.0;

@@ -51,4 +51,7 @@ scripts\gate.ps1 M1               # a milestone's full gate run, written to scor
 cargo run -p mf-check -- doctor   # engine and graphics facts, start-up timing breakdown
 cargo run -p mf-check -- corpus   # every test file through every oracle
 scripts\build.ps1 -Zip            # dist\win-x64 and the portable zip
+scripts\update-drill.ps1          # G7.1; scripts\test-installer.ps1 G7.3; scripts\test-robustness.ps1 G7.6
 ```
+
+`scripts\new-signing-key.ps1` and `scripts\release.ps1` are the owner's to run, never an agent's.
