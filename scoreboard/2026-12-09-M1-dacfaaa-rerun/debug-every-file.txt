@@ -1,0 +1,3 @@
+  samples during the run, after warm-up: too few points
+  reference state (normal window 1280×720, h264.mp4 paused, settled; lowest of 8): after warm-up 239.1 MB, at the end 239.1 MB
+PASS every file: 146 opens of 146 files in 27 s, MediaForm still running; D8 assertion never fired; error.log 0 lines

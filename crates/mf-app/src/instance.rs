@@ -17,8 +17,10 @@ use windows::core::{PCWSTR, w};
 
 use crate::msg;
 
-/// `dwData` of a hand-over: "MF" and a version.
-pub const IPC_MAGIC: usize = 0x4D46_1001;
+/// `dwData` of a hand-over: "MF" and a version. Version 2 carries the launching process's creation time.
+pub const IPC_MAGIC: usize = 0x4D46_1002;
+/// Version 1 (no creation time), still accepted from an older copy.
+const IPC_MAGIC_V1: usize = 0x4D46_1001;
 const FLAG_APPEND: u32 = 1;
 const MAX_BYTES: u32 = 1024 * 1024;
 
@@ -27,6 +29,27 @@ pub struct Forwarded {
     pub paths: Vec<String>,
     pub append: bool,
     pub at: Instant,
+    /// When the launching process was created (FILETIME ticks), if it said: bursts are grouped by when the
+    /// launches started, not by when their messages arrive (DEC-043).
+    pub created: Option<u64>,
+}
+
+/// This process's creation time in FILETIME ticks (100 ns since 1601), the clock hand-overs are grouped on.
+pub fn process_created() -> u64 {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let z = FILETIME::default();
+    let (mut c, mut e, mut k, mut u) = (z, z, z, z);
+    // SAFETY: out-pointers to locals.
+    let _ = unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
+    ((c.dwHighDateTime as u64) << 32) | c.dwLowDateTime as u64
+}
+
+/// The current time in FILETIME ticks.
+pub fn now_ticks() -> u64 {
+    // SAFETY: plain query.
+    let t = unsafe { windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime() };
+    ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64
 }
 
 thread_local! {
@@ -59,6 +82,16 @@ pub fn hand_over(dev: Option<&str>, files: &[String], append: bool) -> bool {
         return false;
     }
     let slot = slot_name(dev);
+    // Development instances: `MEDIAFORM_DEV_HANDOVER_DELAY_MS` holds this launch up before it hands over, as a busy
+    // PC can (tests/ui/38, DEC-043).
+    if dev.is_some() {
+        if let Some(ms) = std::env::var("MEDIAFORM_DEV_HANDOVER_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        {
+            std::thread::sleep(Duration::from_millis(ms.min(10_000)));
+        }
+    }
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         // SAFETY: looking up a message-only window by class and name.
@@ -85,7 +118,9 @@ pub fn hand_over(dev: Option<&str>, files: &[String], append: bool) -> bool {
 
 fn send(target: HWND, files: &[String], append: bool) -> bool {
     let flags = if append { FLAG_APPEND } else { 0 };
+    let created = process_created();
     let mut data: Vec<u16> = vec![(flags & 0xffff) as u16, (flags >> 16) as u16];
+    data.extend((0..4).map(|i| (created >> (16 * i)) as u16));
     for f in files {
         data.extend(f.encode_utf16());
         data.push(0);
@@ -117,8 +152,10 @@ fn send(target: HWND, files: &[String], append: bool) -> bool {
 
 /// Reads and checks a hand-over (plans/03-platform-release.md §1): magic, size, UTF-16, absolute paths.
 fn parse(cds: &COPYDATASTRUCT) -> Option<Forwarded> {
-    if cds.dwData != IPC_MAGIC
-        || cds.cbData < 6
+    let v2 = cds.dwData == IPC_MAGIC;
+    let header = if v2 { 6 } else { 2 };
+    if !(v2 || cds.dwData == IPC_MAGIC_V1)
+        || cds.cbData < (header as u32 + 1) * 2
         || cds.cbData > MAX_BYTES
         || !cds.cbData.is_multiple_of(2)
         || cds.lpData.is_null()
@@ -128,8 +165,9 @@ fn parse(cds: &COPYDATASTRUCT) -> Option<Forwarded> {
     // SAFETY: the system keeps the block valid for the duration of WM_COPYDATA; the size was checked.
     let words = unsafe { std::slice::from_raw_parts(cds.lpData as *const u16, cds.cbData as usize / 2) };
     let flags = words[0] as u32 | (words[1] as u32) << 16;
+    let created = v2.then(|| (0..4).fold(0u64, |a, i| a | (words[2 + i] as u64) << (16 * i)));
     let mut paths = Vec::new();
-    for part in words[2..].split(|c| *c == 0) {
+    for part in words[header..].split(|c| *c == 0) {
         if part.is_empty() {
             break;
         }
@@ -143,6 +181,7 @@ fn parse(cds: &COPYDATASTRUCT) -> Option<Forwarded> {
         paths,
         append: flags & FLAG_APPEND != 0,
         at: Instant::now(),
+        created,
     })
 }
 

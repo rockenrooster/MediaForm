@@ -8,7 +8,8 @@
 //! `move` / `click` / `dblclick` / `rclick` control-or-[x,y] (optional `at` [fx,fy] inside the control),
 //! `drag` control with `from` and `to` fractions, `key` "Ctrl+Shift+O", `wheel` control-or-[x,y] with
 //! `delta`, `shift`, `horizontal`, `drop` [files] with `append`, `size` [w,h] (client), `nc` "min" |
-//! "max" | "close", `shot` name, `close`, `restart`, `second-launch` [args].
+//! "max" | "close", `shot` name, `close`, `restart`, `second-launch` [args], `burst` [files] (one launch per
+//! file, all at once; `append`; `late` {"index", "ms"} holds one launch up before it hands over).
 //! Paths: `phase`, `counters.time-pos`, `queue_items.0`, `controls.<name>.<field>`. Expected: a value, or
 //! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`.
 //! Strings may use `{root}` and `{corpus}`.
@@ -778,13 +779,22 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             } else {
                 vec![args]
             };
+            // `late`: {"index": i, "ms": n} holds launch i up for n ms before it hands over (DEC-043).
+            let late = (
+                st["late"]["index"].as_u64().map(|i| i as usize),
+                st["late"]["ms"].as_u64().unwrap_or(0),
+            );
             let mut children = Vec::new();
-            for set in sets {
+            for (i, set) in sets.into_iter().enumerate() {
                 let mut cmd = Command::new(&env.exe);
                 cmd.args(&set)
                     .env("MEDIAFORM_DEV", INSTANCE)
                     .env("MEDIAFORM_DEV_OFFSCREEN", "1")
-                    .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"));
+                    .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"))
+                    .env_remove("MEDIAFORM_DEV_HANDOVER_DELAY_MS");
+                if late.0 == Some(i) {
+                    cmd.env("MEDIAFORM_DEV_HANDOVER_DELAY_MS", late.1.to_string());
+                }
                 children.push(cmd.spawn().map_err(|e| e.to_string())?);
             }
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -1060,12 +1070,14 @@ fn handle_count(c: &Child) -> u32 {
 
 /// `mfcheck ui soak --minutes N` (G2.5, G5.4): random opens, seeks, keys, fullscreen and resizes against an off-screen
 /// instance; samples private bytes, handles, GDI and USER objects. After the warm-up (200 opens of the set, DEC-040)
-/// private bytes may grow by at most 5 MB, the lowest of eight reference readings at each end (DEC-041), and the
-/// object counts stay within ±8; error.log stays empty.
+/// private bytes may grow by at most 5 MB, the lowest of five reference readings at each end (DEC-041, DEC-044), and
+/// the object counts stay within ±8; error.log stays empty. `--report`: no warm-up, one reading at each end, and only
+/// a clean finish is judged (the mixed-use soak, DEC-042).
 /// `--opens N` instead opens N files one after another, each waited for, and applies the same limits.
-/// Diagnoses: `--checkpoint N` (a reading every N opens, with private memory by allocation size; `MFCHECK_SIZES=1`
-/// lists the sizes), `--only window` (full screen and resizes only), `--hold N` (each reading held N seconds),
-/// `--warmup-opens N`.
+/// `--only window` (full screen and resizes) and `--only thumbs` (the seek bar's thumbnails) run one activity of mixed
+/// use alone: each settles to a level of its own, and B12 for mixed use is measured on them (DEC-042).
+/// Diagnoses: `--checkpoint N` (a reading every N opens, or N actions with `--only`, with private memory by
+/// allocation size; `MFCHECK_SIZES=1` lists the sizes), `--hold N` (each reading held N seconds), `--warmup-opens N`.
 pub fn soak(args: &[String]) -> i32 {
     let root = repo_root();
     let minutes: f64 = args
@@ -1171,6 +1183,8 @@ pub fn soak(args: &[String]) -> i32 {
         .and_then(|v| v.parse().ok())
         .filter(|n| *n > 0);
     let only_window = args.windows(2).any(|w| w[0] == "--only" && w[1] == "window");
+    let only_thumbs = args.windows(2).any(|w| w[0] == "--only" && w[1] == "thumbs");
+    const AWAY: usize = 200;
     let hold: u64 = args
         .iter()
         .position(|a| a == "--hold")
@@ -1221,8 +1235,12 @@ pub fn soak(args: &[String]) -> i32 {
     } else {
         minutes * 60.0
     };
-    // `--warmup-opens N` (default 200; none with --every, which has no memory verdict).
-    let warm_opens: usize = if every {
+    // `--report` (the mixed-use soak, DEC-042, DEC-044): no warm-up and one reading at each end; the verdict is
+    // that the run finished without a failed step, an exit or an error logged, and private bytes and objects are
+    // reported, not judged.
+    let report = args.iter().any(|a| a == "--report");
+    // `--warmup-opens N` (default 200; none with --every or --report, which have no memory verdict).
+    let warm_opens: usize = if every || (report && !args.iter().any(|a| a == "--warmup-opens")) {
         0
     } else {
         args.iter()
@@ -1337,43 +1355,8 @@ pub fn soak(args: &[String]) -> i32 {
                 &json!({ "wait": { "phase": { "not": "Loading" } }, "timeout": 8000 }),
             )
         });
-        // In the timed (mixed-use) soak the window takes its sizes too: video and interface buffers follow the
-        // window, and the first full screen alone costs about 65 MB once (DEC-040).
-        let mut r = r;
-        if r.is_ok() && opens.is_none() {
-            let sizes = [(1280, 720), (960, 540), (640, 400), (1600, 900)];
-            let (w, h) = sizes[i % sizes.len()];
-            s.set_client_size(w, h);
-            if i % 4 == 3 {
-                for mode in ["Fullscreen", "Normal"] {
-                    r = send_key(&s, "F").and_then(|_| {
-                        step(
-                            &env,
-                            "soak",
-                            &case,
-                            &mut s,
-                            &json!({ "wait": { "mode": mode }, "timeout": 3000 }),
-                        )
-                    });
-                    if r.is_err() {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(300));
-                }
-            }
-            // The thumbnail engine's first uses too (the pointer over the seek bar, as the run does).
-            if r.is_ok() && i % 4 == 1 {
-                let at = (next(100) as f64) / 100.0;
-                let _ = step(
-                    &env,
-                    "soak",
-                    &case,
-                    &mut s,
-                    &json!({ "move": "seek", "at": [at, 0.5] }),
-                );
-                std::thread::sleep(Duration::from_millis(400));
-            }
-        }
+        // A soak of one activity then warms up on that activity (below), which also covers what the window's
+        // sizes and full screen cost once (DEC-040, DEC-042).
         if let Err(e) = r {
             println!("FAIL soak: warm-up open {i}: {e}");
             return 1;
@@ -1381,16 +1364,16 @@ pub fn soak(args: &[String]) -> i32 {
         std::thread::sleep(Duration::from_millis(50));
     }
     // A set of reference readings (DEC-041): what the engine and the driver keep depends on the history of opens,
-    // within about ±8 MB and with no climb over 2000 opens, so one reading cannot tell +5 MB. Eight readings, ten
-    // random opens of the set apart, and the lowest is taken: a leak raises that floor, the history moves readings
-    // above it.
-    const READINGS: usize = 8;
+    // within about ±8 MB and with no climb over 2000 opens, so one reading cannot tell +5 MB. Five readings (eight
+    // until DEC-044 kept every soak within 5 minutes), ten random opens of the set apart, and the lowest is taken: a
+    // leak raises that floor, the history moves readings above it. A `--report` soak takes one.
+    let readings: usize = if report { 1 } else { 5 };
     let reading_set = |s: &mut Session,
                        next: &mut dyn FnMut(usize) -> usize,
                        label: &str|
      -> Result<(f64, u32, u32, u32), String> {
         let mut values = Vec::new();
-        for j in 0..READINGS {
+        for j in 0..readings {
             if j > 0 {
                 for _ in 0..10 {
                     let f = files[next(files.len())].clone();
@@ -1419,7 +1402,57 @@ pub fn soak(args: &[String]) -> i32 {
         let last = values[values.len() - 1];
         Ok((lowest, last.1, last.2, last.3))
     };
-    if !every {
+    // A soak of one activity warms up on it too: each activity holds a level of its own above the one the opens
+    // leave (DEC-042). The thumbnails reach theirs within 24 actions (547 MB from the first reading on); the window's
+    // sizes and full screen within about 120 (366, 420, 425, 431, 430, 431 MB every 40), so 160.
+    let activity_warm: u64 = if only_window {
+        160
+    } else if only_thumbs {
+        40
+    } else {
+        0
+    };
+    // The activity warms up on the file the run uses (the reference video), not on whatever the opens left: the
+    // window's one-time cost is paid at full screen with a picture, which an audio file has not.
+    if activity_warm > 0 {
+        // The thumbnails decode in software, and each format's first use costs once: a thumbnail of every file of
+        // the set first (a step of +20 MB otherwise, 252 → 275 MB).
+        if only_thumbs {
+            for f in &files {
+                let r = step(&env, "soak", &case, &mut s, &json!({ "drop": [f] }))
+                    .and_then(|_| {
+                        step(
+                            &env,
+                            "soak",
+                            &case,
+                            &mut s,
+                            &json!({ "wait": { "phase": { "not": "Loading" } }, "timeout": 8000 }),
+                        )
+                    })
+                    .and_then(|_| {
+                        step(
+                            &env,
+                            "soak",
+                            &case,
+                            &mut s,
+                            &json!({ "move": "seek", "at": [0.5, 0.5] }),
+                        )
+                        .or(Ok(()))
+                    });
+                if let Err(e) = r {
+                    println!("FAIL soak: {e}");
+                    return 1;
+                }
+                std::thread::sleep(Duration::from_millis(800));
+                let _ = step(&env, "soak", &case, &mut s, &json!({ "move": [200, 150] }));
+            }
+        }
+        if let Err(e) = settle(&mut s, &env) {
+            println!("FAIL soak: {e}");
+            return 1;
+        }
+    }
+    if !every && activity_warm == 0 {
         match reading_set(&mut s, &mut next, "after the warm-up") {
             Ok(v) => baseline = Some(v),
             Err(e) => {
@@ -1428,17 +1461,36 @@ pub fn soak(args: &[String]) -> i32 {
             }
         }
     }
-    let t0 = Instant::now();
+    let mut t0 = Instant::now();
     loop {
+        if !every && baseline.is_none() && actions >= activity_warm {
+            match reading_set(&mut s, &mut next, "after the warm-up") {
+                Ok(v) => baseline = Some(v),
+                Err(e) => {
+                    println!("FAIL soak: {e}");
+                    return 1;
+                }
+            }
+            t0 = Instant::now();
+        }
         let elapsed = t0.elapsed().as_secs_f64();
-        if opens.map(|n| opened >= n).unwrap_or(elapsed >= total) {
+        if (every || baseline.is_some()) && opens.map(|n| opened >= n).unwrap_or(elapsed >= total) {
             break;
         }
-        // `--only window` (a diagnosis): full screen and resizes only.
+        // `--only window`: full screen and resizes only. `--only thumbs`: the pointer over the seek bar (the
+        // thumbnail engine), away from it for 6 s every twelfth action (the engine goes after 5 s and is made
+        // again), and another file of the set every twelfth (thumbnails of each format). One activity at a time
+        // settles to a level of its own; B12 for mixed use is measured on each (DEC-042).
         let r = if opens.is_some() {
             0
         } else if only_window {
             45 + next(16)
+        } else if only_thumbs {
+            match actions % 12 {
+                11 => 0,
+                5 => AWAY,
+                _ => 81,
+            }
         } else {
             next(100)
         };
@@ -1513,6 +1565,9 @@ pub fn soak(args: &[String]) -> i32 {
                 &json!({ "move": "seek", "at": [((next(100)) as f64) / 100.0, 0.5] }),
             )
             .or(Ok(())),
+            AWAY => step(&env, "soak", &case, &mut s, &json!({ "move": [200, 150] })).map(|_| {
+                std::thread::sleep(Duration::from_secs(6));
+            }),
             _ => send_key(&s, "Esc"),
         };
         let tail = || {
@@ -1531,7 +1586,7 @@ pub fn soak(args: &[String]) -> i32 {
         // `--only window`), to tell a plateau from a climb.
         let at_checkpoint = checkpoint
             .map(|n| {
-                if only_window {
+                if only_window || only_thumbs {
                     actions % n as u64 == 0
                 } else {
                     r <= 14 && opened % n == 0
@@ -1639,7 +1694,7 @@ pub fn soak(args: &[String]) -> i32 {
     let _ = s.close();
     let base = baseline.unwrap_or(end);
     println!(
-        "  reference state (normal window 1280×720, h264.mp4 paused, settled; lowest of {READINGS}): after warm-up {:.1} MB, at the end {:.1} MB",
+        "  reference state (normal window 1280×720, h264.mp4 paused, settled; lowest of {readings}): after warm-up {:.1} MB, at the end {:.1} MB",
         base.0, end.0
     );
     let grew = end.0 - base.0;
@@ -1667,9 +1722,24 @@ pub fn soak(args: &[String]) -> i32 {
         }
         return if fired { 1 } else { 0 };
     }
+    if report {
+        let ok = errors == 0;
+        println!(
+            "{} soak: {actions} actions, {opened} opens in {:.0} s, finished; reported, not judged (DEC-044): private bytes {grew:+.1} MB, handles {dh:+}, GDI {dg:+}, USER {du:+}; error.log {} bytes",
+            if ok { "PASS" } else { "FAIL" },
+            t0.elapsed().as_secs_f64(),
+            errors
+        );
+        return if ok { 0 } else { 1 };
+    }
     let ok = grew <= 5.0 && dh.abs() <= 8 && dg.abs() <= 8 && du.abs() <= 8 && errors == 0;
+    let own = if activity_warm > 0 {
+        format!(" and {activity_warm} of its own actions")
+    } else {
+        String::new()
+    };
     println!(
-        "{} soak: {actions} actions, {opened} opens in {:.0} s after a warm-up of {warm_opens} opens: private bytes {grew:+.1} MB, handles {dh:+}, GDI {dg:+}, USER {du:+}; error.log {} bytes",
+        "{} soak: {actions} actions, {opened} opens in {:.0} s after a warm-up of {warm_opens} opens{own}: private bytes {grew:+.1} MB, handles {dh:+}, GDI {dg:+}, USER {du:+}; error.log {} bytes",
         if ok { "PASS" } else { "FAIL" },
         t0.elapsed().as_secs_f64(),
         errors

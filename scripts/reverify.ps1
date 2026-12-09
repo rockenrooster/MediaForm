@@ -17,7 +17,8 @@ param([Parameter(Mandatory)][ValidateSet("M1", "M2", "M3", "M4", "M5")][string]$
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $clone = Join-Path ([IO.Path]::GetTempPath()) "mediaform-reverify"
-if (& git -C $root status --porcelain --untracked-files=no) { throw "Commit first: the clone takes only what is committed." }
+# Scoreboard entries not yet committed are outputs, not code; anything else must be committed first.
+if (& git -C $root status --porcelain --untracked-files=no -- . ":!scoreboard") { throw "Commit first: the clone takes only what is committed." }
 Remove-Item $clone -Recurse -Force -ErrorAction SilentlyContinue
 & git clone --quiet $root $clone
 if ($LASTEXITCODE -ne 0) { throw "git clone failed" }

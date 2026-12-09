@@ -79,6 +79,7 @@ registry or check for updates. Switches that only they honour:
 | `MEDIAFORM_DEV_FORCE_WARP=1` | both D3D11 devices on WARP, as on a PC without a usable GPU |
 | `MEDIAFORM_DEV_UI_HARDWARE=1` | the interface device on the GPU instead of WARP (comparison, DEC-034) |
 | `MEDIAFORM_DEV_COMPACT=1` | every heap compacted before each state dump (memory diagnosis, DEC-041) |
+| `MEDIAFORM_DEV_HANDOVER_DELAY_MS=<ms>` | a later launch waits this long before it hands over (case 38, DEC-043) |
 | `MEDIAFORM_DEV_PANIC=1` | a panic shortly after start, to test the panic path |
 | `--update-now` | check, download and install without a window (the drill) |
 

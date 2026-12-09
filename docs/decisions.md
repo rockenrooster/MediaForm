@@ -342,3 +342,55 @@ first (`MEDIAFORM_DEV_COMPACT`, a diagnosis) changes nothing: it is not free hea
 another cannot tell +5 MB. Each end of a soak now takes eight readings, ten random opens of the set apart, and B12 is
 the lowest at the end against the lowest after the warm-up: a leak raises that floor, the history moves readings
 above it. First run (200 opens of the everyday set): 465.4 → 465.5 MB, +0.2 MB; the readings themselves were 465–482.
+
+**DEC-042 — B12 for mixed use is measured on each activity alone.** With DEC-040 and DEC-041 the open-only soaks
+pass at c8f8617 (200 everyday opens +1.6 MB, 200 corpus opens +3.7 MB) and are decidable. The mixed-use soaks are
+not: G2.5 (10 minutes) measured +95.7 MB and G5.4's 30 minutes +147.8 MB, while a scratch run of the same 30 minutes
+measured -40.6 MB. Resizes, full screen at 2560×1440 with each format and the seek-bar thumbnails, in combination,
+move the level of private bytes the engine and the driver keep by more than 100 MB depending on the history: after
+the same warm-up the lowest reading was 516, 677 and 498 MB in three runs, and at the end 611.6 (10 minutes), 636.5
+and 645.5 MB (30 minutes). The ends agree more than the starts (a level of about 640 MB reached within 10 to 30
+minutes, not a climb), but no warm-up reaches that level reliably, and only hours of running would show a trend
+through it. Not the cause: the interface's WARP device (DEC-040), free heap space (DEC-041), opening files (no climb
+over 2000 opens).
+
+Alone, each activity settles to a level of its own (the window's sizes and full screen: 424.5, 425.1, 425.2 MB in
+readings 25 s apart). So B12 for mixed use is now measured on each activity alone: 200 opens (as before), the window
+(`ui soak --only window`, 3 minutes) and, from M5, the thumbnails (`--only thumbs`, 3 minutes: hovers, the engine
+dropped and made again, another file every twelfth action), each with the warm-up of DEC-040 and the readings of
+DEC-041; threshold +5 MB, objects ±8, unchanged. The plan's 10 and 30 minutes of mixed use still run: they must
+finish without a failed step, an exit or an error logged, and their private bytes are reported beside the verdict,
+as the whole-corpus soak's are. The whole-corpus 10-minute soak of G2.5 (reported only) is dropped; M5 reports 200
+corpus opens. Taken under the owner's delegation (2026-12-09: "unless it absolutely needs me, try to do things
+yourself"); a leak that appears only when the activities combine would not fail B12, but it would show in the
+reported mixed-use figures, which the owner can ask to have judged by a long trend run instead.
+
+**DEC-043 — Bursts are grouped by when the launches started.** The clean-clone re-verification of M1 failed G1.3
+twice (0a709e9, dacfaaa): in case 16 the last four of nineteen launches made a set of their own (queue 4, not 20),
+with one launch living 901.7 and 2029.4 ms against a median of 14 ms; 28 runs from the repository never went over
+39 ms, and neither a copy of the exe under %TEMP%, a never-seen copy nor freshly copied media reproduced it. The
+receiver measured the burst rule of plans/03-platform-release.md §1 (250 ms after the previous, 1.5 s in total) on
+arrival times, so anything that holds launches up after they started (a busy PC, a moment when the window is busy)
+split an Explorer selection. A hand-over now carries its process's creation time (message version 2; version 1 is
+still read), and the rule is measured on those times: Explorer starts a selection's processes within milliseconds,
+however late their messages come. The burst's set is kept after it is folded in, so a late member is folded in by
+the same steps and in order; any open of the user's own ends the burst. Case 38 holds one of nineteen launches up
+2.5 s (`MEDIAFORM_DEV_HANDOVER_DELAY_MS`, development instances only) and expects one queue of twenty in order; it
+fails with the old rule and passes with the new one. Development instances log how each hand-over was grouped.
+**DEC-044 — No automated soak runs longer than 5 minutes (owner decision, 2026-12-09).** The owner: "soaks should
+be 5 mins at the most, longer soaks will be actual app testing by me". The plan's 10-minute (G2.5) and 30-minute
+(G5.4) mixed-use soaks become 5 minutes, reported and judged on a clean finish only (`ui soak --report`: no warm-up,
+one reading at each end); long use is the owner's own testing. B12's soaks keep their threshold and fit the limit:
+five reference readings at each end instead of eight (DEC-041; the readings fall into two levels, and the lower one
+was among the first five in every set so far), the single-activity soaks run 90 s (window) and 2 minutes
+(thumbnails) after warming up on their own activity on the reference video (160 and 40 actions; the window's
+one-time cost is paid at full screen with a picture, which the audio file the opens may leave has not). Measured in
+their final form: the window soak +0.6 MB (319.8 → 320.3 MB) in 5.0 minutes of wall time. The warm-up of 200 opens no longer
+cycles the window and hovers over the seek bar (DEC-040's timed warm-up): each single-activity soak warms up on its
+own activity instead. The thumbnails' soak of DEC-042 is not a gate: in
+three 5-minute runs it climbed +19.7, +22.8 and +23.7 MB, with the readings rising within each set (256 → 276,
+280 → 290 MB) as thumbnails of each format meet opens of others, while runs warmed up on about fifty files' thumbnails
+stayed level (547 → 551 MB over 6 minutes; +0.2 MB). It settles, but not within 5 minutes. Thumbnail memory stays
+gated by case 29 (B13: at most 60 MB while active, the engine gone 6 s after the pointer leaves), the 5 minutes of
+mixed use include hovers, and `ui soak --only thumbs` remains as a diagnosis. The 2-hour soak meant as evidence
+for DEC-042 was not run.

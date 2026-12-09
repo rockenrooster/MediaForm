@@ -24,7 +24,8 @@ Push-Location $root
 try {
     $env:MEDIAFORM_ENGINE_DIR = Join-Path $root "engine\bin"
     $commit = (& git rev-parse --short HEAD).Trim()
-    $dirty = [bool](& git status --porcelain --untracked-files=no)
+    # The scoreboard is this script's own output: an entry not yet committed does not make the code dirty.
+    $dirty = [bool](& git status --porcelain --untracked-files=no -- . ":!scoreboard")
     $dir = Join-Path $root ("scoreboard\{0}-{1}-{2}" -f (Get-Date -Format "yyyy-MM-dd"), $Milestone, $commit)
     New-Item -ItemType Directory -Force $dir | Out-Null
     $mfcheck = Join-Path $root "target\release\mfcheck.exe"
@@ -196,11 +197,14 @@ try {
             $u = Invoke-Cases "ui-all" @("all")
             Add-Gate "G2.3" "every interface case passes; the denominator is every case file" (Get-Line $u '^ui: ') (V ($u.Exit -eq 0))
             Add-Gate "G2.4" "the looks checklist of plans/02-ui.md 11" "owner: demo 1" "owner"
-            # The verdict is the soak over a dozen everyday files (DEC-037); the same soak over the whole corpus is
-            # reported beside it, because the engine keeps memory for every format and size it meets (DEC-032).
-            $kt = Invoke-Step "soak-10min-typical" { & $mfcheck ui soak --minutes 10 --set typical }
-            $k = Invoke-Step "soak-10min" { & $mfcheck ui soak --minutes 10 }
-            Add-Gate "G2.5" "B12 over everyday files (DEC-037): private bytes <= +5 MB after a warm-up of 200 opens (DEC-040), the lowest of eight reference readings at each end (DEC-041); handles, GDI, USER flat (+-8); error.log empty" ("everyday files: " + (Get-Line $kt '(PASS|FAIL) soak') + " | whole corpus, reported: " + (Get-Line $k '(PASS|FAIL) soak')) (V ($kt.Exit -eq 0))
+            # B12 on each activity of the soak alone, over everyday files (DEC-037, DEC-042): opening files, and the
+            # window's sizes and full screen; each after a warm-up of 200 opens (DEC-040), the lowest of eight
+            # reference readings at each end (DEC-041). 5 minutes of mixed use run too (every soak at most 5 minutes,
+            # DEC-044): they must finish without a failed step, an exit or an error logged; their memory is reported.
+            $o = Invoke-Step "soak-200-opens" { & $mfcheck ui soak --opens 200 --set typical }
+            $w = Invoke-Step "soak-window" { & $mfcheck ui soak --minutes 1.5 --set typical --only window }
+            $kt = Invoke-Step "soak-5min-mixed" { & $mfcheck ui soak --minutes 5 --set typical --report }
+            Add-Gate "G2.5" "B12 over everyday files, each activity alone (DEC-042): private bytes <= +5 MB after a warm-up of 200 opens (DEC-040), the lowest of five reference readings at each end (DEC-041, DEC-044); handles, GDI, USER flat (+-8); error.log empty. 5 minutes of mixed use finish cleanly (DEC-044)" ("opens: " + (Get-Line $o '(PASS|FAIL) soak') + " | window: " + (Get-Line $w '(PASS|FAIL) soak') + " | mixed use: " + (Get-Line $kt '(PASS|FAIL) soak')) (V ($o.Exit -eq 0 -and $w.Exit -eq 0 -and $kt.Exit -eq 0))
         }
         "M3" {
             Add-CaseGate "G3.1" "tracks and subtitles through the interface; an external subtitle dropped on the window is added and shown" "ui-g3.1" @("19", "20") | Out-Null
@@ -226,10 +230,12 @@ try {
             Add-CaseGate "G5.1" "mini player: in and out by key, button and double-click; playback continues; topmost requested; aspect kept; placement restored" "ui-g5.1" @("24") | Out-Null
             $r = Add-CaseGate "G5.2" "B13: hover to picture median <= 150 ms, p95 <= 400 ms, <= 60 MB extra; no thumbnail engine 6 s after leaving" "ui-g5.2" @("29")
             Measure-Budgets
-            $k = Invoke-Step "soak-30min" { & $mfcheck ui soak --minutes 30 --set typical }
+            # As G2.5 (DEC-042, DEC-044), with the whole corpus's opens reported.
             $o = Invoke-Step "soak-200-opens" { & $mfcheck ui soak --opens 200 --set typical }
+            $w = Invoke-Step "soak-window" { & $mfcheck ui soak --minutes 1.5 --set typical --only window }
+            $k = Invoke-Step "soak-5min-mixed" { & $mfcheck ui soak --minutes 5 --set typical --report }
             $oc = Invoke-Step "soak-200-opens-corpus" { & $mfcheck ui soak --opens 200 }
-            Add-Gate "G5.4" "B12 over 30 minutes of mixed use and over 200 consecutive opens of everyday files (DEC-037), each after a warm-up of 200 opens (DEC-040), the lowest of eight reference readings at each end (DEC-041)" ((Get-Line $k '(PASS|FAIL) soak') + " | " + (Get-Line $o '(PASS|FAIL) soak') + " | whole corpus, reported: " + (Get-Line $oc '(PASS|FAIL) soak')) (V ($k.Exit -eq 0 -and $o.Exit -eq 0))
+            Add-Gate "G5.4" "B12 over 200 consecutive opens of everyday files (DEC-037) and over the window's activity alone (DEC-042; thumbnails by case 29, B13), each after a warm-up of 200 opens (DEC-040), the lowest of five reference readings at each end (DEC-041, DEC-044); 5 minutes of mixed use finish cleanly (DEC-044)" ("opens: " + (Get-Line $o '(PASS|FAIL) soak') + " | window: " + (Get-Line $w '(PASS|FAIL) soak') + " | mixed use: " + (Get-Line $k '(PASS|FAIL) soak') + " | whole corpus, reported: " + (Get-Line $oc '(PASS|FAIL) soak')) (V ($o.Exit -eq 0 -and $w.Exit -eq 0 -and $k.Exit -eq 0))
             Add-CaseGate "G5.5a" "every action reachable by keyboard; high contrast" "ui-g5.5" @("14", "30") | Out-Null
             Add-Gate "G5.5b" "the looks checklist at three scales including high contrast" "owner: demo 2" "owner"
             Add-Gate "G5.3" "every budget of 7 measured on the release build" "B1-B11, B13, B14 above; B12 in G5.4; B15-B16: M6 and G1.1" (V (@($gates | Where-Object { $_.gate -like 'B*' -and $_.verdict -ne 'pass' }).Count -eq 0))

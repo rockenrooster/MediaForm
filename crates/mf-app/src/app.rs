@@ -186,12 +186,15 @@ pub struct App {
     post_started: bool,
     offscreen_restore: Option<RECT>,
     started_at: Instant,
+    /// This process's creation time (FILETIME ticks): bursts are measured on when launches started (DEC-043).
+    created_ticks: u64,
     own_files: Vec<String>,
     burst_open: Vec<String>,
     burst_append: Vec<String>,
     burst_anchor: Vec<String>,
-    burst_started: Option<Instant>,
-    burst_last: Option<Instant>,
+    /// Launch times (FILETIME ticks) of the burst's first and latest members.
+    burst_started: Option<u64>,
+    burst_last: Option<u64>,
     smtc: Option<crate::smtc::Smtc>,
     entering: Vec<IDCompositionVisual2>,
     updater: Option<Arc<mf_core::update::UpdateService>>,
@@ -2538,8 +2541,13 @@ impl App {
         for f in &files {
             self.user_opened.insert(f.to_lowercase());
         }
-        // Anything opened after start-up ends the chance of a hand-over joining the first launch.
+        // Anything opened after start-up ends the chance of a hand-over joining the first launch, and ends a burst:
+        // a late member of an earlier selection must not replace what was opened since (DEC-043). A hand-over
+        // that begins a new set sets the burst again after this.
         self.own_files.clear();
+        self.burst_started = None;
+        self.burst_last = None;
+        self.burst_anchor.clear();
         self.failed = None;
         self.first_frame_logged = true;
         if mode == OpenMode::Replace {
@@ -2555,8 +2563,11 @@ impl App {
 
     /// Takes hand-overs (plans/03-platform-release.md §1). A new set opens at once; launches that follow
     /// within 250 ms of the previous one (1.5 s at most) belong to the same Explorer selection and are folded
-    /// into it when the burst ends, so the queue becomes exactly the selection.
+    /// into it when the burst ends, so the queue becomes exactly the selection. The times are when the launches
+    /// started (their processes' creation times), not when their messages arrived: a launch held up on a busy PC,
+    /// or a moment when this window was busy, no longer splits a selection (DEC-043).
     fn take_forwarded(&mut self) {
+        const TICKS_PER_MS: u64 = 10_000;
         for f in crate::instance::take() {
             if f.paths.is_empty() {
                 self.bring_to_front();
@@ -2567,22 +2578,32 @@ impl App {
                 self.arm_burst();
                 continue;
             }
-            let in_burst = self
-                .burst_last
-                .map(|t| f.at.duration_since(t) < Duration::from_millis(250))
-                .unwrap_or(false)
-                && self
-                    .burst_started
-                    .map(|t| f.at.duration_since(t) < Duration::from_millis(1500))
-                    .unwrap_or(false);
-            let joins_own_launch = !self.own_files.is_empty()
-                && f.at.duration_since(self.started_at) < Duration::from_millis(1500);
+            let launched = f.created.unwrap_or_else(crate::instance::now_ticks);
+            let since = |t: u64| launched.saturating_sub(t) / TICKS_PER_MS;
+            let in_burst = self.burst_last.map(|t| since(t) < 250).unwrap_or(false)
+                && self.burst_started.map(|t| since(t) < 1500).unwrap_or(false);
+            let joins_own_launch = !self.own_files.is_empty() && since(self.created_ticks) < 1500;
+            if self.paths.dev.is_some() {
+                // Development instances: how each hand-over was grouped, to tell a slow launch from a busy window.
+                mf_core::log::info(&format!(
+                    "hand-over: launched {} ms after this process, arrived {:.0} ms after it started; {}",
+                    since(self.created_ticks),
+                    f.at.duration_since(self.started_at).as_secs_f64() * 1000.0,
+                    if in_burst {
+                        "joins the burst"
+                    } else if joins_own_launch {
+                        "joins this launch"
+                    } else {
+                        "a new set"
+                    }
+                ));
+            }
             if in_burst || joins_own_launch {
                 if !in_burst {
                     self.burst_anchor = std::mem::take(&mut self.own_files);
-                    self.burst_started = Some(self.started_at);
+                    self.burst_started = Some(self.created_ticks);
                 }
-                self.burst_last = Some(f.at);
+                self.burst_last = Some(launched.max(self.burst_last.unwrap_or(0)));
                 self.burst_open.extend(f.paths);
                 self.arm_burst();
             } else {
@@ -2591,8 +2612,8 @@ impl App {
                 self.open(files.clone(), OpenMode::Replace);
                 self.handover_at = Some(f.at);
                 self.burst_anchor = files;
-                self.burst_started = Some(f.at);
-                self.burst_last = Some(f.at);
+                self.burst_started = Some(launched);
+                self.burst_last = Some(launched);
                 self.arm_burst();
                 self.bring_to_front();
             }
@@ -2638,17 +2659,20 @@ impl App {
         unsafe { SetTimer(Some(self.hwnd), msg::TIMER_COALESCE, 250, None) };
     }
 
-    /// The burst is over: fold its later arrivals into the set that is playing.
+    /// The burst is quiet: fold its later arrivals into the set that is playing. The burst's launch times and its
+    /// whole set are kept, so a member that arrives later still (its launch was held up) is folded in by the same
+    /// steps, in order; a launch that started well after the burst begins a new set (DEC-043).
     fn flush_burst(&mut self) {
-        self.burst_started = None;
-        self.burst_last = None;
         let anchor = std::mem::take(&mut self.burst_anchor);
         let arrivals = std::mem::take(&mut self.burst_open);
         let mut append = std::mem::take(&mut self.burst_append);
-        if !arrivals.is_empty() {
+        if arrivals.is_empty() {
+            self.burst_anchor = anchor;
+        } else {
             let mut all = anchor;
             all.extend(arrivals);
             mf_core::natural::sort_unique(&mut all);
+            self.burst_anchor = all.clone();
             let current = if self.state.path.is_empty() {
                 all[0].clone()
             } else {
@@ -2669,7 +2693,12 @@ impl App {
                         self.user_opened.insert(f.to_lowercase());
                     }
                 }
-                _ => self.open(all, OpenMode::Replace),
+                _ => {
+                    // `open` ends a burst (a user's own open); this one goes on.
+                    let kept = (self.burst_started, self.burst_last, all.clone());
+                    self.open(all, OpenMode::Replace);
+                    (self.burst_started, self.burst_last, self.burst_anchor) = kept;
+                }
             }
             self.bring_to_front();
         }
@@ -4632,6 +4661,7 @@ pub fn run(args: Args) -> i32 {
         post_started: false,
         offscreen_restore: None,
         started_at: Instant::now(),
+        created_ticks: crate::instance::process_created(),
         own_files: Vec::new(),
         burst_open: Vec::new(),
         burst_append: Vec::new(),
