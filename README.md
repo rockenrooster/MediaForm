@@ -48,6 +48,25 @@ MediaForm sends nothing anywhere except one update check a day to GitHub (`api.g
 `MediaForm/<version>` and nothing about you or your PC), which you can switch off in Settings. Recent files,
 resume positions and logs stay in `%APPDATA%\MediaForm`.
 
+## Footprint
+
+Measured on 2026-12-09 on one PC (Windows 11 Pro, AMD Radeon RX 9070 XT), release build, everything off-screen and
+silent; the raw figures are in `scoreboard\2026-12-09-M2-ecfab67\`.
+
+| | MediaForm 0.1.0.0 | mpv 0.42 (the engine alone) | VLC 3.0.24 |
+|---|---|---|---|
+| Start to first picture, 1080p H.264 | 227 ms | 294 ms | 585 ms |
+| CPU while playing 1080p30 (GPU decoding) | 34.8 ms/s | 44.9 ms/s | 32.4 ms/s |
+| CPU while paused / idle | 0.04 / 0.04 ms/s | 0.14 / 0.03 ms/s | 0.09 / 0.01 ms/s |
+| Private memory idle / playing | 68 / 105 MB | 51 / 81 MB | 7 / 70 MB |
+| On disk | 99 MB | 119 MB | 188 MB |
+
+Method: each player starts ten times in turn with a warm-up; the first picture is found by watching the window's
+own pixels; CPU and memory are 30-second averages after a warm-up, with sound decoded but sent to a null output.
+MediaForm's own corpus of 147 test files (every format it registers) plays in full with and without GPU decoding.
+MediaForm uses more memory than the engine alone: the interface draws with its own graphics device
+(`docs\decisions.md`, DEC-022). The Windows 11 Media Player could not be installed on the test PC (DEC-013).
+
 ## Building
 
 Windows 11 x64, Rust 1.96 (pinned in `rust-toolchain.toml`), Visual Studio Build Tools with the Windows SDK, 7-Zip;

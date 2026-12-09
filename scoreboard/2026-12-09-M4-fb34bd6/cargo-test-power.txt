@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src\lib.rs (target\debug\deps\mf_core-fcd90236dbf23184.exe)
+
+running 3 tests
+test power::tests::minimised_video_and_audio_keep_only_the_system_awake ... ok
+test power::tests::nothing_while_paused_ended_idle_or_showing_a_picture ... ok
+test power::tests::playing_video_keeps_the_display_on ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
+

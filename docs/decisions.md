@@ -253,3 +253,13 @@ whose folders still lead to other formats through Next and Previous) grew +19.5 
 fails in both soaks. The gate keeps the whole-corpus soak as its verdict and reports the everyday soak beside it;
 whether a soak over a person's own set of files should be the measure, or the engine's memory for formats met should
 be bounded (it would mean remaking the renderer), is for the owner.
+**DEC-033 — B11: large hidden layers hold no surface; B10 counts from after start-up.** Cases 32 and 33 ran for the
+first time in the gate runs. B11 (interface surfaces at 2560×1440 with everything open) measured 21.4–23.5 MB against
+16 MB: the mini player's layer kept a full-window surface (14.7 MB at that size) even in the normal window, and the
+empty view's column and the audio view's backdrop kept theirs while a video played. Those four layers now only
+record their size and get a surface while they show (`Layer::set_size_lazy`, `ensure`, `release`); they have no exit
+animation, so nothing is drawn from a released surface. Now 3.2 MB with the More flyout open and 5.3 MB with the queue
+sheet and a toast. B10 measured 7.08 ms for the worst `flush()`: the counters ran from the first draw, so start-up's
+surface creation and font loading counted, which B1 and B2 already budget. They now start 2 s after the first frame
+(or 4 s after start-up when nothing is opened), and the dump says when the worst flush happened: 1.66 ms, input to
+commit 1.35 ms. All 37 interface cases pass.

@@ -1,0 +1,6 @@
+  private_kb = 383048
+  thumb_latencies_ms = [46.5915,34.2528,33.3283,35.03,34.3908,35.3556,35.2331,33.8215,28.6301,34.505599999999994,34.9558,27.3087]
+  private_kb = 438956
+  private_kb = 388092
+PASS 29-thumbnails (9.4 s)
+ui: 1/1 cases passed

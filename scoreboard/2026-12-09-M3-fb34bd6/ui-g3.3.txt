@@ -1,0 +1,4 @@
+PASS 22-settings (1.6 s)
+PASS 23-corrupt-settings (0.3 s)
+PASS 35-newer-settings (0.3 s)
+ui: 3/3 cases passed

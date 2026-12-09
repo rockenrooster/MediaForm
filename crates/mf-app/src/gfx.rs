@@ -544,6 +544,36 @@ impl Layer {
         self.surface.is_some()
     }
 
+    /// Records a new size without making a surface: large layers that are often hidden (the mini player, the empty
+    /// view, the audio view) get theirs from `ensure` when shown, so they cost nothing while hidden (budget B11).
+    pub fn set_size_lazy(&mut self, w: u32, h: u32) {
+        if (w, h) != (self.w, self.h) {
+            self.w = w;
+            self.h = h;
+            self.dirty = true;
+            self.release();
+        }
+    }
+
+    /// Lets the surface go while the layer is not shown; `ensure` makes it again at the same size.
+    pub fn release(&mut self) {
+        if self.surface.take().is_some() {
+            // SAFETY: COM call on the UI thread.
+            unsafe {
+                let _ = self.visual.SetContent(None);
+            }
+        }
+    }
+
+    /// Makes the surface if there is none (after `set_size_lazy` or `release`); it is then drawn as dirty.
+    pub fn ensure(&mut self, gfx: &Gfx) -> Result<()> {
+        if self.surface.is_none() && self.w > 0 && self.h > 0 {
+            let (w, h) = (self.w, self.h);
+            self.set_size(gfx, w, h)?;
+        }
+        Ok(())
+    }
+
     /// The static offset last given (where slides end).
     pub fn offset(&self) -> (f32, f32) {
         self.offset.unwrap_or((0.0, 0.0))

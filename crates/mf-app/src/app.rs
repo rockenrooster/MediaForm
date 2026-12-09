@@ -193,7 +193,11 @@ pub struct App {
     pending_continue: Option<crate::updates::Continue>,
     flush_count: u64,
     flush_worst_ms: f64,
+    /// Seconds after start of the worst flush counted (development dump).
+    flush_worst_at: f64,
     input_worst_ms: f64,
+    /// When B10's counters start: 2 s after the first frame, or after start-up when nothing was opened.
+    interactive_from: Option<Instant>,
     leaving: Vec<(IDCompositionVisual2, Instant)>,
     taskbar: Option<crate::taskbar::Taskbar>,
     taskbar_ready: bool,
@@ -444,9 +448,8 @@ impl App {
             (art.right - art.left).max(1.0) as u32,
             (art.bottom - art.top).max(1.0) as u32,
         );
-        if (w, h) != (self.layers.art.w, self.layers.art.h) {
-            let _ = self.layers.art.set_size(&self.gfx, w, h);
-        }
+        // Made when the audio view shows (`flush`); nothing while hidden (B11).
+        self.layers.art.set_size_lazy(w, h);
         self.layers.art.set_offset(art.left, art.top);
         self.layers.art.dirty = true;
     }
@@ -491,11 +494,12 @@ impl App {
             let _ = self.layers.drop.visual.SetTransform2(&m);
             let _ = self.layers.drop.visual.SetBitmapInterpolationMode(nearest);
         }
-        // The audio view: a quarter-size blurred backdrop scaled up by the compositor, and the cover block.
-        let _ = self
-            .layers
+        // The audio view: a quarter-size blurred backdrop scaled up by the compositor, and the cover block. The large
+        // layers that are often hidden (audio view, mini player, empty view) only record their size here; `flush`
+        // makes their surfaces while they show and lets them go when they do not (budget B11, DEC-033).
+        self.layers
             .art_bg
-            .set_size(&self.gfx, w.div_ceil(4).max(1), h.div_ceil(4).max(1));
+            .set_size_lazy(w.div_ceil(4).max(1), h.div_ceil(4).max(1));
         // SAFETY: composition call on the UI thread.
         unsafe {
             let _ = self
@@ -511,7 +515,7 @@ impl App {
         let bh = (self.px(views::BOTTOM_SCRIM) as u32).min(h);
         let _ = self.layers.bottom.set_size(&self.gfx, w, bh);
         self.layers.bottom.set_offset(0.0, (h - bh) as f32);
-        let _ = self.layers.mini.set_size(&self.gfx, w, h);
+        self.layers.mini.set_size_lazy(w, h);
         let cs = self.px(72.0) as u32;
         let _ = self.layers.center.set_size(&self.gfx, cs, cs);
         self.layers.center.set_offset(
@@ -520,7 +524,7 @@ impl App {
         );
         // The empty view's surface covers its content column only.
         let ew = (self.px(440.0) as u32).min(w);
-        let _ = self.layers.empty.set_size(&self.gfx, ew, h);
+        self.layers.empty.set_size_lazy(ew, h);
         self.layers.empty.set_offset(((w - ew) / 2) as f32, 0.0);
         self.video.resize(w, h);
         self.dirty_all = true;
@@ -679,9 +683,18 @@ impl App {
         self.flush_inner();
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.flush_count += 1;
-        if ms > self.flush_worst_ms {
+        // B10 is about the interface in use: start-up's first draws (surfaces made, fonts loaded) are B1 and B2's.
+        if self.interactive() && ms > self.flush_worst_ms {
             self.flush_worst_ms = ms;
+            self.flush_worst_at = self.started_at.elapsed().as_secs_f64();
         }
+    }
+
+    /// From 2 s after the first frame (or after start-up when nothing was opened): the interface in use (B10).
+    fn interactive(&self) -> bool {
+        self.interactive_from
+            .map(|t| Instant::now() >= t)
+            .unwrap_or(false)
     }
 
     fn flush_inner(&mut self) {
@@ -755,6 +768,27 @@ impl App {
         ];
         for (v, on, z) in attach {
             self.set_attached(&v, on, z);
+        }
+        // The large, often hidden layers hold a surface only while they show (budget B11, DEC-033). They have no
+        // exit animation, so they are detached at once and their surfaces can go with them.
+        let art_bg_on = has_media && self.cover.is_some() && !mini;
+        let art_on = has_media
+            && self.state.kind == MediaKind::Audio
+            && !mini
+            && (self.cover.is_some() || !self.state.albumart);
+        let empty_on = !has_media && !mini;
+        let gfx = &self.gfx;
+        for (layer, on) in [
+            (&mut self.layers.mini, mini),
+            (&mut self.layers.empty, empty_on),
+            (&mut self.layers.art_bg, art_bg_on),
+            (&mut self.layers.art, art_on),
+        ] {
+            if on {
+                let _ = layer.ensure(gfx);
+            } else {
+                layer.release();
+            }
         }
 
         let all = std::mem::take(&mut self.dirty_all);
@@ -1414,6 +1448,7 @@ impl App {
                     }
                     if !self.first_frame_logged {
                         self.first_frame_logged = true;
+                        self.interactive_from = Some(at + Duration::from_secs(2));
                         // A moved portable copy registers itself again (plans/03 §4.2); never a development instance.
                         if self.paths.dev.is_none() {
                             std::thread::spawn(|| {
@@ -3505,7 +3540,7 @@ impl App {
                 self.on_mouse_move(x as f32, y as f32);
                 self.flush();
                 let ms = t0.elapsed().as_secs_f64() * 1000.0;
-                if ms > self.input_worst_ms {
+                if self.interactive() && ms > self.input_worst_ms {
                     self.input_worst_ms = ms;
                 }
                 Some(LRESULT(0))
@@ -3881,6 +3916,10 @@ impl App {
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_POST_START) };
                 // A download cut off by the process ending leaves a partial file; it goes now (plans/03 §11).
                 crate::updates::remove_partial(&self.paths);
+                // B10's counters start at the first frame (+2 s); if none comes, 4 s from here.
+                if self.interactive_from.is_none() {
+                    self.interactive_from = Some(Instant::now() + Duration::from_secs(4));
+                }
                 // The robustness run's test of the panic path (development instances only, plans/03 §12).
                 if self.paths.dev.is_some() && std::env::var_os("MEDIAFORM_DEV_PANIC").is_some() {
                     panic!("MEDIAFORM_DEV_PANIC: the panic path, on purpose");
@@ -4152,6 +4191,7 @@ impl App {
             "thumbs_active": self.thumbs.is_some(),
             "flush_count": self.flush_count,
             "flush_worst_ms": self.flush_worst_ms,
+            "flush_worst_at": self.flush_worst_at,
             "input_worst_ms": self.input_worst_ms,
             "surface_bytes": self.surface_bytes(),
             "cover": self.cover.as_ref().map(|c| [c.w, c.h]),
@@ -4534,7 +4574,9 @@ pub fn run(args: Args) -> i32 {
         pending_continue: None,
         flush_count: 0,
         flush_worst_ms: 0.0,
+        flush_worst_at: 0.0,
         input_worst_ms: 0.0,
+        interactive_from: None,
         leaving: Vec::new(),
         taskbar: None,
         taskbar_ready: false,

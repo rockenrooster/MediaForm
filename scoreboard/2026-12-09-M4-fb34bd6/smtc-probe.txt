@@ -1,0 +1,1 @@
+PASS smtc-probe: session found; title "Corpus Title", artist "Corpus Artist"; paused and resumed from outside

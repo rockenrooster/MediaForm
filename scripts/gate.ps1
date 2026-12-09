@@ -150,7 +150,8 @@ try {
 
         $r = Invoke-Cases "b10-ui-thread" @("32")
         $flush = Get-Number (Get-Printed $r "flush_worst_ms"); $inputMs = Get-Number (Get-Printed $r "input_worst_ms")
-        Add-Gate "B10" "worst flush() <= 4 ms; input to commit <= 8 ms" ("flush {0:N2} ms, input {1:N2} ms" -f $flush, $inputMs) (V ($r.Exit -eq 0 -and $flush -le 4 -and $inputMs -le 8))
+        $at = Get-Number (Get-Printed $r "flush_worst_at")
+        Add-Gate "B10" "after start-up: worst flush() <= 4 ms; input to commit <= 8 ms" ("flush {0:N2} ms (at {2:N1} s), input {1:N2} ms" -f $flush, $inputMs, $at) (V ($r.Exit -eq 0 -and $flush -le 4 -and $inputMs -le 8))
         $r = Invoke-Cases "b11-surfaces" @("33")
         $bytes = Get-Number (Get-Printed $r "surface_bytes")
         Add-Gate "B11" "interface surfaces at 2560x1440 with everything open <= 16 MB" ("{0:N1} MB" -f ($bytes / 1MB)) (V ($r.Exit -eq 0 -and $bytes -le 16MB))

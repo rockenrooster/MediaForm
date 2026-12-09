@@ -1,0 +1,4 @@
+backup of the touched keys: <repo>\scoreboard\local\filetypes-backup.reg
+registered: MediaForm offered for .mkv and .flac; capabilities registered
+keys compared: 66; not restored: 0; UserChoice keys changed: 0
+PASS G4.3: registration and removal leave the registry as it was

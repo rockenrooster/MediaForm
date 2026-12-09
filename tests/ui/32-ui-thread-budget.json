@@ -7,6 +7,6 @@
   { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main" } }, { "move": [640, 300] }, { "key": "Esc" },
   { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "move": [1100, 200] }, { "key": "Esc" },
   { "sleep": 500 },
-  { "print": ["flush_count", "flush_worst_ms", "input_worst_ms"] },
-  { "expect": { "input_worst_ms": { "max": 8 } } }
+  { "print": ["flush_count", "flush_worst_ms", "flush_worst_at", "input_worst_ms"] },
+  { "expect": { "input_worst_ms": { "max": 8 }, "flush_worst_ms": { "max": 4 } } }
 ] }
