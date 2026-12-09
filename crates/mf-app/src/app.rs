@@ -160,6 +160,8 @@ pub struct App {
     user_opened: HashSet<String>,
     failed: Option<String>,
     update_dot: bool,
+    /// The drill asked for "check, then install if newer" (`msg::DEV_UPDATE_NOW`, development instances).
+    update_auto_install: bool,
     mini_hover: bool,
     cover: Option<views::Cover>,
     cover_asked: bool,
@@ -246,6 +248,39 @@ fn has_media(st: &PlayerState, pending: &[String], loading: bool, failed: bool) 
 }
 
 /// The system's high-contrast colours, or a fixed dark set for development instances with`nMEDIAFORM_DEV_HC=1`.
+/// After the core's hook has written `error.log`, a panic tells the user where the log is (plans/03-platform-release.md
+/// §12), then the process ends. The box runs on its own thread so that it cannot pump this thread's window messages
+/// into a half-finished state. Off-screen development instances (the automated runs) only log.
+fn install_panic_message(paths: &Paths) {
+    let logged = std::panic::take_hook();
+    let log = paths.logs().join("error.log");
+    let quiet = paths.dev.is_some() && std::env::var_os("MEDIAFORM_DEV_OFFSCREEN").is_some();
+    std::panic::set_hook(Box::new(move |info| {
+        logged(info);
+        if quiet {
+            return;
+        }
+        let text = format!(
+            "MediaForm stopped because of an internal error.\n\nThe details are in {}",
+            log.display()
+        );
+        let shown = std::thread::spawn(move || {
+            let (t, c) = (mf_win::to_wide(&text), mf_win::to_wide("MediaForm"));
+            // SAFETY: NUL-terminated strings that outlive the call; no owner window.
+            unsafe {
+                windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                    None,
+                    PCWSTR(t.as_ptr()),
+                    PCWSTR(c.as_ptr()),
+                    windows::Win32::UI::WindowsAndMessaging::MB_OK
+                        | windows::Win32::UI::WindowsAndMessaging::MB_ICONERROR,
+                )
+            };
+        });
+        let _ = shown.join();
+    }));
+}
+
 fn read_contrast(dev: bool) -> Option<crate::gfx::Contrast> {
     use windows::Win32::Graphics::Gdi::{
         COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
@@ -2278,35 +2313,12 @@ impl App {
     }
 
     /// The updater, made the first time it is needed. A development instance stands down unless
-    /// `MEDIAFORM_DEV_UPDATE_URL` points it at a drill (with `MEDIAFORM_DEV_UPDATE_KEY`, a public key file).
+    /// `MEDIAFORM_DEV_UPDATE_URL` points it at the drill's host (`updates::service_for`).
     fn ensure_updater(&mut self) {
         if self.updater.is_some() {
             return;
         }
-        let (url, key) = match &self.paths.dev {
-            Some(_) => match std::env::var("MEDIAFORM_DEV_UPDATE_URL") {
-                Ok(u) => (
-                    u,
-                    std::env::var("MEDIAFORM_DEV_UPDATE_KEY")
-                        .ok()
-                        .and_then(|p| std::fs::read_to_string(p).ok())
-                        .unwrap_or_default(),
-                ),
-                Err(_) => return,
-            },
-            None => (
-                mf_core::update::latest_release_api(),
-                mf_core::update::PUBLIC_KEY_PEM.to_string(),
-            ),
-        };
-        let current = mf_core::update::Version::parse(env!("APP_VERSION")).unwrap_or_default();
-        self.updater = Some(Arc::new(mf_core::update::UpdateService::new(
-            Arc::new(crate::updates::WinPlatform::new()),
-            url,
-            key,
-            current,
-            self.paths.updates(),
-        )));
+        self.updater = crate::updates::service_for(&self.paths).map(Arc::new);
     }
 
     /// Checks off the UI thread; the answer comes back as `TASK_DONE` 3.
@@ -3632,6 +3644,11 @@ impl App {
                     smtc::NEXT => self.run(Cmd::Next),
                     smtc::PREVIOUS => self.run(Cmd::Prev),
                     smtc::SEEK => self.run(Cmd::SeekTo(lp.0 as f64 / 1000.0, true)),
+                    // The update drill: check, then download and install if newer, as the Settings button does.
+                    msg::DEV_UPDATE_NOW if self.paths.dev.is_some() => {
+                        self.update_auto_install = true;
+                        self.start_update_check();
+                    }
                     _ => {}
                 }
                 self.flush();
@@ -3671,6 +3688,9 @@ impl App {
                         self.update_dot = r.can_download;
                         self.settings.last_update_check = unix_now();
                         self.settings_dirty = true;
+                        if std::mem::take(&mut self.update_auto_install) && r.can_download {
+                            self.start_update_install();
+                        }
                     }
                     self.relayout();
                 }
@@ -3851,6 +3871,12 @@ impl App {
             msg::TIMER_POST_START => {
                 // SAFETY: a one-shot timer; stop it and run the deferred start-up work.
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_POST_START) };
+                // A download cut off by the process ending leaves a partial file; it goes now (plans/03 §11).
+                crate::updates::remove_partial(&self.paths);
+                // The robustness run's test of the panic path (development instances only, plans/03 §12).
+                if self.paths.dev.is_some() && std::env::var_os("MEDIAFORM_DEV_PANIC").is_some() {
+                    panic!("MEDIAFORM_DEV_PANIC: the panic path, on purpose");
+                }
                 // SAFETY: posting to our own window.
                 let _ = unsafe { PostMessageW(Some(self.hwnd), msg::TASK_DONE, WPARAM(1), LPARAM(0)) };
             }
@@ -4255,6 +4281,7 @@ pub fn run(args: Args) -> i32 {
     let _ = paths.ensure();
     mf_core::log::init(&paths.logs());
     mf_core::log::install_panic_hook();
+    install_panic_message(&paths);
     crate::gfx::set_contrast(read_contrast(paths.dev.is_some()));
     mf_core::log::info(&format!("MediaForm {} starting", env!("APP_VERSION")));
     let mut cfg = EngineConfig::new(
@@ -4467,6 +4494,7 @@ pub fn run(args: Args) -> i32 {
         user_opened: args.0.iter().map(|f| f.to_lowercase()).collect(),
         failed: None,
         update_dot: false,
+        update_auto_install: false,
         mini_hover: false,
         cover: None,
         cover_asked: false,

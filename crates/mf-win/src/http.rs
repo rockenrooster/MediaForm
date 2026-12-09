@@ -6,10 +6,10 @@ use std::ffi::c_void;
 
 use windows::Win32::Networking::WinHttp::{
     URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_FLAG_SECURE,
-    WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER,
-    WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl,
-    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
-    WinHttpSendRequest, WinHttpSetTimeouts,
+    WINHTTP_INTERNET_SCHEME_HTTP, WINHTTP_INTERNET_SCHEME_HTTPS, WINHTTP_QUERY_CONTENT_LENGTH,
+    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders, WinHttpCloseHandle,
+    WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData,
+    WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetTimeouts,
 };
 use windows::core::PCWSTR;
 
@@ -40,6 +40,9 @@ impl Drop for Internet {
 
 pub struct Client {
     session: Internet,
+    /// Plain HTTP to 127.0.0.1 is accepted only by a client made with `for_loopback_drill` (the update drill's
+    /// local stand-in for the release host, plans/03-platform-release.md §11).
+    loopback_http: bool,
 }
 
 // SAFETY: a WinHTTP session handle may be used from any thread.
@@ -72,7 +75,17 @@ impl Client {
         // Resolve, connect, send, receive.
         // SAFETY: a live session handle.
         let _ = unsafe { WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, 30_000) };
-        Ok(Client { session })
+        Ok(Client {
+            session,
+            loopback_http: false,
+        })
+    }
+
+    /// A client that also accepts `http://127.0.0.1:<port>/…`, for the update drill only.
+    pub fn for_loopback_drill(user_agent: &str) -> Result<Client> {
+        let mut c = Client::new(user_agent)?;
+        c.loopback_http = true;
+        Ok(c)
     }
 
     /// Performs a GET, following redirects. `on_head` sees the status first and may stop the transfer by returning
@@ -84,7 +97,7 @@ impl Client {
         on_head: &mut dyn FnMut(&ResponseHead) -> Result<()>,
         on_data: &mut dyn FnMut(&[u8]) -> Result<()>,
     ) -> Result<u32> {
-        let (host, port, path) = crack_https_url(url)?;
+        let (host, port, path, secure) = crack_url(url, self.loopback_http)?;
         let host_w = to_wide(&host);
         // SAFETY: a live session and a NUL-terminated host name.
         let connection =
@@ -102,7 +115,11 @@ impl Client {
                 PCWSTR::null(),
                 PCWSTR::null(),
                 std::ptr::null(),
-                WINHTTP_FLAG_SECURE,
+                if secure {
+                    WINHTTP_FLAG_SECURE
+                } else {
+                    Default::default()
+                },
             )
         });
         if request.0.is_null() {
@@ -201,7 +218,14 @@ fn query_content_length(request: &Internet) -> Option<u64> {
 }
 
 /// Splits an HTTPS URL into host, port and path-with-query.
+#[cfg(test)]
 fn crack_https_url(url: &str) -> Result<(String, u16, String)> {
+    crack_url(url, false).map(|(h, p, path, _)| (h, p, path))
+}
+
+/// Splits a URL into host, port, path-with-query and whether it is HTTPS. Plain HTTP passes only when
+/// `loopback_http` is set and the host is 127.0.0.1.
+fn crack_url(url: &str, loopback_http: bool) -> Result<(String, u16, String, bool)> {
     let wide: Vec<u16> = url.encode_utf16().collect();
     let mut parts = URL_COMPONENTS {
         dwStructSize: size_of::<URL_COMPONENTS>() as u32,
@@ -216,9 +240,6 @@ fn crack_https_url(url: &str) -> Result<(String, u16, String)> {
     if !cracked || parts.lpszHostName.is_null() {
         return Err(HttpError("The update address is not a valid URL.".into()));
     }
-    if parts.nScheme != WINHTTP_INTERNET_SCHEME_HTTPS {
-        return Err(HttpError("Updates are only downloaded over HTTPS.".into()));
-    }
     let piece = |pointer: windows::core::PWSTR, length: u32| {
         if pointer.is_null() || length == 0 {
             String::new()
@@ -228,12 +249,17 @@ fn crack_https_url(url: &str) -> Result<(String, u16, String)> {
         }
     };
     let host = piece(parts.lpszHostName, parts.dwHostNameLength);
+    let secure = parts.nScheme == WINHTTP_INTERNET_SCHEME_HTTPS;
+    let drill = loopback_http && parts.nScheme == WINHTTP_INTERNET_SCHEME_HTTP && host == "127.0.0.1";
+    if !secure && !drill {
+        return Err(HttpError("Updates are only downloaded over HTTPS.".into()));
+    }
     let mut path = piece(parts.lpszUrlPath, parts.dwUrlPathLength);
     path.push_str(&piece(parts.lpszExtraInfo, parts.dwExtraInfoLength));
     if path.is_empty() {
         path.push('/');
     }
-    Ok((host, parts.nPort, path))
+    Ok((host, parts.nPort, path, secure))
 }
 
 fn network_error() -> HttpError {
@@ -270,5 +296,18 @@ mod tests {
         assert!(crack_https_url("http://example.com/setup.exe").is_err());
         assert!(crack_https_url("ftp://example.com/x").is_err());
         assert!(crack_https_url("not a url").is_err());
+    }
+
+    #[test]
+    fn plain_http_only_for_the_drill_on_loopback() {
+        assert!(crack_url("http://127.0.0.1:8123/a", false).is_err());
+        let (host, port, path, secure) = crack_url("http://127.0.0.1:8123/a?b", true).expect("drill url");
+        assert_eq!(
+            (host.as_str(), port, path.as_str(), secure),
+            ("127.0.0.1", 8123, "/a?b", false)
+        );
+        assert!(crack_url("http://example.com/a", true).is_err());
+        assert!(crack_url("http://localhost:8123/a", true).is_err());
+        assert!(crack_url("https://example.com/a", true).expect("https").3);
     }
 }

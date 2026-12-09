@@ -1,0 +1,3 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "settings_raw": "{ \"schema\": 999, \"volume\": 12, \"hwdec\": false }" }, "steps": [
+  { "wait": { "toast": { "contains": "Settings could not be read" }, "settings.volume": 100, "settings.hwdec": true }, "timeout": 8000 }
+] }

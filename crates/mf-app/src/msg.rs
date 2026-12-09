@@ -15,6 +15,8 @@ pub const TASK_DONE: u32 = WM_APP + 4;
 pub const RELAYOUT: u32 = WM_APP + 5;
 /// Media-key or taskbar command from another thread.
 pub const COMMAND: u32 = WM_APP + 6;
+/// `COMMAND` code for the update drill (development instances): check, then install if newer.
+pub const DEV_UPDATE_NOW: usize = 100;
 /// The interface's renderer is ready (result in the app's renderer slot).
 pub const RENDERER: u32 = WM_APP + 7;
 /// A later launch handed over paths (see `instance`).

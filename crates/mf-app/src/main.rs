@@ -34,7 +34,9 @@ fn main() {
     {
         match a.as_str() {
             "--append" => append = true,
-            "--register" | "--unregister" | "--version" | "--self-check" => action = Some(a.clone()),
+            "--register" | "--unregister" | "--version" | "--self-check" | "--update-now" => {
+                action = Some(a.clone())
+            }
             s if s.starts_with("--") => std::process::exit(2),
             _ => files.push(
                 std::path::absolute(&a)
@@ -55,6 +57,14 @@ fn main() {
         }
         if act == "--self-check" {
             std::process::exit(self_check());
+        }
+        // The update drill's headless check, download and install (development instances only; elsewhere it is an
+        // unknown switch).
+        if act == "--update-now" {
+            if paths.dev.is_none() {
+                std::process::exit(2);
+            }
+            std::process::exit(updates::run_now(&paths, &print_out));
         }
         // Development instances never touch the registry (plans/03-platform-release.md §4).
         if paths.dev.is_some() {

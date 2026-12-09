@@ -17,6 +17,9 @@ const INSTALLER_LIMIT: u64 = 512 * 1024 * 1024;
 
 pub struct WinPlatform {
     user_agent: String,
+    /// The update drill's local host (`http://127.0.0.1:<port>`): GitHub addresses are fetched from it instead, path
+    /// for path. The manifest and its checks are unchanged; only where the bytes come from differs.
+    drill: Option<String>,
 }
 
 impl WinPlatform {
@@ -24,18 +27,131 @@ impl WinPlatform {
         // Nothing about the user or the machine goes with a request.
         WinPlatform {
             user_agent: format!("MediaForm/{}", env!("APP_VERSION")),
+            drill: None,
         }
     }
 
     fn client(&self) -> Result<http::Client, String> {
-        http::Client::new(&self.user_agent).map_err(|e| e.0)
+        match self.drill {
+            Some(_) => http::Client::for_loopback_drill(&self.user_agent),
+            None => http::Client::new(&self.user_agent),
+        }
+        .map_err(|e| e.0)
+    }
+
+    /// `https://github.com/x` becomes `<drill>/github.com/x` in a drill; everything else is unchanged.
+    fn route(&self, url: &str) -> String {
+        match (&self.drill, url.strip_prefix("https://")) {
+            (Some(base), Some(rest))
+                if rest.starts_with("github.com/") || rest.starts_with("api.github.com/") =>
+            {
+                format!("{}/{rest}", base.trim_end_matches('/'))
+            }
+            _ => url.to_string(),
+        }
+    }
+}
+
+/// The update service for these paths, or `None` when this copy stands down: a development instance checks only
+/// when `MEDIAFORM_DEV_UPDATE_URL` points it at the drill's host (with `MEDIAFORM_DEV_UPDATE_KEY`, the drill's public
+/// key file).
+pub fn service_for(paths: &mf_core::Paths) -> Option<mf_core::update::UpdateService> {
+    let (platform, key) = match &paths.dev {
+        Some(_) => {
+            let base = std::env::var("MEDIAFORM_DEV_UPDATE_URL").ok()?;
+            if !base.starts_with("http://127.0.0.1:") {
+                return None;
+            }
+            let key = std::env::var("MEDIAFORM_DEV_UPDATE_KEY")
+                .ok()
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .unwrap_or_default();
+            (
+                WinPlatform {
+                    drill: Some(base),
+                    ..WinPlatform::new()
+                },
+                key,
+            )
+        }
+        None => (WinPlatform::new(), mf_core::update::PUBLIC_KEY_PEM.to_string()),
+    };
+    let current = mf_core::update::Version::parse(env!("APP_VERSION")).unwrap_or_default();
+    Some(mf_core::update::UpdateService::new(
+        std::sync::Arc::new(platform),
+        mf_core::update::latest_release_api(),
+        key,
+        current,
+        paths.updates(),
+    ))
+}
+
+/// A download that was cut off (the process ended mid-way) leaves `….download`; the next start removes it.
+pub fn remove_partial(paths: &mf_core::Paths) {
+    let _ = std::fs::remove_file(
+        paths
+            .updates()
+            .join(format!("{}.download", mf_core::update::SETUP_ASSET_NAME)),
+    );
+}
+
+/// `--update-now`, development instances only (the drill, plans/03-platform-release.md §11): check, download and
+/// install without the window, printing one line per step. Exit codes: 0 the installer was started or there is
+/// nothing newer, 1 the update was refused or failed, 3 this copy stands down.
+pub fn run_now(paths: &mf_core::Paths, print: &dyn Fn(&str)) -> i32 {
+    remove_partial(paths);
+    let Some(service) = service_for(paths) else {
+        print("update: stands down (no drill host)");
+        return 3;
+    };
+    let Some(result) = service.check() else {
+        print("check: another check is running");
+        return 1;
+    };
+    print(&format!(
+        "check: {} (current {}, latest {}, can_download {}, can_install {})",
+        result.message,
+        result.current_version,
+        result
+            .latest_version
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "none".into()),
+        result.can_download,
+        result.can_install
+    ));
+    if !result.can_download {
+        return if result.is_update_available { 1 } else { 0 };
+    }
+    let setup = match service.download() {
+        Ok(p) => {
+            print("download: verified");
+            p
+        }
+        Err(e) => {
+            print(&format!("download: {e}"));
+            return 1;
+        }
+    };
+    match service.install(&setup) {
+        Ok(()) => {
+            print("install: started");
+            0
+        }
+        Err(e) => {
+            print(&format!("install: {e}"));
+            1
+        }
     }
 }
 
 impl Platform for WinPlatform {
     fn get(&self, url: &str) -> Result<(u32, Vec<u8>), String> {
         self.client()?
-            .get_bytes(url, Some("application/vnd.github+json"), SMALL_RESPONSE_LIMIT)
+            .get_bytes(
+                &self.route(url),
+                Some("application/vnd.github+json"),
+                SMALL_RESPONSE_LIMIT,
+            )
             .map_err(|e| e.0)
     }
 
@@ -46,6 +162,8 @@ impl Platform for WinPlatform {
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<[u8; 32], String> {
         let client = self.client()?;
+        let url = self.route(url);
+        let url = url.as_str();
         let mut file = std::fs::File::create(to).map_err(|e| e.to_string())?;
         let mut hasher = crypto::Sha256::new().ok_or("SHA-256 is unavailable.")?;
         let total = std::cell::Cell::new(None);

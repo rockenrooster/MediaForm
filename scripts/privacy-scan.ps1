@@ -12,7 +12,9 @@ folders, read as ASCII and as UTF-16LE.
 #>
 [CmdletBinding()]
 param(
-    [string[]]$Binaries = @()
+    [string[]]$Binaries = @(),
+    # Scan every commit of the history instead of the working files.
+    [switch]$History
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,7 +43,16 @@ function Test-Text([string]$text, [string]$label) {
 }
 
 $problems = @()
-if ($Binaries.Count -gt 0) {
+if ($History) {
+    # Every version of every file ever committed (gate G7.5): the full patch text of all commits.
+    Push-Location $root
+    try {
+        # Messages and file contents only: the author fields are the owner's git identity, theirs to publish.
+        $log = (& $git log --all --no-color -p --format="commit %H%n%B") -join "`n"
+    } finally { Pop-Location }
+    # Without the diff markers, so that "+name@host" reads as the line's own text.
+    $problems += Test-Text ($log -replace '(?m)^[+\- ]', '') "history"
+} elseif ($Binaries.Count -gt 0) {
     foreach ($dir in ($Binaries -split ',')) {
         foreach ($f in Get-ChildItem $dir -Recurse -File) {
             $bytes = [IO.File]::ReadAllBytes($f.FullName)

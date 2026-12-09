@@ -4,11 +4,19 @@ Builds the release program into dist\win-x64 (PLAN M7.1): MediaForm.exe, the pin
 build-info.json; checks that the C runtime is linked statically and that the program starts its engine; with
 -Zip also writes dist\MediaForm-<version>-windows-x64.zip.
 
+.DESCRIPTION
+-Installer also builds dist\MediaForm-Setup.exe with Inno Setup 6. -Sign (implies -Installer) writes the update
+manifest and its signature beside it (plans/03-platform-release.md §8-§10), with the private key from
+MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM (the release workflow's secret) or keys\mediaform-update-signing.private.pem;
+it fails if there is no key or if the key is not the one the build trusts (crates\mf-core\src\update\public_key.pem).
+Nothing here ever creates a key.
+
 .EXAMPLE
 pwsh -File scripts\build.ps1 -Zip
+pwsh -File scripts\build.ps1 -Zip -Sign
 #>
 [CmdletBinding()]
-param([switch]$Zip, [switch]$SkipBuild)
+param([switch]$Zip, [switch]$SkipBuild, [switch]$Installer, [switch]$Sign)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -92,4 +100,52 @@ if ($Zip) {
     Remove-Item $zipPath -ErrorAction SilentlyContinue
     Compress-Archive -Path (Join-Path $dist "*") -DestinationPath $zipPath -CompressionLevel Optimal
     "zip: $zipPath ($([math]::Round((Get-Item $zipPath).Length / 1MB, 1)) MB)"
+}
+
+if ($Installer -or $Sign) {
+    $iscc = @((Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source, "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) is needed for the installer." }
+    $out = Join-Path $root "dist"
+    & $iscc /Q "/DAppVersion=$version" "/DSourceDir=$dist" "/DOutputDir=$out" (Join-Path $root "installer\MediaForm.iss")
+    if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+    $setup = Join-Path $out "MediaForm-Setup.exe"
+    $setupHash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$setupHash  MediaForm-Setup.exe" | Set-Content "$setup.sha256" -Encoding ascii
+    "installer: $setup ($([math]::Round((Get-Item $setup).Length / 1MB, 1)) MB)"
+}
+
+if ($Sign) {
+    $pem = $env:MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM
+    $keyFile = Join-Path $root "keys\mediaform-update-signing.private.pem"
+    if ([string]::IsNullOrWhiteSpace($pem) -and (Test-Path $keyFile)) { $pem = Get-Content $keyFile -Raw }
+    if ([string]::IsNullOrWhiteSpace($pem)) { throw "No signing key: set MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM or put the owner's key in keys\ (scripts\new-signing-key.ps1, run once by the owner)." }
+    $committed = Get-Content (Join-Path $root "crates\mf-core\src\update\public_key.pem") -Raw
+    $rsa = [System.Security.Cryptography.RSA]::Create()
+    try {
+        $rsa.ImportFromPem($pem)
+        $flat = { param($t) ($t -replace '\s', '') }
+        if ((& $flat $rsa.ExportSubjectPublicKeyInfoPem()) -ne (& $flat $committed)) { throw "The signing key does not match crates\mf-core\src\update\public_key.pem: this build would reject the update." }
+        $manifestPath = "$setup.manifest.json"
+        $manifest = [ordered]@{
+            schemaVersion = 1
+            version = $version
+            tag = "v$version"
+            assetName = "MediaForm-Setup.exe"
+            downloadUrl = "https://github.com/rockenrooster/MediaForm/releases/download/v$version/MediaForm-Setup.exe"
+            sha256 = $setupHash
+            sizeBytes = (Get-Item $setup).Length
+            createdUtc = [DateTime]::UtcNow.ToString("o")
+        } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($manifestPath, $manifest, [Text.UTF8Encoding]::new($false))
+        $bytes = [IO.File]::ReadAllBytes($manifestPath)
+        $signature = $rsa.SignData($bytes, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        [IO.File]::WriteAllBytes("$setup.manifest.sig", $signature)
+        # The signature verifies with the key the build trusts.
+        $check = [System.Security.Cryptography.RSA]::Create()
+        try {
+            $check.ImportFromPem($committed)
+            if (-not $check.VerifyData($bytes, $signature, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) { throw "The manifest signature does not verify." }
+        } finally { $check.Dispose() }
+    } finally { $rsa.Dispose() }
+    "signed: $setup.manifest.json and .sig"
 }

@@ -199,7 +199,12 @@ pub fn create_renderer_parts() -> Result<RendererParts> {
 
 fn create_ui_device() -> Result<(ID3D11Device, bool)> {
     let mut last = None;
-    for (driver, warp) in [(D3D_DRIVER_TYPE_HARDWARE, false), (D3D_DRIVER_TYPE_WARP, true)] {
+    let drivers: &[(_, bool)] = if mf_win::d3d::force_warp() {
+        &[(D3D_DRIVER_TYPE_WARP, true)]
+    } else {
+        &[(D3D_DRIVER_TYPE_HARDWARE, false), (D3D_DRIVER_TYPE_WARP, true)]
+    };
+    for &(driver, warp) in drivers {
         let mut device = None;
         // SAFETY: out-pointer to a local.
         let r = unsafe {

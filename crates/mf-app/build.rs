@@ -7,8 +7,13 @@ fn main() {
 
     let version_file = manifest_dir.join("../../VERSION");
     println!("cargo:rerun-if-changed={}", version_file.display());
-    let version = fs::read_to_string(&version_file)
-        .expect("VERSION")
+    // `MEDIAFORM_BUILD_VERSION` stands in for VERSION only for the update drill's "version N+1" build, which goes to
+    // its own target folder (scripts\update-drill.ps1). Releases always take VERSION.
+    println!("cargo:rerun-if-env-changed=MEDIAFORM_BUILD_VERSION");
+    let version = env::var("MEDIAFORM_BUILD_VERSION")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| fs::read_to_string(&version_file).expect("VERSION"))
         .trim()
         .to_string();
     let parts: Vec<u16> = version

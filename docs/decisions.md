@@ -197,3 +197,24 @@ MediaForm registers and plays (`.asf`, `.vob`, `.dv` among the corpus files: cas
 files). MediaForm now hands the engine its one file-type table (`mf-core/filetypes.rs`) as `video-exts` and
 `audio-exts`; the folder of 62 now queues 61 (the animated GIF is an image and stays out), and case 27 checks the
 `.vob`, `.dv` and `.asf` entries.
+**DEC-027 — The update drill signs with a throwaway key, and reaches its host over loopback HTTP.** The drill
+(`scripts\update-drill.ps1`, G7.1) makes an RSA key in memory for the run (and a second one for the "another key"
+scenario) and writes only the public half, to its temporary folder; plans/03 §11 named the owner's key in `keys\`,
+which does not exist yet (O8) and which the drill now never touches. The installed copies run as the development
+instance "drill", which trusts only `MEDIAFORM_DEV_UPDATE_KEY`; a release build trusts only the committed key.
+Its stand-in for the release host is `mfcheck update-host` on 127.0.0.1: a drill instance fetches GitHub's addresses
+from it path for path, so the manifest, its URL checks and the signature are exactly what a release carries. Plain
+HTTP is accepted only by a client made for the drill and only for 127.0.0.1 (`mf-win/http.rs`, unit-tested);
+every other request stays HTTPS-only. A hidden `--update-now` (development instances only) runs check, download and
+install without the window, and a development-only command does the same inside a running window, so that the
+"file continues after the update" scenario runs through the real in-app path.
+**DEC-029 — G1.2: seed 2 fails the memory invariant; first-use costs explain two thirds of it.** On the 132-row
+corpus with the settled measurement (DEC-026), after the 60 s warm-up: seed 1 +20.2 MB, seed 2 +44.5 MB, seed 3
++25.8 MB (limit +30 MB; handles +0 for all; no crash, no hang). Diagnosis, with `mfcheck fuzz --repeat` (the warm-up is
+one whole pass of the seed, then the same command stream again): seed 2 grows +15.4 MB over its replay (settled
+77 -> 93 MB, handles +4). So about 29 MB of seed 2's +44.5 MB is paid once, by codecs, picture formats and shaders
+first used after the 60 s warm-up, and the part that grows with repetition (+15.4 MB over about 240 teardowns, each
+making a new D3D11 device) matches the graphics driver's own retention measured before (about 63 KB per device made,
+`mfcheck fuzz --churn`). MediaForm makes one video device per window and one per thumbnail session, not one per
+file. Remediation: two cycles done (the settling measurement; this diagnosis). The gate stays as the plan measures it
+and is reported as failing for seed 2; whether the replayed pass should be the measure is the owner's call.

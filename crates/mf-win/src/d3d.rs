@@ -77,10 +77,19 @@ fn create(driver: D3D_DRIVER_TYPE, flags: D3D11_CREATE_DEVICE_FLAG) -> windows::
     })
 }
 
+/// `MEDIAFORM_DEV_FORCE_WARP` in a development instance: behave as on a PC without a usable GPU, so that the WARP
+/// fallback of plans/03-platform-release.md §12 can be exercised.
+pub fn force_warp() -> bool {
+    std::env::var_os("MEDIAFORM_DEV").is_some() && std::env::var_os("MEDIAFORM_DEV_FORCE_WARP").is_some()
+}
+
 /// A hardware device that supports video decoding; WARP (software) when there is none and
 /// `allow_warp` is set. Not single-threaded: the engine decodes on it from its own thread.
 pub fn create_video_device(allow_warp: bool) -> windows::core::Result<VideoDevice> {
     let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+    if allow_warp && force_warp() {
+        return create(D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_BGRA_SUPPORT);
+    }
     match create(D3D_DRIVER_TYPE_HARDWARE, flags) {
         Ok(d) => Ok(d),
         Err(e) if allow_warp => create(D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_BGRA_SUPPORT).map_err(|_| e),
