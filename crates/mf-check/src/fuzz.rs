@@ -83,7 +83,7 @@ fn curve_text(c: &[f64]) -> String {
 }
 
 /// Least-squares slope of (seconds, MB) points in MB per minute, with the band they lie in.
-fn trend(points: &[(f64, f64)]) -> String {
+pub fn trend(points: &[(f64, f64)]) -> String {
     if points.len() < 3 {
         return "too few points".into();
     }
@@ -443,6 +443,51 @@ pub fn repro(corpus: &Path, rounds: u32) -> i32 {
         }
     }
     println!("repro: {rounds} rounds survived");
+    0
+}
+
+/// `mfcheck fuzz --every N` (diagnosis): one engine session with the off-screen renderer, as MediaForm keeps one, opens
+/// every corpus file in turn, N times; after each round it stops, settles and samples. It tells memory the engine
+/// and its renderer keep per format met (no interface involved) from memory MediaForm's own code keeps.
+pub fn every(corpus: &Path, rounds: u32) -> i32 {
+    if let Err(e) = loader::load(&[]) {
+        println!("{e}");
+        return 1;
+    }
+    let files = media_files(corpus);
+    let progress = Arc::new(AtomicU64::new(0));
+    let t0 = Instant::now();
+    let mark = |p: &AtomicU64| p.store(t0.elapsed().as_millis() as u64, Ordering::SeqCst);
+    let s = match start((1280, 720), true) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("{e}");
+            return 1;
+        }
+    };
+    let ((_, start_bytes), _) = settle(&progress, &mark);
+    println!("start: {:.1} MB", start_bytes as f64 / (1024.0 * 1024.0));
+    for round in 1..=rounds {
+        for f in &files {
+            let _ = s.handle.command(&["loadfile", &util::path_str(f), "replace"]);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                match s.handle.wait_event(0.05) {
+                    Some(Event::PlaybackRestart) | Some(Event::EndFile { .. }) => break,
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        let _ = s.handle.command(&["stop"]);
+        let ((handles, bytes), _) = settle(&progress, &mark);
+        println!(
+            "round {round}: {:.1} MB, handles {handles} ({} files)",
+            bytes as f64 / (1024.0 * 1024.0),
+            files.len()
+        );
+    }
+    s.end();
     0
 }
 

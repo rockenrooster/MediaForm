@@ -1055,6 +1055,25 @@ pub fn soak(args: &[String]) -> i32 {
         ] {
             walk(&corpus.join(d), &mut files);
         }
+    } else if args.iter().any(|a| a == "typical") {
+        // `--set typical`: a dozen everyday files, met again and again, as a person's own library would be. The
+        // engine keeps memory for every format and size it has met (DEC-032), so the whole corpus never settles.
+        for f in [
+            "perf/perf-1080p30-h264.mp4",
+            "ui/ten-minutes.mp4",
+            "video/h264.mp4",
+            "video/h264.mkv",
+            "video/hevc-10bit.mkv",
+            "video/av1.mkv",
+            "video/vp9.webm",
+            "tracks/subs-srt.mkv",
+            "tracks/two-audio.mkv",
+            "audio/stereo.flac",
+            "audio/stereo.mp3",
+            "tracks/cover.mp3",
+        ] {
+            files.push(corpus.join(f).to_string_lossy().into_owned());
+        }
     } else {
         for d in ["video", "audio", "tracks", "perf", "ui"] {
             for e in std::fs::read_dir(corpus.join(d)).into_iter().flatten().flatten() {
@@ -1070,7 +1089,16 @@ pub fn soak(args: &[String]) -> i32 {
         }
     }
     files.sort();
-    let opens = if every { Some(files.len()) } else { opens };
+    // `--rounds N` (with --every, a diagnosis): the whole list N times, sampled in the reference state after each
+    // round. Costs paid once per format then stop after the first round; a leak per open keeps adding.
+    let rounds: usize = args
+        .iter()
+        .position(|a| a == "--rounds")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
+        .max(1);
+    let opens = if every { Some(files.len() * rounds) } else { opens };
     let case = json!({ "launch": { "args": [files[0].clone()], "settings": { "resume": false } } });
     let mut s = match Session::launch(&env, &case) {
         Ok(s) => s,
@@ -1110,6 +1138,38 @@ pub fn soak(args: &[String]) -> i32 {
             user,
         ))
     };
+    // The start and end values are read in the same state: one small file open and paused, the pointer away from
+    // the seek bar, and 8 s for the thumbnail engine (released 5 s after the pointer leaves) and the bars to go.
+    let reference = corpus
+        .join("video")
+        .join("h264.mp4")
+        .to_string_lossy()
+        .into_owned();
+    let settle = |s: &mut Session, env: &Env| -> Result<(f64, u32, u32, u32), String> {
+        step(env, "soak", &case, s, &json!({ "drop": [reference] }))?;
+        step(
+            env,
+            "soak",
+            &case,
+            s,
+            &json!({ "wait": { "phase": "Playing", "title": "h264" }, "timeout": 8000 }),
+        )?;
+        step(env, "soak", &case, s, &json!({ "move": [200, 150] }))?;
+        send_key(s, "Space")?;
+        step(
+            env,
+            "soak",
+            &case,
+            s,
+            &json!({ "wait": { "paused": true }, "timeout": 3000 }),
+        )?;
+        std::thread::sleep(Duration::from_secs(8));
+        sample(s, env)
+    };
+    // Every 20 actions a sample goes to the trail, with what was open: a climb can then be told from noise.
+    let trail_path = crate::util::scratch("soak-trail").join("soak.log");
+    let mut trail = std::fs::File::create(&trail_path).ok();
+    let mut points: Vec<(f64, f64)> = Vec::new();
     loop {
         let elapsed = t0.elapsed().as_secs_f64();
         let progress = match opens {
@@ -1117,8 +1177,7 @@ pub fn soak(args: &[String]) -> i32 {
             None => elapsed,
         };
         if baseline.is_none() && progress >= warmup {
-            std::thread::sleep(Duration::from_secs(2));
-            match sample(&mut s, &env) {
+            match settle(&mut s, &env) {
                 Ok(v) => baseline = Some(v),
                 Err(e) => {
                     println!("FAIL soak: {e}");
@@ -1215,6 +1274,19 @@ pub fn soak(args: &[String]) -> i32 {
             return 1;
         }
         actions += 1;
+        if every && rounds > 1 && r <= 14 && opened % files.len() == 0 {
+            match settle(&mut s, &env) {
+                Ok(v) => println!(
+                    "  round {}: {:.1} MB, handles {}, GDI {}, USER {}",
+                    opened / files.len(),
+                    v.0,
+                    v.1,
+                    v.2,
+                    v.3
+                ),
+                Err(e) => println!("  round {}: {e}", opened / files.len()),
+            }
+        }
         if !s.running() {
             println!(
                 "FAIL soak: MediaForm exited after {actions} actions ({opened} opens); error.log: {}",
@@ -1228,13 +1300,35 @@ pub fn soak(args: &[String]) -> i32 {
             150 + next(400) as u64
         }));
         if actions % 20 == 0 {
-            if let Ok(v) = sample(&mut s, &env) {
+            if let Ok(d) = s.dump(&env) {
+                let (gdi, user) = gui_objects(&s.child);
+                let v = (
+                    d["private_kb"].as_f64().unwrap_or(0.0) / 1024.0,
+                    handle_count(&s.child),
+                    gdi,
+                    user,
+                );
                 last = v;
+                let at = t0.elapsed().as_secs_f64();
+                if baseline.is_some() {
+                    points.push((at, v.0));
+                }
+                if let Some(t) = trail.as_mut() {
+                    use std::io::Write;
+                    let _ = writeln!(
+                        t,
+                        "{at:.1} s {:.1} MB handles {} gdi {} user {} | {} {} thumbs {}",
+                        v.0, v.1, v.2, v.3, d["phase"], d["title"], d["thumbs_active"]
+                    );
+                }
             }
         }
     }
-    std::thread::sleep(Duration::from_secs(3));
-    let end = sample(&mut s, &env).unwrap_or(last);
+    let end = settle(&mut s, &env).unwrap_or(last);
+    println!(
+        "  samples during the run, after warm-up: {}",
+        crate::fuzz::trend(&points)
+    );
     let _ = s.close();
     let base = baseline.unwrap_or(end);
     let grew = end.0 - base.0;

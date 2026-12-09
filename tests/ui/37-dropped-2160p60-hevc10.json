@@ -1,0 +1,6 @@
+{ "launch": { "args": ["{corpus}/perf/perf-2160p60-hevc10.mkv"], "size": [1920, 1080], "settings": { "resume": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "sleep": 60000, "why": "B9: 60 s of 2160p60 HEVC 10-bit through MediaForm's own video path" },
+  { "print": ["counters.frame-drop-count", "counters.decoder-frame-drop-count", "counters.vo-delayed-frame-count", "counters.hwdec-current", "phase"] },
+  { "expect": { "counters.frame-drop-count": 0, "phase": "Playing" } }
+] }

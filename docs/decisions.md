@@ -228,3 +228,28 @@ left and a right tone apart (the stereo file measured 0.49 against the 0.5 thres
 `.ra`) is listed instead of tested: FFmpeg's muxer writes files without a usable index or duration that FFmpeg's own
 demuxer cannot seek in, so they do not stand for real RealMedia files; `.ape`, `.tak`, `.mpc`, `.dsf` and `.dff` have
 no encoder. All of them stay registered; the owner's library scan (M8.2) checks real ones.
+**DEC-031 — B9 is measured in MediaForm; B3 misses by about 19 ms.** B9 (frames dropped by the output over 60 s) is
+now read from MediaForm itself, playing off-screen with GPU decoding (cases 36 and 37: the engine's
+`frame-drop-count` after 60 s of `perf-1080p60-h264.mp4` and `perf-2160p60-hevc10.mkv`): 0 and 0. The first gate
+script used `mfcheck play`, whose off-screen renderer has no display to pace against and dropped 7 and 6; that is
+not MediaForm's video path. B3 (first frame with an empty shader cache): MediaForm 393.6 ms (probe median of five
+cold starts) against the floor's 314.7 ms + 60 ms. The floor keeps no shader cache at all with `--no-config`
+(checked: it writes no cache file anywhere), so every floor run compiles its shaders, and MediaForm renders with the
+engine's default settings, so both compile the same shaders. The development timing marks show the cost: load to
+first frame takes 214–233 ms cold against 55–60 ms warm. Cold, MediaForm pays both its heavier start (two devices,
+composition, the interface) and the compile; warm, its start is 75 ms quicker than the floor's. A pre-built shader
+cache shipped with the program would remove the cold case but adds a moving part the plan does not name; B3 is
+reported to the owner as failing by 19 ms.
+**DEC-032 — B12 soak: the engine keeps memory for every format it meets.** The first soak measurement (10 minutes,
+random opens, keys, seeks, resizes and fullscreen over the whole corpus) grew +196 MB after warm-up, handles +10.
+Cycle 1, the measurement: start and end are now read in the same state (one small file open and paused, the pointer
+off the seek bar, 8 s for the thumbnail engine and the bars to go) and the run keeps a trail of samples: +191 MB,
+handles +2. Cycle 2, the diagnosis: opening all 146 corpus files in turn, four times (`ui soak --every --rounds 4`),
+leaves 297, 306, 313, 309 MB after each round; the same in one bare engine session with mfcheck's renderer and no
+MediaForm interface (`mfcheck fuzz --every 3`): 95 MB at the start, then 270, 272, 276 MB. So the memory stays with the
+engine and its renderer, about 175 MB once for the corpus's formats, and does not grow when the same files come back;
+it is not MediaForm's own code, and it is not a leak per open. A soak over a dozen everyday files (`--set typical`,
+whose folders still lead to other formats through Next and Previous) grew +19.5 MB, handles -2. B12 (5 MB) therefore
+fails in both soaks. The gate keeps the whole-corpus soak as its verdict and reports the everyday soak beside it;
+whether a soak over a person's own set of files should be the measure, or the engine's memory for formats met should
+be bounded (it would mean remaking the renderer), is for the owner.

@@ -84,6 +84,9 @@ fn main() {
             if let Some(n) = flag_value(&rest, "--churn").and_then(|v| v.parse().ok()) {
                 std::process::exit(fuzz::churn(n));
             }
+            if let Some(n) = flag_value(&rest, "--every").and_then(|v| v.parse().ok()) {
+                std::process::exit(fuzz::every(&dir, n));
+            }
             match flag_value(&rest, "--repro").and_then(|v| v.parse().ok()) {
                 Some(n) => fuzz::repro(&dir, n),
                 None => fuzz::run(

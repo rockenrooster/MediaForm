@@ -1,0 +1,6 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p60-h264.mp4"], "size": [1920, 1080], "settings": { "resume": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "sleep": 60000, "why": "B9: 60 s of 1080p60 H.264 through MediaForm's own video path" },
+  { "print": ["counters.frame-drop-count", "counters.decoder-frame-drop-count", "counters.vo-delayed-frame-count", "counters.hwdec-current", "phase"] },
+  { "expect": { "counters.frame-drop-count": 0, "phase": "Playing" } }
+] }

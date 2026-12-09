@@ -72,9 +72,10 @@ try {
     }
     # Interface cases by number ("25") or "all".
     function Invoke-Cases([string]$Name, [string[]]$Cases) {
-        $paths = if ($Cases -contains "all") { @("tests\ui") } else {
-            @($Cases | ForEach-Object { (Get-ChildItem tests\ui -Filter "$_-*.json" | Select-Object -First 1).FullName })
-        }
+        # Always an array: a single path left as a string would be splatted character by character.
+        [string[]]$paths = @(if ($Cases -contains "all") { "tests\ui" } else {
+                $Cases | ForEach-Object { (Get-ChildItem tests\ui -Filter "$_-*.json" | Select-Object -First 1).FullName }
+            })
         Invoke-Step $Name { & $mfcheck ui run @paths }
     }
     function Add-CaseGate([string]$Id, [string]$Threshold, [string]$Name, [string[]]$Cases) {
@@ -140,16 +141,12 @@ try {
         Add-Gate "B7" "CPU idle <= 0.2 ms/s" ("{0:N2} ms/s" -f $idle.CpuMsPerSec) (V ($idle.CpuMsPerSec -le 0.2))
         Add-Gate "B8" "private working set idle <= floor + 5 MB; playing <= floor + 20 MB" ("idle {0:N1} vs {1:N1} MB; playing {2:N1} vs {3:N1} MB" -f $idle.PrivateWorkingSetMB, $idleF.PrivateWorkingSetMB, $play.PrivateWorkingSetMB, $playF.PrivateWorkingSetMB) (V ($idle.PrivateWorkingSetMB -le $idleF.PrivateWorkingSetMB + 5 -and $play.PrivateWorkingSetMB -le $playF.PrivateWorkingSetMB + 20))
 
-        # B9: frames dropped by the output over 60 s, GPU decoding, rendered at the clip's own size.
-        $drops = @()
-        foreach ($c in @(@{ f = "perf-1080p60-h264.mp4"; w = 1920; h = 1080 }, @{ f = "perf-2160p60-hevc10.mkv"; w = 3840; h = 2160 })) {
-            $r = Invoke-Step "b9-$($c.f)" { & $mfcheck play (Join-Path $perf $c.f) --seconds 60 --width $c.w --height $c.h }
-            $line = Get-Line $r 'frame-drop-count='
-            $n = if ($line -match 'frame-drop-count=([0-9]+)') { [int]$Matches[1] } else { -1 }
-            $hwdec = if ($line -match 'hwdec-current=(\S+)') { $Matches[1] } else { "?" }
-            $drops += [pscustomobject]@{ clip = $c.f; dropped = $n; hwdec = $hwdec }
-        }
-        Add-Gate "B9" "0 frames dropped over 60 s (1080p60 H.264, 2160p60 HEVC 10-bit)" (($drops | ForEach-Object { "$($_.clip): $($_.dropped) ($($_.hwdec))" }) -join "; ") (V (@($drops | Where-Object { $_.dropped -ne 0 }).Count -eq 0))
+        # B9: frames dropped by MediaForm's own video output over 60 s, GPU decoding (cases 36 and 37).
+        $r = Invoke-Cases "b9-dropped-frames" @("36", "37")
+        $drops = @($r.Lines | Select-String '^\s+counters\.frame-drop-count = (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+        $hwdecs = @($r.Lines | Select-String '^\s+counters\.hwdec-current = (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim('"') })
+        $text = if ($drops.Count -eq 2) { "1080p60 H.264: $($drops[0]) dropped ($($hwdecs[0])); 2160p60 HEVC 10-bit: $($drops[1]) dropped ($($hwdecs[1]))" } else { Get-Line $r '^ui: ' }
+        Add-Gate "B9" "0 frames dropped by the output over 60 s (1080p60 H.264, 2160p60 HEVC 10-bit)" $text (V ($r.Exit -eq 0))
 
         $r = Invoke-Cases "b10-ui-thread" @("32")
         $flush = Get-Number (Get-Printed $r "flush_worst_ms"); $inputMs = Get-Number (Get-Printed $r "input_worst_ms")
@@ -188,8 +185,11 @@ try {
             $u = Invoke-Cases "ui-all" @("all")
             Add-Gate "G2.3" "every interface case passes; the denominator is every case file" (Get-Line $u '^ui: ') (V ($u.Exit -eq 0))
             Add-Gate "G2.4" "the looks checklist of plans/02-ui.md 11" "owner: demo 1" "owner"
+            # The verdict is the soak over the whole corpus; the same soak over a dozen everyday files is reported
+            # beside it, because the engine keeps memory for every format and size it meets (DEC-032).
             $k = Invoke-Step "soak-10min" { & $mfcheck ui soak --minutes 10 }
-            Add-Gate "G2.5" "B12: private bytes <= +5 MB after warm-up; handles, GDI, USER flat (+-8); error.log empty" (Get-Line $k '(PASS|FAIL) soak') (V ($k.Exit -eq 0))
+            $kt = Invoke-Step "soak-10min-typical" { & $mfcheck ui soak --minutes 10 --set typical }
+            Add-Gate "G2.5" "B12: private bytes <= +5 MB after warm-up; handles, GDI, USER flat (+-8); error.log empty" ("whole corpus: " + (Get-Line $k '(PASS|FAIL) soak') + " | everyday files (DEC-032): " + (Get-Line $kt '(PASS|FAIL) soak')) (V ($k.Exit -eq 0))
         }
         "M3" {
             Add-CaseGate "G3.1" "tracks and subtitles through the interface; an external subtitle dropped on the window is added and shown" "ui-g3.1" @("19", "20") | Out-Null
