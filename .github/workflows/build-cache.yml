@@ -2,12 +2,14 @@ name: Build cache
 
 # Keeps the release workflow fast: compiles MediaForm's dependencies on main, with exactly the release build's
 # profile, flags and target folder (scripts\build.ps1), and saves them as a cache that tag runs can read (a cache
-# saved by a tag run is visible to that tag only). Runs when the toolchain or the dependencies change, and by hand.
+# saved by a tag run is visible to that tag only). Runs when the toolchain, the dependencies or their features (any
+# Cargo.toml) change, and by hand.
 on:
   push:
     branches: [main]
     paths:
       - Cargo.lock
+      - '**/Cargo.toml'
       - rust-toolchain.toml
       - .cargo/config.toml
       - .github/workflows/build-cache.yml
@@ -31,7 +33,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target/dist
-          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml', '**/Cargo.toml') }}
           lookup-only: true
 
       - name: Install Rust
@@ -50,7 +52,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target/dist
-          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml', '**/Cargo.toml') }}
           restore-keys: release-build-${{ runner.os }}-
 
       - name: Build as a release does
@@ -69,4 +71,4 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target/dist
-          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml', '**/Cargo.toml') }}
