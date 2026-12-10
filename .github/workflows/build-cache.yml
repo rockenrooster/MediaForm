@@ -1,0 +1,72 @@
+name: Build cache
+
+# Keeps the release workflow fast: compiles MediaForm's dependencies on main, with exactly the release build's
+# profile, flags and target folder (scripts\build.ps1), and saves them as a cache that tag runs can read (a cache
+# saved by a tag run is visible to that tag only). Runs when the toolchain or the dependencies change, and by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/config.toml
+      - .github/workflows/build-cache.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is it cached already?
+        id: lookup
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/dist
+          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          lookup-only: true
+
+      - name: Install Rust
+        if: steps.lookup.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern 'channel = "([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc
+
+      - name: Restore an older cache to start from
+        if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/dist
+          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          restore-keys: release-build-${{ runner.os }}-
+
+      - name: Build as a release does
+        if: steps.lookup.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          .\scripts\fetch-engine.ps1
+          .\scripts\build.ps1
+
+      - name: Save the cache
+        if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/dist
+          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}

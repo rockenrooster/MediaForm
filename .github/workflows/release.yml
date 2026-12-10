@@ -45,9 +45,26 @@ jobs:
           rustup toolchain install $channel --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc
           rustc --version
 
+      # The compiled dependencies from main (build-cache.yml fills it): a tag run may read main's caches, but a cache
+      # it saved would only be visible to that tag, so this run restores and never saves. Cargo rebuilds whatever
+      # changed; the release profile and flags are the same as every local build.
+      - name: Restore the build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/dist
+          key: release-build-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          restore-keys: release-build-${{ runner.os }}-
+
       - name: Install Inno Setup
         shell: pwsh
-        run: choco install innosetup --no-progress -y
+        run: |
+          # Only when the runner image does not have it already.
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
+          if ($iscc) { "Inno Setup is installed: $($iscc[0])" } else { choco install innosetup --no-progress -y }
 
       - name: Fetch the engine
         shell: pwsh
