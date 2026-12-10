@@ -1,2 +1,4 @@
 # E-mail addresses that are meant to be public. One per line, lower case.
 noreply@anthropic.com
+# Not an address: bytes of a capture's compressed pixels that matched the pattern, quoted in commit 1ec7de5's message.
+rl@h3.xo
