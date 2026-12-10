@@ -51,7 +51,7 @@ written atomically.
 
 ## Windows integration
 
-Single instance (`instance.rs`: mutex, message-only window, `WM_COPYDATA` hand-over, bursts folded into one queue);
+Single instance (`instance.rs`: mutex, message-only window, `WM_COPYDATA` hand-over carrying the launch's creation time, bursts grouped by launch time and folded into one queue, DEC-043);
 media overlay (`smtc.rs`); taskbar buttons (`taskbar.rs`); file types per user (`platform.rs`, recorded and undone
 exactly); updater (`updates.rs` over `mf_core::update`).
 
