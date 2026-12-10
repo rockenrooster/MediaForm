@@ -1,5 +1,6 @@
 # Gate runs (newest first)
 
+- 2026-12-10 09:05 M6 at 0f2ad0c (first run): 5 passed, 0 failed, 1 owner -> [2026-12-10-M6-0f2ad0c](2026-12-10-M6-0f2ad0c/summary.md)
 - 2026-12-10 02:45 M6 at 030a203 (independent re-run from a clean checkout): 5 passed, 0 failed, 1 owner -> [2026-12-10-M6-030a203-rerun](2026-12-10-M6-030a203-rerun/summary.md)
 - 2026-12-10 02:43 release at 27deb36 (first run): 5 passed, 0 failed, 0 owner -> [2026-12-10-release-27deb36](2026-12-10-release-27deb36/summary.md)
 - 2026-12-10 02:08 M6 at c4364b9 (first run): 5 passed, 0 failed, 1 owner -> [2026-12-10-M6-c4364b9](2026-12-10-M6-c4364b9/summary.md)

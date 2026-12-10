@@ -1,0 +1,27 @@
+ok    engine load: <repo>\engine\build\out\libmpv-2.dll (client API 2.7) in 3.4 ms
+ok    engine start: create 1.1 ms, options 0.5 ms, initialize 0.9 ms
+info  option not accepted: load-scripts: option not found (-5)
+info  option not accepted: osc: option not found (-5)
+info  option not accepted: load-stats-overlay: option not found (-5)
+info  option not accepted: load-commands: option not found (-5)
+info  option not accepted: load-auto-profiles: option not found (-5)
+info  option not accepted: load-select: option not found (-5)
+info  option not accepted: load-context-menu: option not found (-5)
+info  option not accepted: load-positioning: option not found (-5)
+info  option not accepted: ytdl: option not found (-5)
+ok    log messages: 13 start-up lines received
+info  enabled features: d3d-hwaccel d3d11 dos-paths dxgi-debug-d3d11 ffmpeg ffnvcodec glob glob-win32 iconv libass libplacebo shaderc spirv-cross wasapi win32 win32-desktop win32-threads zlib
+info  mpv-version: mpv v0.42.0-mf2-gafd386480c
+info  ffmpeg-version: 9.1-mediaform-mf2
+info  libass-version: 24137728
+info  mpv-configuration: -Dbuildtype=release -Dprefix=/work/prefix -Dlibdir=lib -Dwrap_mode=nodownload -Ddefault_library=shared -Dprefer_static=true -Dauto_features=disabled -Dgl=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dbuild-date=false -Dtests=false -Dfuzzers=false -Dd3d11=enabled -Dshaderc=enabled -Dspirv-cros…
+info  licence: no -Dgpl=true in the configuration
+ok    layout: node round trip: Map([("text", String("MediaForm é 日本")), ("list", Array([Int64(-42), Double(0.25), Flag(true)])), ("inner", Map([("k", String("v"))]))])
+ok    layout: property event: Some(Array([String("a"), Int64(7)]))
+ok    layout: command result: expand-path returned a string (0 chars)
+ok    layout: end-file event: Some((Error, -13))
+ok    video device (cold): AMD Radeon RX 9070 XT FL12_1 in 50.1 ms; render context gpu-next in 5.7 ms
+ok    first frame (cold shader cache): file loaded 5.0 ms, first frame 167.7 ms after loadfile; hwdec-current=d3d11va
+ok    video device (warm): AMD Radeon RX 9070 XT FL12_1 in 35.3 ms; render context gpu-next in 3.5 ms
+ok    first frame (warm shader cache): file loaded 2.5 ms, first frame 37.7 ms after loadfile; hwdec-current=d3d11va
+0 check(s) failed

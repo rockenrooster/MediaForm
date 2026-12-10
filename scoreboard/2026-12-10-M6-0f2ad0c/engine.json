@@ -1,0 +1,135 @@
+{
+  "name": "MediaForm engine",
+  "release": "engine-0.42.0-mf2",
+  "mpvVersion": "0.42.0",
+  "mpvCommit": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
+  "revision": 2,
+  "image": "ghcr.io/btbn/ffmpeg-builds/win64-lgpl-9.0@sha256:a60cfc411bed9f3793e8a2f62698bd26d1fbd400b5502d8757e70fd6a94299a7",
+  "sources": [
+    {
+      "name": "libiconv",
+      "version": "1.19",
+      "url": "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.19.tar.gz",
+      "sha256": "88dd96a8c0464eca144fc791ae60cd31cd8ee78321e67397e25fc095c4a19aa6"
+    },
+    {
+      "name": "fribidi",
+      "version": "1.0.17",
+      "url": "https://github.com/fribidi/fribidi/releases/download/v1.0.17/fribidi-1.0.17.tar.xz",
+      "sha256": "6949dcde27d41cebad1fd741fcafc36d55a1020d2d872d4a6eb3914caabbada2"
+    },
+    {
+      "name": "ffmpeg",
+      "version": "9.1",
+      "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+      "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+    },
+    {
+      "name": "libass",
+      "version": "0.17.5",
+      "url": "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz",
+      "sha256": "2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc"
+    },
+    {
+      "name": "libplacebo",
+      "version": "7454763c2367bc177e4ce514e02eaa3d494cb30e",
+      "url": "https://code.videolan.org/videolan/libplacebo/-/archive/7454763c2367bc177e4ce514e02eaa3d494cb30e/libplacebo-7454763c2367bc177e4ce514e02eaa3d494cb30e.tar.gz",
+      "sha256": "7915add0fe7d36149c6bfdf35aa0bd01f66afd01a7c053c89dd5bb1e87962711"
+    },
+    {
+      "name": "mpv",
+      "version": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
+      "url": "https://github.com/mpv-player/mpv/archive/afd386480c27e8556e9fdef503a9ca82ab754d4f.tar.gz",
+      "sha256": "9800478bc34bc075f986cbac1578ed494c28c26ef4608907f60469d3d33302ef"
+    }
+  ],
+  "patches": [
+    {
+      "source": "ffmpeg",
+      "file": "patches/ffmpeg-0001-avformat-dv-export-the-selected-DV-profile-rate.patch",
+      "upstream": "https://github.com/FFmpeg/FFmpeg/commit/7710224650493230e93ffb9d6031e5bfd05d1a71",
+      "sha256": "24be1556f386d55dfbaa858254420cf622459b6120dc434a1023c9b9cb83875d"
+    }
+  ],
+  "commands": [
+    "image: its libiconv and FriBidi deleted from /opt/ffbuild; built from the recorded sources instead",
+    "libiconv 1.19: ./configure --host=x86_64-w64-mingw32 --prefix=/opt/ffbuild --enable-static --disable-shared --with-pic --enable-extra-encodings --disable-nls",
+    "fribidi 1.0.17: meson setup --cross-file=/cross.meson --prefix=/opt/ffbuild --libdir=lib --buildtype=release --wrap-mode=nodownload -Ddefault_library=static -Ddocs=false -Dbin=false -Dtests=false",
+    "ffmpeg: applied patches/ffmpeg-0001-avformat-dv-export-the-selected-DV-profile-rate.patch (sha256 24be1556f386d55dfbaa858254420cf622459b6120dc434a1023c9b9cb83875d)",
+    "ffmpeg 9.1: ./configure --prefix=/work/prefix --pkg-config-flags=--static --pkg-config=pkg-config --cross-prefix=x86_64-w64-mingw32- --arch=x86_64 --target-os=mingw32 --cc=x86_64-w64-mingw32-gcc --cxx=x86_64-w64-mingw32-g++ --ar=x86_64-w64-mingw32-gcc-ar --ranlib=x86_64-w64-mingw32-gcc-ranlib --nm=x86_64-w64-mingw32-gcc-nm --extra-cflags=-I/opt/ffbuild/include --extra-ldflags=-L/opt/ffbuild/lib --extra-version=mediaform-mf2 --enable-static --disable-shared --disable-debug --disable-doc --disable-programs --disable-avdevice --disable-autodetect --disable-network --disable-everything --enable-w32threads --enable-zlib --enable-libdav1d --enable-d3d11va --enable-dxva2 --enable-hwaccel=*_d3d11va,*_d3d11va2,*_dxva2 --enable-protocol=file --enable-decoder=* --enable-demuxer=* --enable-parser=* --enable-bsf=* --enable-encoder=png,mjpeg --enable-filter=buffer,buffersink,abuffer,abuffersink,null,anull,format,aformat,scale,aresample,yadif,bwdif,transpose,hflip,vflip,rotate",
+    "libass 0.17.5: meson setup --cross-file=/cross.meson --prefix=/work/prefix --libdir=lib --buildtype=release --wrap-mode=nodownload -Ddefault_library=static -Dfontconfig=disabled -Ddirectwrite=enabled -Dcoretext=disabled -Dlibunibreak=disabled -Drequire-system-font-provider=true -Dasm=enabled -Dtest=disabled -Dcompare=disabled -Dprofile=disabled -Dfuzz=disabled -Dcheckasm=disabled",
+    "libplacebo 7454763c2367bc177e4ce514e02eaa3d494cb30e: meson setup --cross-file=/cross.meson --prefix=/work/prefix --libdir=lib --buildtype=release --wrap-mode=nodownload -Ddefault_library=static -Dd3d11=enabled -Dshaderc=enabled -Dglslang=disabled -Dvulkan=disabled -Dopengl=disabled -Dlcms=disabled -Ddovi=enabled -Dlibdovi=disabled -Dunwind=disabled -Dxxhash=disabled -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false",
+    "libplacebo.pc: 'vulkan' removed from Requires (headers only; pl_has_vulkan=0)",
+    "mpv: version fallback set to v0.42.0-mf2-gafd386480c (common/meson.build)",
+    "mpv afd386480c27e8556e9fdef503a9ca82ab754d4f: meson setup --cross-file=/cross.meson --prefix=/work/prefix --libdir=lib --buildtype=release --wrap-mode=nodownload -Ddefault_library=shared -Dprefer_static=true -Dauto_features=disabled -Dgl=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dbuild-date=false -Dtests=false -Dfuzzers=false -Dd3d11=enabled -Dshaderc=enabled -Dspirv-cross=enabled -Dd3d-hwaccel=enabled -Dwasapi=enabled -Dwin32-threads=enabled -Dzlib=enabled -Diconv=enabled -Dc_link_args=-L/opt/ffbuild/lib -liconv -Wl,--gc-sections -Dcpp_link_args=-L/opt/ffbuild/lib -liconv -Wl,--gc-sections"
+  ],
+  "linkedPackages": [
+    {
+      "name": "dav1d",
+      "version": "1.5.4"
+    },
+    {
+      "name": "freetype2",
+      "version": "26.7.20"
+    },
+    {
+      "name": "fribidi",
+      "version": "1.0.17"
+    },
+    {
+      "name": "harfbuzz",
+      "version": "15.0.0"
+    },
+    {
+      "name": "libass",
+      "version": "0.17.5"
+    },
+    {
+      "name": "libplacebo",
+      "version": "7.408.0"
+    },
+    {
+      "name": "shaderc",
+      "version": "2026.5.0"
+    },
+    {
+      "name": "spirv-cross-c",
+      "version": "0.68.0"
+    },
+    {
+      "name": "spirv-cross-c-shared",
+      "version": "0.68.0"
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2.1-motley"
+    }
+  ],
+  "features": [
+    "cocoa          : NO",
+    "curl           : NO",
+    "d3d11          : YES",
+    "drm            : NO",
+    "javascript     : NO",
+    "libmpv         : YES",
+    "lua            : NO",
+    "opengl         : NO",
+    "vulkan         : NO",
+    "wayland        : NO",
+    "x11            : NO"
+  ],
+  "files": {
+    "libmpv-2.dll": {
+      "size": 44925440,
+      "sha256": "f9696c5c1d7bf31e6a8d77a5a5ca6bb38c942cfdb98936ed500caad7aa2365e3"
+    },
+    "LICENSE.LGPL-2.1.txt": {
+      "size": 26517,
+      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+    },
+    "THIRD-PARTY.txt": {
+      "size": 288167,
+      "sha256": "ae40840fdff64d2a397fcd2fd9c7601ededc38556598ef46140bd8c81cc87559"
+    }
+  }
+}
