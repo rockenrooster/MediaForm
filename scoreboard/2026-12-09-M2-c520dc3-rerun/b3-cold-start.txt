@@ -1,0 +1,13 @@
+shipped (dist, seeded):
+first_frame_ms=233.3 capture_ms=61.7
+first_frame_ms=227.8 capture_ms=62.0
+first_frame_ms=217.5 capture_ms=62.6
+first_frame_ms=216.0 capture_ms=45.2
+first_frame_ms=220.0 capture_ms=61.7
+
+bare build (no seed):
+first_frame_ms=361.1 capture_ms=12.6
+first_frame_ms=360.1 capture_ms=12.3
+first_frame_ms=362.1 capture_ms=12.0
+first_frame_ms=361.3 capture_ms=11.8
+first_frame_ms=359.4 capture_ms=12.8

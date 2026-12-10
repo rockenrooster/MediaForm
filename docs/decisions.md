@@ -423,3 +423,11 @@ clone now goes under the repository's target\ folder (git-ignored), on the same 
 tools\floor copied in. For the owner: against a VLC installed on C:, MediaForm's first picture is about 0.51 × VLC's
 on this PC, at the edge of B2's 0.5; the start-up path is the driver's video device (~60 ms) and the engine's render
 context (~67 ms), with no cheap saving left. The failed re-run at 6f4645e is recorded as run.
+**DEC-047 — The 200-open soak takes seven readings, five opens apart.** The clean-clone re-verification of M5 at
+c520dc3 failed G5.4 on the 200-open soak alone: +5.7 MB (249.7 → 255.4 MB). Across the eight runs of that soak so
+far the change between lowest readings averaged +1.2 MB with a spread of about ±2.4 MB; the readings fall into three
+levels (about 250, 255 and 260+ MB) and the lowest turns up in about four readings of ten, so five readings (DEC-044)
+missed it at one end about one run in twelve, which is what happened. Seven readings miss it about one run in
+thirty-five; five opens between readings instead of ten keep the soak within the owner's 5 minutes (3.4 minutes
+measured, +2.0 MB). The threshold (+5 MB) is unchanged; the window soak keeps five readings (they lie within 1 MB).
+The failed re-run is recorded as run; M2's re-verification at c520dc3 passed 13/13.

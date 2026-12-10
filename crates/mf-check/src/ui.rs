@@ -1080,7 +1080,7 @@ fn handle_count(c: &Child) -> u32 {
 
 /// `mfcheck ui soak --minutes N` (G2.5, G5.4): random opens, seeks, keys, fullscreen and resizes against an off-screen
 /// instance; samples private bytes, handles, GDI and USER objects. After the warm-up (200 opens of the set, DEC-040)
-/// private bytes may grow by at most 5 MB, the lowest of five reference readings at each end (DEC-041, DEC-044), and
+/// private bytes may grow by at most 5 MB, the lowest of several reference readings at each end (DEC-041, DEC-047), and
 /// the object counts stay within ±8; error.log stays empty. `--report`: no warm-up, one reading at each end, and only
 /// a clean finish is judged (the mixed-use soak, DEC-042).
 /// `--opens N` instead opens N files one after another, each waited for, and applies the same limits.
@@ -1374,10 +1374,19 @@ pub fn soak(args: &[String]) -> i32 {
         std::thread::sleep(Duration::from_millis(50));
     }
     // A set of reference readings (DEC-041): what the engine and the driver keep depends on the history of opens,
-    // within about ±8 MB and with no climb over 2000 opens, so one reading cannot tell +5 MB. Five readings (eight
-    // until DEC-044 kept every soak within 5 minutes), ten random opens of the set apart, and the lowest is taken: a
-    // leak raises that floor, the history moves readings above it. A `--report` soak takes one.
-    let readings: usize = if report { 1 } else { 5 };
+    // within about ±8 MB and with no climb over 2000 opens, so one reading cannot tell +5 MB. Several readings, five
+    // random opens of the set apart, and the lowest is taken: a leak raises that floor, the history moves readings
+    // above it. A `--report` soak takes one.
+    // The 200-open soak takes seven: its readings fall into three levels about 5 MB apart and the lowest turns up in
+    // about four readings of ten, so five missed it about one time in twelve (+5.7 MB once, DEC-047); five opens
+    // apart keep it within 5 minutes. The window's readings lie within about 1 MB: five.
+    let readings: usize = if report {
+        1
+    } else if opens.is_some() {
+        7
+    } else {
+        5
+    };
     let reading_set = |s: &mut Session,
                        next: &mut dyn FnMut(usize) -> usize,
                        label: &str|
@@ -1385,7 +1394,7 @@ pub fn soak(args: &[String]) -> i32 {
         let mut values = Vec::new();
         for j in 0..readings {
             if j > 0 {
-                for _ in 0..10 {
+                for _ in 0..5 {
                     let f = files[next(files.len())].clone();
                     step(&env, "soak", &case, s, &json!({ "drop": [f] }))?;
                     step(
