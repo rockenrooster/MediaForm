@@ -1,5 +1,6 @@
 # Gate runs (newest first)
 
+- 2026-12-09 19:24 M2 at 6f4645e (independent re-run from a clean checkout): 12 passed, 1 failed, 1 owner -> [2026-12-09-M2-6f4645e-rerun](2026-12-09-M2-6f4645e-rerun/summary.md)
 - 2026-12-09 19:05 M2 at 248a1cb (independent re-run from a clean checkout): 2 passed, 1 failed, 1 owner -> [2026-12-09-M2-248a1cb-rerun](2026-12-09-M2-248a1cb-rerun/summary.md)
 - 2026-12-09 19:02 M4 at 248a1cb (independent re-run from a clean checkout): 3 passed, 0 failed, 1 owner -> [2026-12-09-M4-248a1cb-rerun](2026-12-09-M4-248a1cb-rerun/summary.md)
 - 2026-12-09 18:59 M3 at 248a1cb (independent re-run from a clean checkout): 3 passed, 0 failed, 1 owner -> [2026-12-09-M3-248a1cb-rerun](2026-12-09-M3-248a1cb-rerun/summary.md)

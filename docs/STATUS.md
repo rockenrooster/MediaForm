@@ -56,6 +56,8 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **M6** own engine build: needs a Linux build environment installed (O7; WSL2 asked in chat on 2026-12-09).
 - **Robustness rows that need a person** (G7.6): the panic message on screen, a GPU driver reset, a pulled drive, an
   unplugged monitor, sleep/lock/remote desktop.
+- **B2 against VLC** (DEC-046): measured with both players on the repository's drive, MediaForm is 0.40 × VLC; against
+  a VLC installed on C: it is about 0.51, at the edge of the 0.5 target. The owner may want to settle the comparison.
 - **Long use** is the owner's own testing (DEC-044); the automated mixed-use soak runs 5 minutes and reports memory.
 - Decisions taken under the delegation that the owner may want to revisit: the interface on WARP (DEC-034), the
   shipped shader cache (DEC-035, DEC-045), the replayed fuzz pass (DEC-036), the everyday set (DEC-037), B12 for mixed

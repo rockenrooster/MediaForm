@@ -17,7 +17,10 @@ scripts\reverify.ps1 M1
 param([Parameter(Mandatory)][ValidateSet("M1", "M2", "M3", "M4", "M5")][string]$Milestone)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
-$clone = Join-Path ([IO.Path]::GetTempPath()) "mediaform-reverify"
+# A temporary folder on the repository's own drive (under target\, which git ignores): the clean checkout is the one
+# thing a re-verification changes. From C:\...\Temp the portable VLC first-run gauge started about 30 % faster than from
+# the repository's drive while MediaForm barely moved, which alone tipped B2's "half of VLC" (DEC-046).
+$clone = Join-Path $root "target\reverify"
 # Scoreboard entries not yet committed are outputs, not code; anything else must be committed first.
 if (& git -C $root status --porcelain --untracked-files=no -- . ":!scoreboard") { throw "Commit first: the clone takes only what is committed." }
 Remove-Item $clone -Recurse -Force -ErrorAction SilentlyContinue

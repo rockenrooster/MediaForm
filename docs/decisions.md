@@ -413,3 +413,13 @@ miss. The limit: a display setup the reference PC never had (an HDR output, anot
 (about 375 ms, floor + 90). The same gate run failed B10 (6.35 ms) and case 02 once; both passed three times in a row
 right after (2.90–2.93 ms): that run began while the re-verification was deleting its clone (several GB) from the same
 disk. The re-verification now runs after the gates, not before them.
+**DEC-046 — Re-verifications run on the repository's drive; B2 against VLC depends on where VLC is.** The clean-clone
+re-verification of M2 at 6f4645e failed B2 alone: MediaForm 210.5 ms ≤ the floor's 289.6 ms, but VLC measured 408.7
+ms, so "≤ 0.5 × VLC" needed 204.4 ms. Every first run had measured VLC at 553–604 ms. The clone lived in C:\...\Temp
+with its own copy of tools\floor; measured directly, the portable VLC starts in a median 551 ms from the repository's
+drive (D:) and 413 ms from a copy on C: (six starts each), while MediaForm moves little (210 ms from C:, 212–222 ms from
+D:): VLC loads a few hundred plugin files, MediaForm two. The re-verification changes one thing, the checkout, so its
+clone now goes under the repository's target\ folder (git-ignored), on the same drive as every first run, with
+tools\floor copied in. For the owner: against a VLC installed on C:, MediaForm's first picture is about 0.51 × VLC's
+on this PC, at the edge of B2's 0.5; the start-up path is the driver's video device (~60 ms) and the engine's render
+context (~67 ms), with no cheap saving left. The failed re-run at 6f4645e is recorded as run.
