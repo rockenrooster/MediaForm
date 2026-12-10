@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.2 - 2026-12-10
+
 - Double-clicking different files in quick succession opens each one at once; only a multi-selection opened together becomes one queue.
 - When an update is out, a banner says so: Install now downloads it, checks its signature, closes MediaForm, installs it and opens it again where you were. Later hides it until the next start; What's new opens the release notes.
 - The window without a file has a Settings button beside Open file.
