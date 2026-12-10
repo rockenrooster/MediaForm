@@ -8,9 +8,13 @@ art; GPU and software decoding) in an off-screen, silent development instance, e
 shader cache the renderer wrote. The program copies it into an empty cache folder before its first picture, so a
 fresh install starts as fast as a warm one. Run on the reference PC after an engine change (the cache belongs to the
 engine's renderer version); needs the corpus (tools\corpus\make-corpus.ps1) and the release build.
+
+-Merge keeps the entries already in assets\shader-cache and adds the new ones: the renderer's shaders also depend on
+the display the picture goes to (its bit depth sets the dithering, for one), so the shipped cache is the union of the
+setups it was made on (DEC-045). Without -Merge (after an engine change) it is replaced.
 #>
 [CmdletBinding()]
-param()
+param([switch]$Merge)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $exe = Join-Path $root "target\release\MediaForm.exe"
@@ -40,9 +44,11 @@ foreach ($c in $clips) {
     if (-not $p.WaitForExit(5000)) { $p.Kill() }
     "{0,-40} {1} entries" -f $c, @(Get-ChildItem $cache -File -ErrorAction SilentlyContinue).Count
 }
-Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
+$before = @(Get-ChildItem $dest -File -ErrorAction SilentlyContinue).Count
+if (-not $Merge) { Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force $dest | Out-Null
-Copy-Item (Join-Path $cache "*") $dest
+Copy-Item (Join-Path $cache "*") $dest -Force
+if ($Merge) { "merged: {0} entries before, {1} after" -f $before, @(Get-ChildItem $dest -File).Count }
 $f = Get-ChildItem $dest -File
 "assets\shader-cache: {0} entries, {1:N0} KB" -f $f.Count, (($f | Measure-Object Length -Sum).Sum / 1KB)
 Remove-Item (Join-Path $env:LOCALAPPDATA "MediaForm.seed"), (Join-Path $env:APPDATA "MediaForm.seed") -Recurse -Force -ErrorAction SilentlyContinue

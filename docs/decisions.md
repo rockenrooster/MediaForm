@@ -402,3 +402,14 @@ stayed level (547 → 551 MB over 6 minutes; +0.2 MB). It settles, but not withi
 gated by case 29 (B13: at most 60 MB while active, the engine gone 6 s after the pointer leaves), the 5 minutes of
 mixed use include hovers, and `ui soak --only thumbs` remains as a diagnosis. The 2-hour soak meant as evidence
 for DEC-042 was not run.
+**DEC-045 — The shipped shader cache is the union of the setups it was made on.** M2 at 8e92349 measured B3 at 351.5
+ms (the bare build 373.9 ms): the shipped cache no longer helped. A seeded start on an empty cache wrote 5 to 7
+shaders the seed did not have, the same set at two display scales, so not the window's size. Since the seed was made
+(02:34 the same day) a second display (1920×1080, right of the 2560×1440 one) had been connected; the renderer's
+shaders depend on the output the picture goes to (its bit depth sets the dithering, for one: a missing key differed
+from a seeded one only in its last digits). `make-shader-seed.ps1 -Merge` now adds a setup's entries to the ones
+already shipped instead of replacing them: 30 → 59 entries, 3.3 MB; seeded starts 244.5, 224.6, 221.6 ms with no
+miss. The limit: a display setup the reference PC never had (an HDR output, another GPU) starts like the bare build
+(about 375 ms, floor + 90). The same gate run failed B10 (6.35 ms) and case 02 once; both passed three times in a row
+right after (2.90–2.93 ms): that run began while the re-verification was deleting its clone (several GB) from the same
+disk. The re-verification now runs after the gates, not before them.

@@ -1,0 +1,9 @@
+  hand-over process lifetime: median 13.6 ms, max 14.7 ms (n=19)
+  hand-over process lifetime: median 13.4 ms, max 13.4 ms (n=1)
+PASS 16-single-instance (1.2 s)
+PASS 17-separate-windows (0.8 s)
+  hand-over process lifetime: median 13.5 ms, max 13.5 ms (n=1)
+  title = "perf-1080p30-h264"
+  phase = "Playing"
+PASS 34-handover-1080p (3.5 s)
+ui: 3/3 cases passed

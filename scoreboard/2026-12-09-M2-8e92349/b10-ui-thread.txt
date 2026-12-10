@@ -1,0 +1,6 @@
+  flush_count = 140
+  flush_worst_ms = 6.3456
+  flush_worst_at = 2.1888949
+  input_worst_ms = 6.354699999999999
+FAIL 32-ui-thread-budget: step 23 {"expect":{"flush_worst_ms":{"max":4},"input_worst_ms":{"max":8}}}: flush_worst_ms is 6.3456, expected {"max":4}
+ui: 0/1 cases passed
