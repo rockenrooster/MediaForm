@@ -2,3 +2,5 @@
 noreply@anthropic.com
 # Not an address: bytes of a capture's compressed pixels that matched the pattern, quoted in commit 1ec7de5's message.
 rl@h3.xo
+# The owner's GitHub no-reply address, public by design: every published commit carries it (DEC-048).
+43393528+rockenrooster@users.noreply.github.com

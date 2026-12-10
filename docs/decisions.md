@@ -431,3 +431,9 @@ missed it at one end about one run in twelve, which is what happened. Seven read
 thirty-five; five opens between readings instead of ten keep the soak within the owner's 5 minutes (3.4 minutes
 measured, +2.0 MB). The threshold (+5 MB) is unchanged; the window soak keeps five readings (they lie within 1 MB).
 The failed re-run is recorded as run; M2's re-verification at c520dc3 passed 13/13.
+**DEC-048 — The published history carries the owner's GitHub no-reply e-mail.** Before the first push the owner chose
+(2026-12-09) to publish the commits under `43393528+rockenrooster@users.noreply.github.com` instead of the address
+they were made with. All 48 commits were rewritten (`git filter-branch --env-filter`, author and committer e-mail
+only); each commit's tree is unchanged, every hash changed. The original history is kept locally in a git bundle under
+`Backup_pre-email-rewrite-*` (git-ignored), and `scoreboard\history-rewrite.md` maps each old short hash, as named by
+earlier scoreboard entries and decisions, to its new one. The repository's own git e-mail is now the no-reply address.
