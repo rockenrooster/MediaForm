@@ -38,3 +38,5 @@ pub const TIMER_MISC: usize = 9;
 pub const TIMER_POST_START: usize = 10;
 /// A visual that is fading out is detached once its animation has ended.
 pub const TIMER_LEAVE: usize = 12;
+/// Repaints the update banner's progress while the update downloads (DEC-055).
+pub const TIMER_DOWNLOAD: usize = 13;

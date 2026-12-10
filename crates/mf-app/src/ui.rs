@@ -222,6 +222,12 @@ pub enum Id {
     MiniClose,
     MiniSeek,
     ToastAction,
+    /// Settings from the empty view.
+    SettingsOpen,
+    /// The update banner's buttons (DEC-055).
+    BannerInstall,
+    BannerLater,
+    BannerNotes,
 }
 
 impl Id {

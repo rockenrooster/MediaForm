@@ -1,0 +1,8 @@
+{ "launch": { "args": [] }, "steps": [
+  { "wait": { "phase": "Idle", "renderer": true }, "timeout": 8000 },
+  { "shot": "empty" },
+  { "move": "settingsopen" }, { "wait": { "hover": "settingsopen", "tooltip": "Settings (Ctrl+,)" }, "timeout": 3000 }, { "shot": "empty-settings-hover" },
+  { "click": "settingsopen" }, { "wait": { "sheet": "Settings" } }, { "shot": "settings-from-empty" },
+  { "key": "Esc" }, { "wait": { "sheet": null } },
+  { "key": "Ctrl+Comma" }, { "wait": { "sheet": "Settings" } }
+] }

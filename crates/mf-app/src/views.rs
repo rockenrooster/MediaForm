@@ -33,8 +33,30 @@ pub struct Ctx<'a> {
     pub failed: Option<&'a str>,
     pub has_media: bool,
     pub update_dot: bool,
+    /// The update banner under the title bar, while an update is ready and not put off (DEC-055).
+    pub banner: Option<&'a Banner>,
     /// The audio view's cover, once taken from the engine (M5.3).
     pub cover: Option<&'a Cover>,
+}
+
+/// What the update banner shows (DEC-055): the version, the download's progress once Install now was pressed,
+/// the last failure, and whether there are release notes to open.
+pub struct Banner {
+    pub version: String,
+    pub progress: Option<f64>,
+    pub error: Option<String>,
+    pub notes: bool,
+}
+
+/// The banner's strip, in window pixels: under the title bar, on the top layer (which shows and hides with the
+/// controls during playback, so it never stays over a film).
+pub fn banner_rect(c: &Ctx) -> Rect {
+    rect(
+        c.px(8.0),
+        c.px(TOP_H + 4.0),
+        (c.w - c.px(16.0)).max(1.0),
+        c.px(44.0),
+    )
 }
 
 /// A cover picture in BGRA with opaque alpha, `w * 4` bytes per row.
@@ -140,6 +162,9 @@ pub fn layout(c: &Ctx) -> Vec<Control> {
             LayerId::Top,
             "Close",
         ));
+    }
+    if let Some(b) = c.banner {
+        layout_banner(c, b, &mut v);
     }
     if c.has_media {
         layout_transport(c, &mut v);
@@ -285,27 +310,67 @@ fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
         rx -= gap;
     }
 }
+/// The banner's buttons, from the right: Install now, Later, What's new (the last two give way on a narrow
+/// window). None while the update downloads.
+fn layout_banner(c: &Ctx, b: &Banner, v: &mut Vec<Control>) {
+    if b.progress.is_some() {
+        return;
+    }
+    let r = banner_rect(c);
+    let (h, gap) = (c.px(32.0), c.px(8.0));
+    let y = r.top + (height(&r) - h) / 2.0;
+    let mut x = r.right - c.px(6.0);
+    let mut buttons = vec![(
+        Id::BannerInstall,
+        c.px(104.0),
+        "Downloads the signed update, closes MediaForm, installs it and opens it again where you were",
+    )];
+    if c.w >= c.px(420.0) {
+        buttons.push((
+            Id::BannerLater,
+            c.px(72.0),
+            "Hide this until MediaForm starts again",
+        ));
+    }
+    if b.notes && c.w >= c.px(560.0) {
+        buttons.push((Id::BannerNotes, c.px(100.0), "The release notes, in your browser"));
+    }
+    for (id, w, tip) in buttons {
+        x -= w;
+        v.push(Control::new(id, rect(x, y, w, h), LayerId::Top, tip));
+        x -= gap;
+    }
+}
+
+/// The empty view's buttons row: the main action and Settings beside it, centred together.
+fn empty_buttons(c: &Ctx, v: &mut Vec<Control>, main: Id, main_w: f32, y: f32) {
+    let (sw, gap) = (c.px(112.0), c.px(12.0));
+    let x = ((c.w - (main_w + gap + sw)) / 2.0).round();
+    v.push(Control::new(
+        main,
+        rect(x, y, main_w, c.px(36.0)),
+        LayerId::Empty,
+        "Ctrl+O",
+    ));
+    v.push(Control::new(
+        Id::SettingsOpen,
+        rect(x + main_w + gap, y, sw, c.px(36.0)),
+        LayerId::Empty,
+        "Settings (Ctrl+,)",
+    ));
+}
+
 fn layout_empty(c: &Ctx, v: &mut Vec<Control>) {
     let col_w = c.px(360.0).min(c.w - c.px(48.0));
     let x = ((c.w - col_w) / 2.0).round();
     let mut y = empty_top(c);
     if c.failed.is_some() {
         y += c.px(64.0 + 16.0 + 28.0 + 24.0);
-        v.push(Control::new(
-            Id::OpenAnother,
-            rect(((c.w - c.px(180.0)) / 2.0).round(), y, c.px(180.0), c.px(36.0)),
-            LayerId::Empty,
-            "Ctrl+O",
-        ));
+        empty_buttons(c, v, Id::OpenAnother, c.px(180.0), y);
         return;
     }
     y += c.px(64.0 + 16.0 + 28.0 + 20.0);
-    v.push(Control::new(
-        Id::OpenFile,
-        rect(((c.w - c.px(140.0)) / 2.0).round(), y, c.px(140.0), c.px(36.0)),
-        LayerId::Empty,
-        "Ctrl+O",
-    ));
+    empty_buttons(c, v, Id::OpenFile, c.px(140.0), y);
     y += c.px(36.0 + 32.0);
     if !c.recent.is_empty() {
         y += c.px(28.0);
@@ -512,6 +577,11 @@ fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
     }
 }
 
+/// How far a sheet scrolls: its content less its height, with room at the end.
+pub fn sheet_max_scroll(c: &Ctx, s: &Sheet) -> f32 {
+    (sheet_content_height(c, s) - (s.rect.bottom - s.rect.top) + c.px(60.0)).max(0.0)
+}
+
 pub fn sheet_content_height(c: &Ctx, s: &Sheet) -> f32 {
     match s.kind {
         SheetKind::Queue => c.px(QUEUE_ROW) * c.st.queue.len() as f32 + c.px(52.0),
@@ -630,7 +700,15 @@ pub fn draw_top(p: &Painter, c: &Ctx) {
         tokens::TEXT,
         DWRITE_TEXT_ALIGNMENT_LEADING,
     );
-    for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Top) {
+    if let Some(b) = c.banner {
+        draw_banner(p, c, b);
+    }
+    let banner_button = |id: Id| matches!(id, Id::BannerInstall | Id::BannerLater | Id::BannerNotes);
+    for ctl in c
+        .controls
+        .iter()
+        .filter(|k| k.layer == LayerId::Top && !banner_button(k.id))
+    {
         let r = ctl.rect;
         let (hover, pressed) = (c.hovered(ctl.id), c.pressed(ctl.id));
         let fill = if ctl.id == Id::Close {
@@ -656,6 +734,136 @@ pub fn draw_top(p: &Painter, c: &Ctx) {
         };
         p.icon(g, &c.f.icon10, r, tokens::TEXT);
         focus_ring(p, c, ctl, (0.0, 0.0), 0.0);
+    }
+}
+
+/// An accent button (filled) or a quiet one (outlined), with the hover and pressed states every button has.
+fn draw_button(p: &Painter, c: &Ctx, ctl: &Control, label: &str, accent: bool) {
+    let r = ctl.rect;
+    let (hover, pressed) = (c.hovered(ctl.id), c.pressed(ctl.id));
+    let radius = c.px(4.0);
+    if accent {
+        let fill = if pressed {
+            c.accent.alpha(0.8)
+        } else if hover {
+            c.accent.alpha(0.9)
+        } else {
+            c.accent
+        };
+        p.fill_round(r, radius, fill);
+        p.text(
+            label,
+            &c.f.body_strong,
+            r,
+            Color::black(0.9),
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+        );
+    } else {
+        if let Some(fill) = button_fill(hover, pressed, true) {
+            p.fill_round(r, radius, fill);
+        }
+        let inner = rect(r.left + 0.5, r.top + 0.5, width(&r) - 1.0, height(&r) - 1.0);
+        p.stroke_round(inner, radius, Color::white(if hover { 0.45 } else { 0.28 }), 1.0);
+        p.text(
+            label,
+            &c.f.body_strong,
+            r,
+            tokens::TEXT,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+        );
+    }
+    focus_ring(p, c, ctl, (0.0, 0.0), radius);
+}
+
+/// The update banner (DEC-055), like WaveForm's: "MediaForm x is ready" with Install now, Later and What's new;
+/// while it downloads, the progress and what happens next. On the top layer, window coordinates.
+fn draw_banner(p: &Painter, c: &Ctx, b: &Banner) {
+    let r = banner_rect(c);
+    let radius = c.px(6.0);
+    p.fill_round(r, radius, tokens::SURFACE);
+    let edge = rect(r.left + 0.5, r.top + 0.5, width(&r) - 1.0, height(&r) - 1.0);
+    p.stroke_round(edge, radius, c.accent.alpha(0.6), 1.0);
+    let dot = c.px(8.0);
+    p.fill_round(
+        rect(r.left + c.px(14.0), r.top + (height(&r) - dot) / 2.0, dot, dot),
+        dot / 2.0,
+        c.accent,
+    );
+    let buttons_left = c
+        .controls
+        .iter()
+        .filter(|k| matches!(k.id, Id::BannerInstall | Id::BannerLater | Id::BannerNotes))
+        .map(|k| k.rect.left)
+        .fold(r.right, f32::min);
+    let tx = r.left + c.px(32.0);
+    let tw = (buttons_left - c.px(12.0) - tx).max(0.0);
+    let half = height(&r) / 2.0;
+    let (head, line, line_color) = match b.progress {
+        Some(f) => (
+            format!("Downloading MediaForm {}… {:.0} %", b.version, f * 100.0),
+            "MediaForm closes, updates itself and opens again where you were.".to_string(),
+            tokens::TEXT2,
+        ),
+        None => match &b.error {
+            Some(e) => (
+                format!("MediaForm {} is ready", b.version),
+                e.clone(),
+                tokens::ERROR,
+            ),
+            None => (
+                format!("MediaForm {} is ready", b.version),
+                "Install now: MediaForm closes, updates itself and opens again.".to_string(),
+                tokens::TEXT2,
+            ),
+        },
+    };
+    p.text(
+        &head,
+        &c.f.body_strong,
+        rect(tx, r.top + c.px(3.0), tw, half),
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+    );
+    p.text(
+        &line,
+        &c.f.caption,
+        rect(tx, r.top + half - c.px(2.0), tw, half),
+        line_color,
+        DWRITE_TEXT_ALIGNMENT_LEADING,
+    );
+    if let Some(f) = b.progress {
+        let track = rect(
+            r.left + c.px(6.0),
+            r.bottom - c.px(5.0),
+            width(&r) - c.px(12.0),
+            c.px(2.0),
+        );
+        p.fill_round(track, c.px(1.0), Color::white(0.15));
+        let done = rect(
+            track.left,
+            track.top,
+            width(&track) * f.clamp(0.0, 1.0) as f32,
+            height(&track),
+        );
+        p.fill_round(done, c.px(1.0), c.accent);
+    }
+    for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Top) {
+        match ctl.id {
+            Id::BannerInstall => draw_button(
+                p,
+                c,
+                ctl,
+                if b.error.is_some() {
+                    "Try again"
+                } else {
+                    "Install now"
+                },
+                true,
+            ),
+            Id::BannerLater => draw_button(p, c, ctl, "Later", false),
+            Id::BannerNotes => draw_button(p, c, ctl, "What's new", false),
+            _ => {}
+        }
     }
 }
 
@@ -1002,6 +1210,7 @@ pub fn draw_empty(p: &Painter, c: &Ctx) {
                 );
                 focus_ring(p, c, ctl, (0.0, 0.0), c.px(4.0));
             }
+            Id::SettingsOpen => draw_button(p, c, ctl, "Settings", false),
             Id::ClearRecent => {
                 let col = if c.hovered(ctl.id) {
                     tokens::TEXT

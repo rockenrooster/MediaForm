@@ -166,6 +166,14 @@ pub struct App {
     user_opened: HashSet<String>,
     failed: Option<String>,
     update_dot: bool,
+    /// The update banner (DEC-055): what it shows, the version "Later" hid it for until the next start, the last
+    /// failure, and the development aid `MEDIAFORM_DEV_FAKE_UPDATE=<version>` that shows it without an update.
+    banner: Option<views::Banner>,
+    update_later: Option<String>,
+    update_error: Option<String>,
+    fake_update: Option<String>,
+    /// Install now was pressed: the download, its check and the hand-over to the installer are under way.
+    update_installing: bool,
     /// The drill asked for "check, then install if newer" (`msg::DEV_UPDATE_NOW`, development instances).
     update_auto_install: bool,
     mini_hover: bool,
@@ -251,6 +259,7 @@ macro_rules! ctx {
                 $s.failed.is_some(),
             ),
             update_dot: $s.update_dot,
+            banner: $s.banner.as_ref(),
             cover: $s.cover.as_ref(),
         }
     };
@@ -468,6 +477,7 @@ impl App {
 
     fn relayout(&mut self) {
         self.settings_rows = self.build_settings_rows();
+        self.refresh_banner();
         self.place_art();
         if let Some(f) = self.ix.flyout.take() {
             let c = ctx!(self);
@@ -479,15 +489,17 @@ impl App {
             let r = views::sheet_rect(&c);
             self.ix.sheet = Some(Sheet { rect: r, ..s });
         }
-        let c = ctx!(self);
-        let controls = views::layout(&c);
+        // The sheet's scroll is clamped before the controls are laid out: rows laid out at a scroll past the end
+        // put their hover and click areas off the rows as drawn (the jank at the ends of Settings).
         let max_scroll = self.ix.sheet.as_ref().map(|s| {
-            (views::sheet_content_height(&c, s) - (s.rect.bottom - s.rect.top) + c.m.px(60.0)).max(0.0)
+            let c = ctx!(self);
+            views::sheet_max_scroll(&c, s)
         });
-        self.controls = controls;
         if let (Some(s), Some(max)) = (self.ix.sheet.as_mut(), max_scroll) {
             s.scroll = s.scroll.clamp(0.0, max);
         }
+        let c = ctx!(self);
+        self.controls = views::layout(&c);
         self.update_frame_info();
         self.dirty_all = true;
     }
@@ -2429,9 +2441,51 @@ impl App {
         self.relayout();
     }
 
-    /// Downloads and verifies the installer off the UI thread; `TASK_DONE` 4 then installs it.
+    /// The update banner's state (DEC-055): shown while the last check found an update this copy can install, unless
+    /// "Later" hid that version until the next start; with the download's progress while it runs.
+    fn refresh_banner(&mut self) {
+        let fake = self.fake_update.clone().map(|version| views::Banner {
+            version,
+            progress: None,
+            error: self.update_error.clone(),
+            notes: false,
+        });
+        self.banner = match &self.updater {
+            Some(u) => u.last().filter(|r| r.can_download).and_then(|r| {
+                let version = r.latest_version.map(|v| v.to_string()).unwrap_or_default();
+                let downloading = self.update_installing || u.is_downloading();
+                (downloading || self.update_later.as_deref() != Some(version.as_str())).then(|| {
+                    views::Banner {
+                        version,
+                        progress: downloading.then(|| u.progress()),
+                        error: self.update_error.clone(),
+                        notes: r.release_url.is_some(),
+                    }
+                })
+            }),
+            None => fake.filter(|b| self.update_later.as_deref() != Some(b.version.as_str())),
+        };
+    }
+
+    /// The update could not be downloaded, checked or started: the banner says why and offers it again.
+    fn update_failed(&mut self, e: String) {
+        self.update_installing = false;
+        if self.banner.is_none() {
+            self.toast(e.clone());
+        }
+        self.update_error = Some(e);
+    }
+
+    /// Downloads and verifies the installer off the UI thread; `TASK_DONE` 4 then installs it (silently: the
+    /// installer closes MediaForm, installs and starts it again where playback was, plans/03 §8). The banner shows
+    /// the progress meanwhile.
     fn start_update_install(&mut self) {
         let Some(u) = self.updater.clone() else { return };
+        if self.update_installing {
+            return;
+        }
+        self.update_installing = true;
+        self.update_error = None;
         let (h, slot) = (self.hwnd.0 as isize, self.update_result.clone());
         std::thread::spawn(move || {
             let r = u.download();
@@ -2439,6 +2493,8 @@ impl App {
             // SAFETY: posting to our own window.
             let _ = unsafe { PostMessageW(Some(HWND(h as *mut _)), msg::TASK_DONE, WPARAM(4), LPARAM(0)) };
         });
+        // SAFETY: a repeating timer on our own window, stopped when the download ends.
+        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_DOWNLOAD, 250, None) };
         self.relayout();
     }
 
@@ -3234,6 +3290,30 @@ impl App {
                 self.save_settings();
                 self.relayout();
             }
+            Id::SettingsOpen => self.toggle_sheet(SheetKind::Settings),
+            Id::BannerInstall => {
+                if self.updater.is_some() {
+                    self.start_update_install();
+                } else {
+                    // The development aid's banner: there is nothing to install.
+                    self.update_error = Some("A development instance does not install updates.".into());
+                    self.relayout();
+                }
+            }
+            Id::BannerLater => {
+                self.update_later = self.banner.as_ref().map(|b| b.version.clone());
+                self.relayout();
+            }
+            Id::BannerNotes => {
+                if let Some(url) = self
+                    .updater
+                    .as_ref()
+                    .and_then(|u| u.last())
+                    .and_then(|r| r.release_url.clone())
+                {
+                    crate::platform::open_url(&url);
+                }
+            }
             Id::FlyRow(i) => {
                 let action = self
                     .ix
@@ -3331,10 +3411,25 @@ impl App {
         let steps = delta as f64 / 120.0;
         let (x, y) = self.ix.pointer;
         let px48 = self.px(48.0);
-        if let Some(s) = &mut self.ix.sheet {
+        if let Some(s) = &self.ix.sheet {
             if crate::gfx::contains(&s.rect, x, y) {
-                s.scroll = (s.scroll - steps as f32 * px48).max(0.0);
-                self.relayout();
+                // Only the sheet moves, and only when it can: at its ends the wheel does nothing at all (it used to
+                // lay out and repaint the whole interface on every notch there).
+                let to = {
+                    let c = ctx!(self);
+                    (s.scroll - steps as f32 * px48).clamp(0.0, views::sheet_max_scroll(&c, s))
+                };
+                if (to - s.scroll).abs() >= 0.5 {
+                    if let Some(s) = self.ix.sheet.as_mut() {
+                        s.scroll = to;
+                    }
+                    let c = ctx!(self);
+                    self.controls = views::layout(&c);
+                    self.layers.sheet.dirty = true;
+                    // The row under the pointer moved with the content.
+                    let under = self.hit(x, y);
+                    self.set_hover(under);
+                }
                 return;
             }
         }
@@ -3896,12 +3991,12 @@ impl App {
                                         PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0))
                                     };
                                 }
-                                Some(Err(e)) => self.toast(e),
-                                None => {}
+                                Some(Err(e)) => self.update_failed(e),
+                                None => self.update_installing = false,
                             }
                         }
-                        Some(Err(e)) => self.toast(e),
-                        None => {}
+                        Some(Err(e)) => self.update_failed(e),
+                        None => self.update_installing = false,
                     }
                     self.relayout();
                 }
@@ -4014,6 +4109,14 @@ impl App {
             }
             msg::TIMER_HIDE => {
                 self.update_bars();
+            }
+            msg::TIMER_DOWNLOAD => {
+                // The banner's progress; the timer stops with the download (DEC-055).
+                if !self.update_installing {
+                    // SAFETY: stopping our own timer.
+                    let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_DOWNLOAD) };
+                }
+                self.relayout();
             }
             msg::TIMER_THUMB => {
                 // SAFETY: stopping our own timer.
@@ -4348,6 +4451,7 @@ impl App {
             "thumb_time": self.thumb_img.as_ref().map(|t| t.time),
             "thumb_latencies_ms": self.thumb_latencies,
             "toast": self.ix.toast.as_ref().map(|t| t.text.clone()),
+            "banner": self.banner.as_ref().map(|b| b.version.clone()),
             "tooltip": self.ix.tooltip.as_ref().map(|t| t.1.clone()),
             "failed": self.failed,
             "video_frames_presented": self.video.frames(),
@@ -4699,6 +4803,12 @@ pub fn run(args: Args) -> i32 {
         user_opened: args.0.iter().map(|f| f.to_lowercase()).collect(),
         failed: None,
         update_dot: false,
+        banner: None,
+        update_later: None,
+        update_error: None,
+        // Development instances only (MEDIAFORM_DEV): the banner without an update, to look at it.
+        fake_update: std::env::var_os("MEDIAFORM_DEV").and(std::env::var("MEDIAFORM_DEV_FAKE_UPDATE").ok()),
+        update_installing: false,
         update_auto_install: false,
         mini_hover: false,
         cover: None,

@@ -1,0 +1,9 @@
+{ "launch": { "args": [], "env": { "MEDIAFORM_DEV_FAKE_UPDATE": "9.9.9.9" } }, "steps": [
+  { "wait": { "phase": "Idle", "renderer": true, "banner": "9.9.9.9" }, "timeout": 8000 },
+  { "shot": "banner-empty" },
+  { "move": "bannerinstall" }, { "wait": { "hover": "bannerinstall" }, "timeout": 3000 }, { "shot": "banner-install-hover" },
+  { "click": "bannerinstall" }, { "wait": { "banner": "9.9.9.9" } }, { "shot": "banner-error" },
+  { "click": "bannerlater" }, { "wait": { "banner": null } },
+  { "drop": ["{corpus}/video/h264.mp4"] }, { "wait": { "phase": "Playing" }, "timeout": 8000 },
+  { "expect": { "banner": null } }
+] }

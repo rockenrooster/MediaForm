@@ -543,3 +543,21 @@ ms to answer that a file is selected nowhere. Hand-overs carry a selection hint 
 Explorer: 40 (quick switching while playing), 41 (after a cold start), 42 (a known 20-item selection still makes one
 queue); development instances never ask the owner's Explorer. Case 32 (B10) measured 7–20 ms on this run with the
 released build as well as the new one: not this change; the PC was busy and its graphics driver changed (DEC-052).
+
+**DEC-055 — An update banner like WaveForm's; Settings from the empty window; the Settings sheet scrolls cleanly.**
+Three owner requests of 2026-12-10. (1) "for updates i want a banner that will silently install and reopen just like
+WaveForm": when the check finds an update this copy can install, a banner under the title bar says "MediaForm x is
+ready" with Install now (downloads the signed installer, checks it, closes MediaForm, installs silently and opens it
+again where playback was: the existing path of plans/03 §8, now one click away), Later (hidden for that version until
+the next start) and What's new (the release notes in the browser; https only). While it downloads the banner shows
+the percentage and a progress line; a failure shows on the banner with Try again. It sits on the top layer, so
+during playback it shows and hides with the controls and never stays over a film; Install now and Later stay on a
+narrow window, What's new gives way. The dot on More and Settings' button remain. `MEDIAFORM_DEV_FAKE_UPDATE`
+(development instances only) shows it without an update (cases 44, 45). (2) "mediaform opened bare without a file
+should allow the settings page": the empty window has a Settings button beside Open file (case 43; Ctrl+, already
+worked but nothing showed it). (3) "overscrolling in settings is also janky": the sheet's rows were laid out at the
+scroll before it was clamped, so turning the wheel at the end drew the clickable rows at the overscrolled place and
+the text at the clamped one (rows over headings, a toggle under the wrong section) and repainted the whole
+interface on every notch. The scroll is now clamped first, the wheel does nothing at the ends, and a scroll repaints
+only the sheet. Case 46 turns the wheel at the bottom with a row hovered and requires that row's place to stay put:
+the released build fails it (632 to 440 px), this one passes.

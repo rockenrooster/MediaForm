@@ -1,0 +1,7 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "env": { "MEDIAFORM_DEV_FAKE_UPDATE": "9.9.9.9" } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "banner": "9.9.9.9" }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "move": [0.5, 0.5] }, { "wait": { "bars_visible": true } }, { "shot": "banner-playing", "settle": 600 },
+  { "size": [640, 400] }, { "move": [0.4, 0.5] }, { "wait": { "bars_visible": true } }, { "shot": "banner-narrow", "settle": 600 },
+  { "size": [420, 320] }, { "move": [0.5, 0.5] }, { "wait": { "bars_visible": true } }, { "shot": "banner-narrowest", "settle": 600 }
+] }

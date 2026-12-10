@@ -190,6 +190,20 @@ pub fn open_folder(path: &Path) {
     });
 }
 
+/// Opens a web page in the default browser (the release notes, DEC-055). Only https addresses.
+pub fn open_url(url: &str) {
+    if !url.starts_with("https://") {
+        return;
+    }
+    let u = mf_win::to_wide(url);
+    win::defer(move || {
+        // SAFETY: opening an https address with the shell.
+        unsafe {
+            ShellExecuteW(None, w!("open"), PCWSTR(u.as_ptr()), None, None, SW_SHOWNORMAL);
+        }
+    });
+}
+
 pub fn open_default_apps() {
     win::defer(|| {
         // SAFETY: opening a settings page with the shell.
