@@ -483,3 +483,16 @@ engine's build), so the prebuilt's entries were dropped (`make-shader-seed.ps1` 
 first). The first display's set, which DEC-045 merged in, would need a window on that display, which the off-screen
 rule forbids. A fresh install on the first display starts like the bare build until its own cache fills (B3's limit
 in DEC-045). The gates M1 to M5 and the release gate are run again on this engine before a release ships it.
+
+**DEC-051 — Revision 2 of the own engine is the one published and locked.** The owner chose (2026-12-10) to publish
+the archives gated on this PC (not a copy built on GitHub, whose bytes would differ) and to ship v0.1.0.0 on the own
+engine. Revision 1, which DEC-050 locked, linked the build image's own GNU libiconv and GNU FriBidi (both LGPL 2.1,
+static in the DLL), whose exact sources its sources archive did not hold. Revision 2 (0f2ad0c) builds libiconv 1.19
+and FriBidi 1.0.17 from upstream archives checked by SHA-256, so its sources archive is the complete corresponding
+source of every LGPL part (FFmpeg, mpv, libplacebo, libiconv, FriBidi); the other linked libraries are permissive and
+named in THIRD-PARTY.txt. Its gate run 2026-12-10-M6-0f2ad0c passed 5/5 and the owner accepted `engine\dropped.md`
+as is (G6.2b). `engine\engine.lock.json` pins those archives unchanged: `mediaform-engine-0.42.0-mf2` (win64
+a5b64093…, DLL f9696c5c…, sources 45a0c58d…), published as the release `engine-0.42.0-mf2`, not marked latest;
+revision 1 is never published. The shipped shader cache made on revision 1 still matches: a `-Merge` run on
+revision 2 wrote 30 shaders, 29 of them already shipped, and added the one new entry (30). The gates M1 to M5 and
+the release gate run again on revision 2 before v0.1.0.0.

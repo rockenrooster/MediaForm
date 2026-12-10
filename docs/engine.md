@@ -4,8 +4,8 @@ MediaForm plays media through libmpv (`libmpv-2.dll`), loaded at run time from t
 
 ## Which build
 
-`engine\engine.lock.json` pins MediaForm's own build (DEC-050): `mediaform-engine-0.42.0-mf1` (mpv commit afd386480c,
-client API 2.7), published as the release `engine-0.42.0-mf1` with its sources archive, with the archive's and the
+`engine\engine.lock.json` pins MediaForm's own build (DEC-050): `mediaform-engine-0.42.0-mf2` (mpv commit afd386480c,
+client API 2.7), published as the release `engine-0.42.0-mf2` with its sources archive, with the archive's and the
 DLL's sizes and SHA-256. `scripts\fetch-engine.ps1` reproduces `engine\bin\` from the lock (the DLL, its licence,
 `THIRD-PARTY.txt` and `engine.json`) and fails closed on any mismatch. The DLL is never committed. A different engine
 is a new lock entry and a full corpus run, never a silent swap.
