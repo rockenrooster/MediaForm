@@ -1,18 +1,29 @@
 {
-  "name": "mpv-dev-lgpl-x86_64-20261207-git-afd386480c",
-  "source": "zhongfly/mpv-winbuild",
-  "archive": "mpv-dev-lgpl-x86_64-20261207-git-afd386480c.7z",
+  "name": "mediaform-engine-0.42.0-mf1",
+  "source": "MediaForm's own build: engine\\build\\ (DEC-049, DEC-050)",
+  "archive": "mediaform-engine-0.42.0-mf1-win64.zip",
   "urls": [
-    "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-07-afd386480c/mpv-dev-lgpl-x86_64-20261207-git-afd386480c.7z"
+    "https://github.com/rockenrooster/MediaForm/releases/download/engine-0.42.0-mf1/mediaform-engine-0.42.0-mf1-win64.zip"
   ],
-  "sha256": "9be6211ccbe3eb44a1debcfe88de46f02976b142b152a0c661cc42f9b551d6a0",
-  "sizeBytes": 29387140,
-  "mpvVersion": "v0.42.0-269-gafd386480",
+  "sha256": "376f2b0ae9f69bd11a9c14d61ed63aa13a9567dfdd239a61f41bc0ef8dcec3aa",
+  "sizeBytes": 19255370,
+  "mpvVersion": "v0.42.0-mf1-gafd386480c",
   "mpvCommit": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
   "dll": {
     "name": "libmpv-2.dll",
-    "sizeBytes": 102654464,
-    "sha256": "25d731c8be2539b2400207d3fa872fd5a36b4d5e9aa930cd2282de1f9c9e16b1"
+    "sizeBytes": 44933120,
+    "sha256": "303c52b3f29642e06ae939f966f4685f628ca4299030e89af92c50dae4e89a20"
+  },
+  "notices": [
+    "LICENSE.LGPL-2.1.txt",
+    "THIRD-PARTY.txt",
+    "engine.json"
+  ],
+  "sources": {
+    "archive": "mediaform-engine-0.42.0-mf1-sources.zip",
+    "sha256": "b20eef64666a8b666a266486782593c9de936658c00da0257a13f4cb5f65e7ca",
+    "sizeBytes": 21604178,
+    "url": "https://github.com/rockenrooster/MediaForm/releases/download/engine-0.42.0-mf1/mediaform-engine-0.42.0-mf1-sources.zip"
   },
   "minClientApi": "2.7"
 }

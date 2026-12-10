@@ -75,7 +75,8 @@ if ($crt) { throw "MediaForm.exe imports the C runtime dynamically: $($crt -join
 
 # THIRD-PARTY-NOTICES.md (plans/03-platform-release.md §14): the crates linked into MediaForm.exe, from cargo
 # metadata (normal dependencies of mf-app; procedural macros only run at build time and are left out), then the
-# engine's section, which is kept by hand until MediaForm's own engine build generates it (M6.3).
+# engine's section, kept by hand: it must name the locked engine. The engine's per-library notices are made by its own
+# build (engine\build\package.py) and ship beside it as THIRD-PARTY-ENGINE.txt (DEC-050).
 function Write-Notices([string]$path) {
     $meta = & cargo metadata --format-version 1 --locked 2>$null | ConvertFrom-Json
     if (-not $meta) { throw "cargo metadata failed" }
@@ -94,6 +95,7 @@ function Write-Notices([string]$path) {
     $crates = $meta.packages | Where-Object { $seen.ContainsKey($_.id) -and $_.source } | Sort-Object name, version
     $old = Get-Content $path -Raw
     $engine = $old.Substring($old.IndexOf("## The playback engine"))
+    if (-not $engine.Contains($lock.name)) { throw "THIRD-PARTY-NOTICES.md's engine section does not name the locked engine $($lock.name)." }
     $lines = @("# Third-party notices", "",
         "MediaForm's own code is under the MIT licence (``LICENSE.txt``). MediaForm.exe is written in Rust and links the Rust",
         "standard library (MIT or Apache-2.0) and these crates statically; this list is made by ``scripts\build.ps1`` from the",
@@ -111,6 +113,14 @@ Copy-Item $exe $dist
 Copy-Item $dll $dist
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $dist "LICENSE.txt")
 Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") $dist
+# The engine's licence and per-library notices, when its lock lists them (the own build does; DEC-050).
+$engineNotices = [ordered]@{ "LICENSE.LGPL-2.1.txt" = "LICENSE.LGPL-2.1.txt"; "THIRD-PARTY.txt" = "THIRD-PARTY-ENGINE.txt" }
+foreach ($n in $engineNotices.Keys) {
+    if (@($lock.notices) -notcontains $n) { continue }
+    $src = Join-Path $root "engine\bin\$n"
+    if (-not (Test-Path $src)) { throw "engine\bin\$n is missing: run scripts\fetch-engine.ps1" }
+    Copy-Item $src (Join-Path $dist $engineNotices[$n])
+}
 # The shader cache a fresh install starts with (DEC-035; made by scripts\make-shader-seed.ps1).
 $seed = Join-Path $root "assets\shader-cache"
 if (Test-Path $seed) { Copy-Item $seed (Join-Path $dist "shader-cache") -Recurse }

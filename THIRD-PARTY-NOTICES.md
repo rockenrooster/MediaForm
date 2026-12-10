@@ -26,16 +26,15 @@ dependency graph.
 
 ## The playback engine: `libmpv-2.dll`
 
-`libmpv-2.dll` is mpv's library build, distributed unmodified as a separate file that MediaForm loads at run time.
+`libmpv-2.dll` is mpv's library, built by MediaForm's own recipe (`engine/build/` in this repository) and
+distributed as a separate file that MediaForm loads at run time.
 
-- Build: `mpv-dev-lgpl-x86_64-20261207-git-afd386480c` from the `zhongfly/mpv-winbuild` project
-  (the "lgpl" variant, which leaves out every GPL-only component).
-- mpv version `v0.42.0-269-gafd386480`, commit `afd386480c27e8556e9fdef503a9ca82ab754d4f`.
-- Licence: GNU Lesser General Public License, version 2.1 or later. The library contains FFmpeg and other libraries
-  under the LGPL and permissive licences; their notices and the corresponding source are published by the build
-  project and by mpv (https://github.com/mpv-player/mpv) and FFmpeg (https://ffmpeg.org).
+- Build: `mediaform-engine-0.42.0-mf1`, mpv commit `afd386480c27e8556e9fdef503a9ca82ab754d4f` with FFmpeg 9.1,
+  libplacebo, libass and the libraries they use, configured without any GPL-only or non-free component.
+- Licence: GNU Lesser General Public License, version 2.1 or later (`LICENSE.LGPL-2.1.txt`, beside the program).
+  Every library inside it is named, with its licence text, in `THIRD-PARTY-ENGINE.txt` (beside the program).
+- Corresponding source: every source archive, the patch and the build recipe are published as
+  `mediaform-engine-0.42.0-mf1-sources.zip` on the release `engine-0.42.0-mf1`:
+  https://github.com/rockenrooster/MediaForm/releases/tag/engine-0.42.0-mf1
 - You may replace `libmpv-2.dll` with another build of the same client API (2.7 or later); MediaForm loads
   whichever file is in its folder.
-
-<!-- ponytail: this file names the engine build as a whole. The per-library notices are generated from MediaForm's
-own engine build in M6.3 (plans/03-platform-release.md §6); until then the prebuilt's project is the reference. -->

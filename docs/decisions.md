@@ -20,7 +20,8 @@ you are allowed to make decisions yourself. stop when you cannot proceed further
 lives in `crates/mf-win`. `mf-core` stays free of `unsafe` and of Windows calls; the updater's rules
 live in `mf-core` and its transport and signature check in `mf-win`.
 
-**DEC-003 — Engine pinned.** `engine/engine.lock.json` pins the LGPL prebuilt
+**DEC-003 — Engine pinned.** (Superseded for the lock's contents by DEC-050; the prebuilt's lock is now
+`engine/engine.prebuilt.lock.json`.) `engine/engine.lock.json` pins the LGPL prebuilt
 `mpv-dev-lgpl-x86_64-20261207-git-afd386480c` (mpv `v0.42.0-269-gafd386480`, FFmpeg
 `N-129635-g8f9c58449`, `-Dgpl=false`). The archive is kept in `engine/cache/`; `scripts/fetch-engine.ps1`
 reproduces `engine/bin/` bit for bit. Headers vendored from the same commit.
@@ -464,3 +465,21 @@ private working set 55.4 MB against 90.7 MB; B15 44.93 MB; G6.1 two clean runs g
 list and licence file (the DLL's bytes differ, a build timestamp among them). `engine\dropped.md` lists what the
 prebuilt could do and this build cannot; the one a user may notice is subtitle code-page guessing (uchardet).
 Publishing the engine release and switching `engine.lock.json` to it waits for the owner (both leave the PC).
+
+**DEC-050 — MediaForm runs on its own engine.** As PLAN D4 says, public releases ship MediaForm's own build, so
+`engine\engine.lock.json` now pins it: `mediaform-engine-0.42.0-mf1`, the archives the M6 gate measured
+(2026-12-10-M6-c4364b9: the win64 archive, SHA-256 376f2b0a…, DLL 303c52b3…, and the sources archive b20eef64…),
+to be published unchanged as the release `engine-0.42.0-mf1`. Until that release exists the archives are kept in
+`engine\cache\`, which `fetch-engine.ps1` uses first; on a fresh clone, or in the release workflow, the fetch fails
+closed. The prebuilt keeps its own lock, `engine\engine.prebuilt.lock.json`; gate M6 fetches it into
+`engine\prebuilt\` (`fetch-engine.ps1 -Bin`) to compare against. The lock's new `notices` field names the files
+`fetch-engine.ps1` takes from the archive with the DLL. `build.ps1` ships two of them beside the program:
+`LICENSE.LGPL-2.1.txt` and the engine's per-library notices as `THIRD-PARTY-ENGINE.txt`. It also refuses to build
+when `THIRD-PARTY-NOTICES.md`'s engine section does not name the locked engine. The installer test takes the files
+it expects from `dist\win-x64` instead of a fixed list. The shipped shader cache was remade on this engine: of the
+29 shaders it writes for the corpus clips, 1 had the name of one of the 59 shipped ones (the keys depend on the
+engine's build), so the prebuilt's entries were dropped (`make-shader-seed.ps1` without `-Merge`): 29 entries,
+3.1 MB. They are for the output off-screen windows use on the reference PC (the second display, right of the
+first). The first display's set, which DEC-045 merged in, would need a window on that display, which the off-screen
+rule forbids. A fresh install on the first display starts like the bare build until its own cache fills (B3's limit
+in DEC-045). The gates M1 to M5 and the release gate are run again on this engine before a release ships it.

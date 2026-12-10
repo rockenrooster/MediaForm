@@ -62,7 +62,10 @@ function Invoke-Setup([string[]]$Arguments) {
     $p.WaitForExit()
     return $p.ExitCode
 }
-$expected = @("build-info.json", "libmpv-2.dll", "LICENSE.txt", "MediaForm.exe", "THIRD-PARTY-NOTICES.md", "unins000.dat", "unins000.exe")
+# Every file the build put in dist\win-x64's top level (the program, the engine, notices, build-info.json), plus the
+# uninstaller; at least the program and the engine.
+$expected = @(Get-ChildItem (Join-Path $root "dist\win-x64") -File | ForEach-Object Name) + @("unins000.dat", "unins000.exe") | Sort-Object
+foreach ($must in "MediaForm.exe", "libmpv-2.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.md") { if ($expected -notcontains $must) { throw "dist\win-x64 has no $($must): run scripts\build.ps1 -Installer first." } }
 
 # The owner's data folder is compared before and after; if it does not exist, a marker stands in for it.
 $createdData = -not (Test-Path $data)

@@ -4,11 +4,16 @@ MediaForm plays media through libmpv (`libmpv-2.dll`), loaded at run time from t
 
 ## Which build
 
-`engine\engine.lock.json` pins it: the "lgpl" variant of the zhongfly/mpv-winbuild archive
-`mpv-dev-lgpl-x86_64-20261207-git-afd386480c` (mpv v0.42.0-269-gafd386480, client API 2.7), with the archive's
-and the DLL's sizes and SHA-256. `scripts\fetch-engine.ps1` reproduces `engine\bin\` from the lock and fails closed
-on any mismatch. The DLL is never committed. A different engine is a new lock entry and a full corpus run, never a
-silent swap.
+`engine\engine.lock.json` pins MediaForm's own build (DEC-050): `mediaform-engine-0.42.0-mf1` (mpv commit afd386480c,
+client API 2.7), published as the release `engine-0.42.0-mf1` with its sources archive, with the archive's and the
+DLL's sizes and SHA-256. `scripts\fetch-engine.ps1` reproduces `engine\bin\` from the lock (the DLL, its licence,
+`THIRD-PARTY.txt` and `engine.json`) and fails closed on any mismatch. The DLL is never committed. A different engine
+is a new lock entry and a full corpus run, never a silent swap.
+
+The prebuilt MediaForm was developed on, the "lgpl" variant of the zhongfly/mpv-winbuild archive
+`mpv-dev-lgpl-x86_64-20261207-git-afd386480c` (mpv v0.42.0-269-gafd386480), keeps its own lock,
+`engine\engine.prebuilt.lock.json`; gate M6 fetches it into `engine\prebuilt\` to compare against
+(`scripts\fetch-engine.ps1 -Lock engine\engine.prebuilt.lock.json -Bin engine\prebuilt`).
 
 MediaForm's own build (M6, DEC-049) is made by `engine\build\`: in WSL with Podman, `run.sh <output dir>` fetches the
 sources pinned in `sources.json` (checked against their SHA-256), applies the hash-checked patches in `patches\`, and

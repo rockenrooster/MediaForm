@@ -53,6 +53,9 @@ Source: "{#SourceDir}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\build-info.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+; The engine's licence and its per-library notices (MediaForm's own engine build, DEC-050).
+Source: "{#SourceDir}\LICENSE.LGPL-2.1.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#SourceDir}\THIRD-PARTY-ENGINE.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 ; The shader cache a fresh install starts with (DEC-035).
 Source: "{#SourceDir}\shader-cache\*"; DestDir: "{app}\shader-cache"; Flags: ignoreversion skipifsourcedoesntexist
 

@@ -5,6 +5,7 @@
 
 # Engine binaries and downloads (reproduced by scripts\fetch-engine.ps1 from engine\engine.lock.json)
 /engine/bin/
+/engine/prebuilt/
 /engine/cache/
 /engine/build/out/
 

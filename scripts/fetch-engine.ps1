@@ -8,17 +8,23 @@ downloads it from the first URL that answers. Verifies the archive's size and SH
 with 7-Zip into an empty temporary folder, verifies the DLL's size and SHA-256, then replaces
 engine\bin\ in one move. Fails closed on any mismatch and never tries another source silently.
 Idempotent: a bin folder whose marker matches the lock is left alone. The archive is kept in
-engine\cache\ for good (upstream nightlies are pruned).
+engine\cache\ for good (upstream nightlies are pruned). The files the lock lists as "notices" (licence
+texts, the engine's build record) come out of the archive too, for scripts\build.ps1 to ship beside the DLL.
+
+.EXAMPLE
+scripts\fetch-engine.ps1
+scripts\fetch-engine.ps1 -Lock engine\engine.prebuilt.lock.json -Bin engine\prebuilt   # the prebuilt, for gate M6
 #>
 [CmdletBinding()]
 param(
-    [string]$Lock = ""
+    [string]$Lock = "",
+    [string]$Bin = ""
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Lock) { $Lock = Join-Path $root "engine\engine.lock.json" }
-$binDir = Join-Path $root "engine\bin"
+$binDir = if (-not $Bin) { Join-Path $root "engine\bin" } elseif ([IO.Path]::IsPathRooted($Bin)) { $Bin } else { Join-Path $root $Bin }
 $cacheDir = Join-Path $root "engine\cache"
 $lockData = Get-Content $Lock -Raw | ConvertFrom-Json
 
@@ -29,7 +35,7 @@ if ($lockData.sha256 -notmatch '^[0-9a-f]{64}$') { throw "engine.lock.json: sha2
 
 $marker = Join-Path $binDir ".lock-sha256"
 if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $lockData.sha256) -and (Test-Path (Join-Path $binDir $lockData.dll.name))) {
-    Write-Host "Engine $($lockData.name) is already in engine\bin"
+    Write-Host "Engine $($lockData.name) is already in $binDir"
     return
 }
 
@@ -78,11 +84,16 @@ try {
     $staging = Join-Path $work "bin"
     New-Item -ItemType Directory -Path $staging | Out-Null
     Move-Item $dll $staging
+    foreach ($name in @($lockData.notices | Where-Object { $_ })) {
+        $file = Join-Path $work $name
+        if (-not (Test-Path $file)) { throw "The archive does not contain $name, which the lock lists among its notices." }
+        Move-Item $file $staging
+    }
     [IO.File]::WriteAllText((Join-Path $staging ".gitignore"), "*`n")
     Remove-Item $binDir -Recurse -Force -ErrorAction SilentlyContinue
     Move-Item $staging $binDir
     [IO.File]::WriteAllText($marker, $lockData.sha256)
-    Write-Host "Engine $($lockData.name) is in engine\bin" -ForegroundColor Green
+    Write-Host "Engine $($lockData.name) is in $binDir" -ForegroundColor Green
 }
 finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

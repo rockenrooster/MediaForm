@@ -10,7 +10,8 @@ The same MediaForm.exe runs with each engine folder in turn (MEDIAFORM_ENGINE_DI
 Passes when neither is worse than the prebuilt by more than 5 %. Prints one line per measure and a verdict.
 
 .EXAMPLE
-tools\measure\compare-engines.ps1 -Own engine\build\out\win64
+tools\measure\compare-engines.ps1 -Own engine\build\out
+(the prebuilt is fetched into engine\prebuilt by scripts\fetch-engine.ps1 -Lock engine\engine.prebuilt.lock.json -Bin engine\prebuilt)
 #>
 [CmdletBinding()]
 param(
@@ -22,7 +23,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-if (-not $Prebuilt) { $Prebuilt = Join-Path $root "engine\bin" }
+if (-not $Prebuilt) { $Prebuilt = Join-Path $root "engine\prebuilt" }
 $engines = [ordered]@{ prebuilt = (Resolve-Path $Prebuilt).Path; own = (Resolve-Path $Own).Path }
 $mfcheck = Join-Path $root "target\release\mfcheck.exe"
 $mf = Join-Path $root "target\release\MediaForm.exe"
