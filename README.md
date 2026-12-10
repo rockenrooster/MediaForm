@@ -4,8 +4,8 @@ A fast, light media player for Windows, written in Rust around the mpv engine. D
 file and it is playing almost at once, in a quiet window with the controls people expect and nothing else. It is
 meant to replace the Windows 11 Media Player app for everyday playback, not to replace VLC or MPC-HC.
 
-**Status:** in development (milestones M0–M5 built; release engineering in progress). See [`PLAN.md`](PLAN.md) for
-the plan, [`docs/STATUS.md`](docs/STATUS.md) for where the work stands and `scoreboard\` for the measured results.
+**Status:** first release, 0.1.0.0: download the installer or the portable zip from the [releases](https://github.com/rockenrooster/MediaForm/releases).
+See [`PLAN.md`](PLAN.md) for the plan, [`docs/STATUS.md`](docs/STATUS.md) for where the work stands and `scoreboard\` for the measured results.
 
 ## What it does
 

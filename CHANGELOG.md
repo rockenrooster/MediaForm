@@ -4,4 +4,15 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
-- First development builds: the engine loads and plays through MediaForm's own Direct3D 11 video path.
+## 0.1.0.0 - 2026-12-10
+
+First release. A fast, light media player for Windows on the mpv engine, meant to replace the Windows 11 Media Player app for everyday playback.
+
+- Plays the common video and audio formats (H.264, HEVC, AV1, VP9, MPEG-2/4, ProRes, WMV; AAC, MP3, FLAC, Opus, WAV, WMA, AC-3 and more, in MP4, MKV, WebM, MOV, AVI, TS and others), decoding on the graphics card where it can.
+- One quiet window: several files become a queue in natural name order, and optionally a single file brings its folder along; long files resume where you stopped.
+- Subtitles (embedded, next to the video, or dropped on the window), audio tracks, chapters, speed, loop and shuffle, screenshots.
+- Seek-bar previews, a mini player, full screen, always on top, the Windows media overlay and media keys, taskbar buttons.
+- File types registered per user at install; Windows Settings decides the default player, MediaForm never takes it.
+- Built-in updater: once a day it asks GitHub for a newer version and shows a dot on More; it installs only when you click Download and install, after checking the installer against MediaForm's signature, and playback continues where it was.
+- Runs on MediaForm's own LGPL build of the mpv engine (`engine-0.42.0-mf2`): 45 MB, its first picture about 30 % sooner and about 40 % less memory than the prebuilt engine.
+- Installer (per user, no administrator rights) or a portable zip. The installer is not Authenticode-signed, so Windows SmartScreen may warn on first run: More info, then Run anyway.
