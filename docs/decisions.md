@@ -454,8 +454,13 @@ and checks every source against `sources.json` first). Choices made on the way:
   `v0.42.0-mf<revision>-g<commit>`; `--gc-sections` on the final link (44.93 MB against B15's 45).
 - MediaForm itself: a must option that only switches a feature off (`load-scripts=no`) may be unknown to an engine
   built without that feature; any other rejection still stops the start (`options.rs`, tested).
-Measured: corpus 147/147 in software and in hardware decoding; G6.3 first frame 165 ms against the prebuilt's 228 ms,
-playing CPU +0.4 %, private working set 55 MB against 91 MB; G6.1 two clean runs give the same files, commands, feature
+- G6.3's playing cost is the median of 10 alternating rounds per engine (it was the mean of 2): the first gate run
+  (90a69c2) measured +44.5 % in 2 rounds while other programs were busy on the PC, and quiet re-measures gave +0.4 %
+  and +2.2 %. libplacebo's optional xxhash (a faster shader-cache hash) was considered to win back those few per cent
+  and not adopted: the gate passes without it, and it would be one more source to pin.
+Measured (gate run 2026-12-10-M6-c4364b9, 5/5 and G6.2b for the owner): corpus 147/147 in software and in hardware
+decoding; G6.3 first frame 149.7 ms against the prebuilt's 216.9 ms, playing CPU 42.83 against 43.65 ms/s (−1.9 %),
+private working set 55.4 MB against 90.7 MB; B15 44.93 MB; G6.1 two clean runs give the same files, commands, feature
 list and licence file (the DLL's bytes differ, a build timestamp among them). `engine\dropped.md` lists what the
 prebuilt could do and this build cannot; the one a user may notice is subtitle code-page guessing (uchardet).
 Publishing the engine release and switching `engine.lock.json` to it waits for the owner (both leave the PC).

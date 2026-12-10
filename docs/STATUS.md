@@ -2,15 +2,16 @@
 
 **Milestone:** M0 and M1 done. M2–M5 built, with every measured gate passing at 3c70a8f and again in their clean-clone
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
-demos and looks), and is declared done when the owner has judged it. M7's local parts built and drilled. What remains needs the owner: the demos and looks,
-the signing key, the repository and the first release, M6's build environment, and the robustness rows that need
-hands.
-**Updated:** 2026-12-09
+demos and looks), and is declared done when the owner has judged it. M6 (MediaForm's own engine) passes every measured
+gate (2026-12-10-M6-c4364b9). M7's local parts built and drilled; the signing key exists and the repository is public.
+What remains needs the owner: the demos and looks, reading `engine\dropped.md`, publishing the engine and the first
+release, and the robustness rows that need hands.
+**Updated:** 2026-12-10
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
-clone. The owner delegated decisions for this run of the plan; those taken under it are DEC-034 to DEC-045 (DEC-044
-is the owner's own: no automated soak longer than 5 minutes).
+clone. The owner delegated decisions for this run of the plan; those taken under it are DEC-034 to DEC-049 (DEC-044
+is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the owner's choice of commit e-mail).
 
 ## Done (with evidence)
 
@@ -30,6 +31,11 @@ is the owner's own: no automated soak longer than 5 minutes).
   frame ~34 ms), media overlay, taskbar buttons, file types with self-repair for a moved portable copy, power requests.
 - **M5** (2026-12-09-M5-3c70a8f, 16/16 + demo 2): mini player, thumbnails, final audio view, motion, high contrast,
   contrast over white; every budget measured on the release build (G5.3).
+- **M6** (2026-12-10-M6-c4364b9, 5/5 + G6.2b for the owner; the first run at 90a69c2 failed G6.3 under outside load):
+  `engine\build\` builds libmpv-2.dll in WSL with Podman, in a digest-pinned image with no network (DEC-049). Corpus
+  147/147 in software and hardware decoding; reproducible files, configuration and features (G6.1); LGPL only (G6.4);
+  44.93 MB against the prebuilt's 102.65 MB (B15); first frame 150 ms against 217 ms, playing CPU −1.9 %, private
+  working set 55 MB against 91 MB (G6.3). `.github\workflows\engine.yml` builds it on GitHub by hand.
 - **M7 local** (2026-12-09-M7-3b89a3e; release gate 2026-12-09-release-3c70a8f 4/5, the missing one the key; at 3c70a8f
   also the installer test 3/3 with the shader cache checked, the update drill 9/9 and robustness 8 + 5 for the owner): G7.1 update drill 9/9 (DEC-027); G7.2
   portable copy on another drive under a non-ASCII path; G7.3 install, upgrade, uninstall with the registry restored
@@ -51,9 +57,13 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   taskbar buttons and jump list); the looks checklists (G2.4, G3.4, G5.5): captures and the checklist, with the lines
   automated cases already measure marked, are in `scoreboard\2026-12-09-looks-ffe088d\checklist.md`. M2–M5 are
   declared done after these (their clean-clone re-verifications have passed).
-- **O8** the signing key (`scripts\new-signing-key.ps1`, the owner's to run), then **O9** the repository, push, the
-  secret and the first release (`scripts\release.ps1`; G7.4 CI): asked in chat on 2026-12-09.
-- **M6** own engine build: needs a Linux build environment installed (O7; WSL2 asked in chat on 2026-12-09).
+- **O8** done: the signing key exists (private copy in `keys\`, git-ignored; back it up off this PC). **O9** the
+  repository is public (rockenrooster/MediaForm); still to do: the repository secret, pushing the latest commits and
+  the first release (`scripts\release.ps1`, the owner's; G7.4 CI).
+- **M6** the owner reads `engine\dropped.md` (G6.2b; the one loss a user may notice is subtitle code-page guessing).
+  Then, each with the owner's go-ahead: publish the engine as release `engine-0.42.0-mf1` (the archives gated here,
+  or `engine.yml` with `publish`), switch `engine\engine.lock.json` to it (the prebuilt kept as a second lock), and
+  re-run the gates on it before the first release ships it.
 - **Robustness rows that need a person** (G7.6): the panic message on screen, a GPU driver reset, a pulled drive, an
   unplugged monitor, sleep/lock/remote desktop.
 - **B2 against VLC** (DEC-046): measured with both players on the repository's drive, MediaForm is 0.40 × VLC; against

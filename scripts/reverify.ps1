@@ -14,12 +14,13 @@ is deleted afterwards. Run with nothing else measuring on the PC.
 scripts\reverify.ps1 M1
 #>
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet("M1", "M2", "M3", "M4", "M5")][string]$Milestone)
+param([Parameter(Mandatory)][ValidateSet("M1", "M2", "M3", "M4", "M5", "M6")][string]$Milestone)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 # A temporary folder on the repository's own drive (under target\, which git ignores): the clean checkout is the one
 # thing a re-verification changes. From C:\...\Temp the portable VLC first-run gauge started about 30 % faster than from
-# the repository's drive while MediaForm barely moved, which alone tipped B2's "half of VLC" (DEC-046).
+# the repository's drive while MediaForm barely moved, which alone tipped B2's "half of VLC" (DEC-046). M6 builds the engine
+# from the clone's own engine\build\ (WSL reads it under /mnt/<drive>); the sources come from WSL's hash-checked cache.
 $clone = Join-Path $root "target\reverify"
 # Scoreboard entries not yet committed are outputs, not code; anything else must be committed first.
 if (& git -C $root status --porcelain --untracked-files=no -- . ":!scoreboard") { throw "Commit first: the clone takes only what is committed." }

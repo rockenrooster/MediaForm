@@ -1,0 +1,53 @@
+{
+  "milestone": "M6",
+  "commit": "c4364b9",
+  "run": "first run",
+  "started": "2026-12-10 02:08",
+  "minutes": 33.5,
+  "engine": {
+    "name": "mpv-dev-lgpl-x86_64-20261207-git-afd386480c",
+    "version": null,
+    "lock_sha256": "4e1eaadf7d9a7190442295f65e0a796495650184fda7b5d62f340bca99163ce2"
+  },
+  "windows": "26H2 build 26300.10248",
+  "gpu": "AMD Radeon RX 9070 XT, driver 32.0.32015.16001",
+  "display": "2560x1440 at 60 Hz, 100% scale",
+  "gates": [
+    {
+      "gate": "G6.1",
+      "threshold": "two runs of the recipe from the lock give the same file list, configuration and feature list",
+      "measured": "PASS G6.1 reproducible: two runs from the lock give the same file list, configuration and feature list",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G6.2",
+      "threshold": "every corpus row that passed with the prebuilt passes with the own build (rows in engine\\dropped.md excepted: none)",
+      "measured": "software: 147 rows: 147 passed, 0 failed, 0 not covered (software decoding) | hardware: 147 rows: 147 passed, 0 failed, 0 not covered (hardware decoding)",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G6.2b",
+      "threshold": "the owner reads engine\\dropped.md (what the own build does not do)",
+      "measured": "owner",
+      "verdict": "owner"
+    },
+    {
+      "gate": "B15",
+      "threshold": "engine DLL size: own build <= 45 MB (provisional)",
+      "measured": "44.93 MB (44,933,120 bytes); prebuilt 102.65 MB",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G6.3",
+      "threshold": "B15; start-up and playing cost not worse than the prebuilt by more than 5 %",
+      "measured": "first frame median: prebuilt 216.9 ms, own 149.7 ms (-31.0%) (n=10) | playing 1080p30 CPU median: prebuilt 43.65 ms/s, own 42.83 ms/s (-1.9%) (rounds=10; prebuilt 35.5 42.0 44.4 44.8 44.8 44.0 42.3 43.6 43.6 40.9; own 39.0 41.5 45.5 46.2 46.6 45.6 40.2 42.8 40.6 41.9)",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G6.4",
+      "threshold": "no gpl among the engine's features; FFmpeg configured without --enable-gpl, --enable-version3, --enable-nonfree; THIRD-PARTY.txt names every linked library; the second run rebuilt the same files (G6.1)",
+      "measured": "features: d3d-hwaccel d3d11 dos-paths dxgi-debug-d3d11 ffmpeg ffnvcodec glob glob-win32 iconv libass libplacebo shaderc spirv-cross wasapi win32 win32-desktop win32-threads zlib | linked: dav1d, freetype2, fribidi, harfbuzz, libass, libplacebo, shaderc, spirv-cross-c, spirv-cross-c-shared, zlib | all named in THIRD-PARTY.txt",
+      "verdict": "pass"
+    }
+  ]
+}
