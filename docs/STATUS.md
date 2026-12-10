@@ -4,9 +4,9 @@
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 done: MediaForm runs on its own engine,
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
-the gates M1–M5 and release are being re-run on it. M7's local parts built and drilled; the signing key exists and
-the repository is public. What remains needs the owner: the demos and looks, the first release, and the robustness
-rows that need hands.
+M7 done in its automated parts: v0.1.0.1 is published on GitHub with the installer, the portable zip and the signed
+update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
+demos and looks, and the robustness rows that need hands.
 **Updated:** 2026-12-10
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
@@ -63,12 +63,14 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   automated cases already measure marked, are in `scoreboard\2026-12-09-looks-ffe088d\checklist.md`. M2–M5 are
   declared done after these (their clean-clone re-verifications have passed).
 - **O8** done: the signing key exists (private copy in `keys\`, git-ignored, in the owner's own backups) and is the
-  repository secret `MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`. **O9** the repository is public
-  (rockenrooster/MediaForm); still to do: the first release (`scripts\release.ps1`, the owner's; G7.4 CI), once the
-  gates re-run on the own engine have passed.
-- **Gates on the own engine** (M1–M5, release, installer test): M1 at 0f0a23f failed one row while AMD's driver
-  updated itself (DEC-052). The chain runs again when the owner says the PC is free: VLC, measured in M2 and M5, takes
-  focus by design and now runs only while nobody uses the PC (DEC-052).
+  repository secret `MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`. **O9** done: the repository is public and the owner
+  had v0.1.0.0 and v0.1.0.1 released on 2026-12-10 (release gate 5/5 before each, installer test 3/3; G7.4: the
+  release workflow built, signed and published both; the published installer matches its manifest, whose signature
+  verifies with the committed key). A release run takes about 1.5 minutes (dependencies cached from main by
+  `build-cache.yml`).
+- **Gates on the own engine** (M1–M5): the owner released without them for now. M1 at 0f0a23f failed one row while
+  AMD's driver updated itself (DEC-052). The chain runs when the owner says the PC is free: VLC, measured in M2 and
+  M5, takes focus by design and now runs only while nobody uses the PC (DEC-052).
 - **Robustness rows that need a person** (G7.6): the panic message on screen, a GPU driver reset, a pulled drive, an
   unplugged monitor, sleep/lock/remote desktop.
 - **B2 against VLC** (DEC-046): measured with both players on the repository's drive, MediaForm is 0.40 × VLC; against
