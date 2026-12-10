@@ -3,7 +3,7 @@
 **Milestone:** M0 and M1 done. M2–M5 built, with every measured gate passing at 3c70a8f and again in their clean-clone
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 (MediaForm's own engine) passes every measured
-gate (2026-12-10-M6-c4364b9). M7's local parts built and drilled; the signing key exists and the repository is public.
+gate (2026-12-10-M6-c4364b9; clean-clone re-verification 2026-12-10-M6-030a203-rerun 5/5). M7's local parts built and drilled; the signing key exists and the repository is public.
 What remains needs the owner: the demos and looks, reading `engine\dropped.md`, publishing the engine and the first
 release, and the robustness rows that need hands.
 **Updated:** 2026-12-10
@@ -31,7 +31,8 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   frame ~34 ms), media overlay, taskbar buttons, file types with self-repair for a moved portable copy, power requests.
 - **M5** (2026-12-09-M5-3c70a8f, 16/16 + demo 2): mini player, thumbnails, final audio view, motion, high contrast,
   contrast over white; every budget measured on the release build (G5.3).
-- **M6** (2026-12-10-M6-c4364b9, 5/5 + G6.2b for the owner; the first run at 90a69c2 failed G6.3 under outside load):
+- **M6** (2026-12-10-M6-c4364b9, 5/5 + G6.2b for the owner; clean-clone re-verification 2026-12-10-M6-030a203-rerun
+  5/5, playing CPU +2.1 %, first frame −31.5 %; the first run at 90a69c2 failed G6.3 under outside load):
   `engine\build\` builds libmpv-2.dll in WSL with Podman, in a digest-pinned image with no network (DEC-049). Corpus
   147/147 in software and hardware decoding; reproducible files, configuration and features (G6.1); LGPL only (G6.4);
   44.93 MB against the prebuilt's 102.65 MB (B15); first frame 150 ms against 217 ms, playing CPU −1.9 %, private

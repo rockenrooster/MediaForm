@@ -1,0 +1,120 @@
+{
+  "name": "MediaForm engine",
+  "release": "engine-0.42.0-mf1",
+  "mpvVersion": "0.42.0",
+  "mpvCommit": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
+  "revision": 1,
+  "image": "ghcr.io/btbn/ffmpeg-builds/win64-lgpl-9.0@sha256:a60cfc411bed9f3793e8a2f62698bd26d1fbd400b5502d8757e70fd6a94299a7",
+  "sources": [
+    {
+      "name": "ffmpeg",
+      "version": "9.1",
+      "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+      "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+    },
+    {
+      "name": "libass",
+      "version": "0.17.5",
+      "url": "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz",
+      "sha256": "2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc"
+    },
+    {
+      "name": "libplacebo",
+      "version": "7454763c2367bc177e4ce514e02eaa3d494cb30e",
+      "url": "https://code.videolan.org/videolan/libplacebo/-/archive/7454763c2367bc177e4ce514e02eaa3d494cb30e/libplacebo-7454763c2367bc177e4ce514e02eaa3d494cb30e.tar.gz",
+      "sha256": "7915add0fe7d36149c6bfdf35aa0bd01f66afd01a7c053c89dd5bb1e87962711"
+    },
+    {
+      "name": "mpv",
+      "version": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
+      "url": "https://github.com/mpv-player/mpv/archive/afd386480c27e8556e9fdef503a9ca82ab754d4f.tar.gz",
+      "sha256": "9800478bc34bc075f986cbac1578ed494c28c26ef4608907f60469d3d33302ef"
+    }
+  ],
+  "patches": [
+    {
+      "source": "ffmpeg",
+      "file": "patches/ffmpeg-0001-avformat-dv-export-the-selected-DV-profile-rate.patch",
+      "upstream": "https://github.com/FFmpeg/FFmpeg/commit/7710224650493230e93ffb9d6031e5bfd05d1a71",
+      "sha256": "24be1556f386d55dfbaa858254420cf622459b6120dc434a1023c9b9cb83875d"
+    }
+  ],
+  "commands": [
+    "ffmpeg: applied patches/ffmpeg-0001-avformat-dv-export-the-selected-DV-profile-rate.patch (sha256 24be1556f386d55dfbaa858254420cf622459b6120dc434a1023c9b9cb83875d)",
+    "ffmpeg 9.1: ./configure --prefix=/work/prefix --pkg-config-flags=--static --pkg-config=pkg-config --cross-prefix=x86_64-w64-mingw32- --arch=x86_64 --target-os=mingw32 --cc=x86_64-w64-mingw32-gcc --cxx=x86_64-w64-mingw32-g++ --ar=x86_64-w64-mingw32-gcc-ar --ranlib=x86_64-w64-mingw32-gcc-ranlib --nm=x86_64-w64-mingw32-gcc-nm --extra-cflags=-I/opt/ffbuild/include --extra-ldflags=-L/opt/ffbuild/lib --extra-version=mediaform-mf1 --enable-static --disable-shared --disable-debug --disable-doc --disable-programs --disable-avdevice --disable-autodetect --disable-network --disable-everything --enable-w32threads --enable-zlib --enable-libdav1d --enable-d3d11va --enable-dxva2 --enable-hwaccel=*_d3d11va,*_d3d11va2,*_dxva2 --enable-protocol=file --enable-decoder=* --enable-demuxer=* --enable-parser=* --enable-bsf=* --enable-encoder=png,mjpeg --enable-filter=buffer,buffersink,abuffer,abuffersink,null,anull,format,aformat,scale,aresample,yadif,bwdif,transpose,hflip,vflip,rotate",
+    "libass 0.17.5: meson setup --cross-file=/cross.meson --prefix=/work/prefix --libdir=lib --buildtype=release --wrap-mode=nodownload -Ddefault_library=static -Dfontconfig=disabled -Ddirectwrite=enabled -Dcoretext=disabled -Dlibunibreak=disabled -Drequire-system-font-provider=true -Dasm=enabled -Dtest=disabled -Dcompare=disabled -Dprofile=disabled -Dfuzz=disabled -Dcheckasm=disabled",
+    "libplacebo 7454763c2367bc177e4ce514e02eaa3d494cb30e: meson setup --cross-file=/cross.meson --prefix=/work/prefix --libdir=lib --buildtype=release --wrap-mode=nodownload -Ddefault_library=static -Dd3d11=enabled -Dshaderc=enabled -Dglslang=disabled -Dvulkan=disabled -Dopengl=disabled -Dlcms=disabled -Ddovi=enabled -Dlibdovi=disabled -Dunwind=disabled -Dxxhash=disabled -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false",
+    "libplacebo.pc: 'vulkan' removed from Requires (headers only; pl_has_vulkan=0)",
+    "mpv: version fallback set to v0.42.0-mf1-gafd386480c (common/meson.build)",
+    "mpv afd386480c27e8556e9fdef503a9ca82ab754d4f: meson setup --cross-file=/cross.meson --prefix=/work/prefix --libdir=lib --buildtype=release --wrap-mode=nodownload -Ddefault_library=shared -Dprefer_static=true -Dauto_features=disabled -Dgl=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dbuild-date=false -Dtests=false -Dfuzzers=false -Dd3d11=enabled -Dshaderc=enabled -Dspirv-cross=enabled -Dd3d-hwaccel=enabled -Dwasapi=enabled -Dwin32-threads=enabled -Dzlib=enabled -Diconv=enabled -Dc_link_args=-L/opt/ffbuild/lib -liconv -Wl,--gc-sections -Dcpp_link_args=-L/opt/ffbuild/lib -liconv -Wl,--gc-sections"
+  ],
+  "linkedPackages": [
+    {
+      "name": "dav1d",
+      "version": "1.5.4"
+    },
+    {
+      "name": "freetype2",
+      "version": "26.7.20"
+    },
+    {
+      "name": "fribidi",
+      "version": "1.0.17"
+    },
+    {
+      "name": "harfbuzz",
+      "version": "15.0.0"
+    },
+    {
+      "name": "libass",
+      "version": "0.17.5"
+    },
+    {
+      "name": "libplacebo",
+      "version": "7.408.0"
+    },
+    {
+      "name": "shaderc",
+      "version": "2026.5.0"
+    },
+    {
+      "name": "spirv-cross-c",
+      "version": "0.68.0"
+    },
+    {
+      "name": "spirv-cross-c-shared",
+      "version": "0.68.0"
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2.1-motley"
+    }
+  ],
+  "features": [
+    "cocoa          : NO",
+    "curl           : NO",
+    "d3d11          : YES",
+    "drm            : NO",
+    "javascript     : NO",
+    "libmpv         : YES",
+    "lua            : NO",
+    "opengl         : NO",
+    "vulkan         : NO",
+    "wayland        : NO",
+    "x11            : NO"
+  ],
+  "files": {
+    "libmpv-2.dll": {
+      "size": 44933120,
+      "sha256": "85f993c12ae8447e1af98b6e3438b93518ca81b7143d6ff060fb8feeed8fb451"
+    },
+    "LICENSE.LGPL-2.1.txt": {
+      "size": 26517,
+      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+    },
+    "THIRD-PARTY.txt": {
+      "size": 288392,
+      "sha256": "ea2e7c938c7bf8fd03b037e5b559214bea2a6c0bbf1cd12543944f31f021da90"
+    }
+  }
+}
