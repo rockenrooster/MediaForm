@@ -266,7 +266,7 @@ try {
             $size = (Get-Item (Join-Path $own "libmpv-2.dll")).Length
             $c = Invoke-Step "g6.3-compare" { pwsh -NoProfile -File tools\measure\compare-engines.ps1 -Own $own }
             Add-Gate "B15" "engine DLL size: own build <= 45 MB (provisional)" ("{0:N2} MB ({1:N0} bytes); prebuilt {2:N2} MB" -f ($size / 1e6), $size, ((Get-Item (Join-Path $root "engine\bin\libmpv-2.dll")).Length / 1e6)) (V ($size -le 45e6))
-            Add-Gate "G6.3" "B15; start-up and playing cost not worse than the prebuilt by more than 5 %" ((Get-Line $c 'first frame median') + " | " + (Get-Line $c 'playing 1080p30 CPU')) (V ($c.Exit -eq 0 -and $size -le 45e6))
+            Add-Gate "G6.3" "B15; start-up and playing cost not worse than the prebuilt by more than 5 %" ((Get-Line $c 'first frame median') + " | " + (Get-Line $c 'playing 1080p30 CPU median')) (V ($c.Exit -eq 0 -and $size -le 45e6))
             # G6.4: the licence audit of plans/03-platform-release.md §6.4.
             $cmds = Get-Content (Join-Path $own "commands.txt") -Raw
             $ffLine = (Get-Content (Join-Path $own "commands.txt") | Where-Object { $_ -like 'ffmpeg *configure*' }) -join ' '

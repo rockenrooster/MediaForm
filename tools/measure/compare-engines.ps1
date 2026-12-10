@@ -6,7 +6,7 @@ Gate G6.3: MediaForm's start-up and playing cost on its own engine against the p
 The same MediaForm.exe runs with each engine folder in turn (MEDIAFORM_ENGINE_DIR), off-screen and silent:
 - start-up: one warm-up and -Runs alternating first-frame measurements each (mfcheck firstframe), median compared;
 - playing: 1080p30 H.264 with GPU decoding, CPU and private working set over -SteadySeconds after a warm-up, -Rounds
-  alternating rounds each (measure-app.ps1), mean compared.
+  alternating rounds each (measure-app.ps1), medians compared: one round taken during other load on the PC (a video playing elsewhere, Explorer busy) cannot decide the verdict (DEC-049).
 Passes when neither is worse than the prebuilt by more than 5 %. Prints one line per measure and a verdict.
 
 .EXAMPLE
@@ -17,7 +17,7 @@ param(
     [Parameter(Mandatory)][string]$Own,
     [string]$Prebuilt = "",
     [int]$Runs = 10,
-    [int]$Rounds = 2,
+    [int]$Rounds = 10,
     [int]$SteadySeconds = 30
 )
 $ErrorActionPreference = "Stop"
@@ -73,10 +73,10 @@ for ($r = 0; $r -lt $Rounds; $r++) {
 }
 
 $fP = Get-Median $first.prebuilt; $fO = Get-Median $first.own
-$cP = ($cpu.prebuilt | Measure-Object -Average).Average; $cO = ($cpu.own | Measure-Object -Average).Average
-$wP = ($ws.prebuilt | Measure-Object -Average).Average; $wO = ($ws.own | Measure-Object -Average).Average
+$cP = Get-Median $cpu.prebuilt; $cO = Get-Median $cpu.own
+$wP = Get-Median $ws.prebuilt; $wO = Get-Median $ws.own
 "first frame median: prebuilt {0:N1} ms, own {1:N1} ms ({2:+0.0;-0.0}%) (n={3})" -f $fP, $fO, (100 * ($fO / $fP - 1)), $first.own.Count
-"playing 1080p30 CPU: prebuilt {0:N2} ms/s, own {1:N2} ms/s ({2:+0.0;-0.0}%) (rounds={3})" -f $cP, $cO, (100 * ($cO / $cP - 1)), $cpu.own.Count
+"playing 1080p30 CPU median: prebuilt {0:N2} ms/s, own {1:N2} ms/s ({2:+0.0;-0.0}%) (rounds={3}; prebuilt {4}; own {5})" -f $cP, $cO, (100 * ($cO / $cP - 1)), $cpu.own.Count, (($cpu.prebuilt | ForEach-Object { "{0:N1}" -f $_ }) -join " "), (($cpu.own | ForEach-Object { "{0:N1}" -f $_ }) -join " ")
 "playing 1080p30 private working set: prebuilt {0:N1} MB, own {1:N1} MB" -f $wP, $wO
 $ok = ($fO -le 1.05 * $fP) -and ($cO -le 1.05 * $cP)
 "{0} G6.3 cost: start-up and playing not worse than the prebuilt by more than 5 %" -f $(if ($ok) { "PASS" } else { "FAIL" })

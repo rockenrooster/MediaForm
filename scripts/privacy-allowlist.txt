@@ -4,3 +4,9 @@ noreply@anthropic.com
 rl@h3.xo
 # The owner's GitHub no-reply address, public by design: every published commit carries it (DEC-048).
 43393528+rockenrooster@users.noreply.github.com
+# Licence notices of the engine's third-party libraries, which must be reproduced verbatim (engine\build\, THIRD-PARTY.txt).
+freetype@nongnu.org
+freetype-devel@nongnu.org
+jloup@gzip.org
+madler@alumni.caltech.edu
+todd.miller@courtesan.com

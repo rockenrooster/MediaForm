@@ -1,0 +1,85 @@
+name: Engine
+
+# plans/03-platform-release.md §6.2, started by hand: builds MediaForm's engine with engine\build\ in the pinned image
+# (no network inside it), checks MediaForm starts on it on a Windows runner (no GPU there: --self-check passes on
+# WARP), and with "publish" puts the engine and its sources on the release engine-<mpv version>-mf<revision>, not
+# marked latest. The corpus in software and hardware decoding runs on the reference machine (scripts\gate.ps1 M6).
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the archives as release engine-<mpv version>-mf<revision>"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.name.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release name
+        id: name
+        run: echo "release=engine-0.42.0-mf$(python3 -c 'import json; print(json.load(open("engine/build/sources.json"))["revision"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Build in the pinned image
+        env:
+          CACHE: ${{ runner.temp }}/engine-cache
+          WORK: ${{ runner.temp }}/engine-work
+        run: bash engine/build/run.sh "$RUNNER_TEMP/engine-out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: ${{ runner.temp }}/engine-out/*.zip
+          if-no-files-found: error
+
+  verify:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine
+          path: engine-zips
+
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern 'channel = "([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel --profile minimal --target x86_64-pc-windows-msvc
+
+      - name: MediaForm starts on the new engine
+        shell: pwsh
+        run: |
+          cargo build --release -p mf-app
+          $zip = Get-ChildItem engine-zips -Filter "*-win64.zip" | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath engine-new
+          Copy-Item engine-new\libmpv-2.dll target\release\
+          $p = Start-Process target\release\MediaForm.exe -ArgumentList "--self-check" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "--self-check failed with the new engine (exit $($p.ExitCode))" }
+
+  publish:
+    needs: [build, verify]
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine
+          path: engine-zips
+
+      - name: Create the engine release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ needs.build.outputs.release }}" engine-zips/*.zip --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest=false --title "MediaForm engine ${{ needs.build.outputs.release }}" \
+            --notes "libmpv-2.dll built by engine/build/ at $GITHUB_SHA (plans/03-platform-release.md §6). The win64 archive holds the DLL, engine.json, LICENSE.LGPL-2.1.txt and THIRD-PARTY.txt; the sources archive holds every source archive and the recipe used."

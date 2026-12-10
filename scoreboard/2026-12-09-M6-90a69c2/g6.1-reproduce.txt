@@ -1,0 +1,7 @@
+same   file list (12 files)
+same   commands.txt
+same   mpv-features.txt
+same   linked-packages.txt
+same   THIRD-PARTY.txt
+info   libmpv-2.dll differs in its bytes (b81383622497bccf10faf4808f95daf1e7d7cf5d4e9086ea0af7a024ba0fc4fd / dfa0f40cefbe00fcb83554f2cb02fd0c431087747c6bcc21f4aea3e665c5e848); the gate compares files, configuration and features
+PASS G6.1 reproducible: two runs from the lock give the same file list, configuration and feature list

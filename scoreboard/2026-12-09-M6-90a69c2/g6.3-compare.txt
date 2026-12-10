@@ -1,0 +1,6 @@
+prebuilt  <repo>\engine\bin (97.9 MB)
+own       <repo>\engine\build\out (42.9 MB)
+first frame median: prebuilt 225.2 ms, own 156.0 ms (-30.7%) (n=10)
+playing 1080p30 CPU: prebuilt 44.07 ms/s, own 63.67 ms/s (+44.5%) (rounds=2)
+playing 1080p30 private working set: prebuilt 90.6 MB, own 67.7 MB
+FAIL G6.3 cost: start-up and playing not worse than the prebuilt by more than 5 %
