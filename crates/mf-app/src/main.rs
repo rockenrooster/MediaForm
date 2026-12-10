@@ -11,6 +11,7 @@ mod gfx;
 mod instance;
 mod msg;
 mod platform;
+mod selection;
 mod smtc;
 mod taskbar;
 mod thumbs;

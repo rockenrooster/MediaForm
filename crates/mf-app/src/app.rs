@@ -194,6 +194,10 @@ pub struct App {
     burst_anchor: Vec<String>,
     /// Launch time (FILETIME ticks) of the burst's first member.
     burst_started: Option<u64>,
+    /// The burst's origin was asked of Explorer (a multi-selection, or not known), and when its last launch started
+    /// (FILETIME ticks): the rest of a selection arriving is not asked about again (DEC-054).
+    burst_checked: bool,
+    burst_last: Option<u64>,
     smtc: Option<crate::smtc::Smtc>,
     entering: Vec<IDCompositionVisual2>,
     updater: Option<Arc<mf_core::update::UpdateService>>,
@@ -2546,6 +2550,8 @@ impl App {
         self.own_files.clear();
         self.burst_started = None;
         self.burst_anchor.clear();
+        self.burst_checked = false;
+        self.burst_last = None;
         self.failed = None;
         self.first_frame_logged = true;
         if mode == OpenMode::Replace {
@@ -2559,12 +2565,30 @@ impl App {
         self.relayout();
     }
 
-    /// Takes hand-overs (plans/03-platform-release.md §1). A new set opens at once; launches that started within
-    /// 1.5 s of the burst's first belong to the same Explorer selection and are folded into it once 250 ms pass
-    /// without another, so the queue becomes exactly the selection. The times are when the launches started (their
-    /// processes' creation times), not when their messages arrived, and a gap between two launches does not end a
-    /// burst: a launch held up on a busy PC, a stalled process creation or a moment when this window was busy no
-    /// longer splits a selection (DEC-043).
+    /// Where a handed-over file was selected in Explorer (DEC-054): the launch's own hint (development instances,
+    /// standing in for Explorer), else Explorer's answer within 250 ms. Development instances never ask the
+    /// owner's Explorer.
+    fn origin_of(&self, f: &crate::instance::Forwarded) -> crate::selection::Origin {
+        use crate::selection::Origin;
+        if f.selection != 0 {
+            return Origin::from_hint(f.selection);
+        }
+        if f.paths.len() != 1 || self.paths.dev.is_some() {
+            return Origin::Unknown;
+        }
+        crate::selection::origin(&f.paths[0], Duration::from_millis(250))
+    }
+
+    /// Takes hand-overs (plans/03-platform-release.md §1). A double-click in Explorer (the file is the only item
+    /// selected) always opens at once and replaces what plays, however soon after another open (DEC-054). Launches
+    /// of a multi-selection, and launches whose origin is not known, are grouped by time: a new set opens at once;
+    /// launches that started within 1.5 s of the burst's first belong to the same selection and are folded into it
+    /// once 250 ms pass without another, so the queue becomes exactly the selection. The times are when the launches
+    /// started (their processes' creation times), not when their messages arrived, and a gap between two launches
+    /// does not end a burst: a launch held up on a busy PC, a stalled process creation or a moment when this window
+    /// was busy no longer splits a selection (DEC-043). Explorer is asked only about a launch that time would
+    /// gather into a set, and not about one that follows the set's last launch within 300 ms once the set's origin
+    /// is known (the rest of a selection arriving).
     fn take_forwarded(&mut self) {
         const TICKS_PER_MS: u64 = 10_000;
         for f in crate::instance::take() {
@@ -2584,6 +2608,30 @@ impl App {
             // it, so a gap between launches does not end a selection (DEC-043).
             let in_burst = self.burst_started.map(|t| since(t) < 1500).unwrap_or(false);
             let joins_own_launch = !self.own_files.is_empty() && since(self.created_ticks) < 1500;
+            if in_burst || joins_own_launch {
+                let chained = self.burst_checked && self.burst_last.is_some_and(|t| since(t) < 300);
+                let origin = if f.selection == 0 && chained {
+                    crate::selection::Origin::Unknown
+                } else {
+                    self.origin_of(&f)
+                };
+                if origin == crate::selection::Origin::Single {
+                    // A double-click: this file, now. Whatever an earlier selection still had on its way is
+                    // dropped, and nothing later joins this open by time.
+                    if self.paths.dev.is_some() {
+                        mf_core::log::info(
+                            "hand-over: a double-click (the only item selected); opens at once",
+                        );
+                    }
+                    self.burst_open.clear();
+                    self.open(f.paths, OpenMode::Replace);
+                    self.handover_at = Some(f.at);
+                    self.bring_to_front();
+                    continue;
+                }
+                self.burst_checked = true;
+                self.burst_last = Some(launched);
+            }
             if self.paths.dev.is_some() {
                 // Development instances: how each hand-over was grouped, to tell a slow launch from a busy window.
                 mf_core::log::info(&format!(
@@ -2613,6 +2661,7 @@ impl App {
                 self.handover_at = Some(f.at);
                 self.burst_anchor = files;
                 self.burst_started = Some(launched);
+                self.burst_last = Some(launched);
                 self.arm_burst();
                 self.bring_to_front();
             }
@@ -2694,9 +2743,19 @@ impl App {
                 }
                 _ => {
                     // `open` ends a burst (a user's own open); this one goes on.
-                    let kept = (self.burst_started, all.clone());
+                    let kept = (
+                        self.burst_started,
+                        all.clone(),
+                        self.burst_checked,
+                        self.burst_last,
+                    );
                     self.open(all, OpenMode::Replace);
-                    (self.burst_started, self.burst_anchor) = kept;
+                    (
+                        self.burst_started,
+                        self.burst_anchor,
+                        self.burst_checked,
+                        self.burst_last,
+                    ) = kept;
                 }
             }
             self.bring_to_front();
@@ -4665,6 +4724,8 @@ pub fn run(args: Args) -> i32 {
         burst_append: Vec::new(),
         burst_anchor: Vec::new(),
         burst_started: None,
+        burst_checked: false,
+        burst_last: None,
         smtc: None,
         entering: Vec::new(),
         updater: None,

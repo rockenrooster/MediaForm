@@ -521,3 +521,25 @@ window is up (never on the start-up path), still off when Settings switches it o
 instances. A launch that hands its files to a running MediaForm starts nothing and checks nothing. GitHub answers 60
 anonymous requests an hour per address; a refused or failed check only leaves the dot on More off, with no message.
 0.1.0.0 shipped with the daily check; the change is in the next version.
+
+**DEC-054 — A double-click always opens at once; Explorer is asked whether a launch was a multi-selection.** The
+owner (2026-12-10): opening different files in quick succession had trouble, and sometimes a double-click did not
+open the file until a moment later. DEC-043's rule gathered every launch that started within 1.5 s of a set's first
+into that set, to keep an Explorer multi-selection together, so a second double-click within 1.5 s was quietly
+queued behind the first file (and a second file within 1.5 s of a cold start joined the first); the released build
+failed both new stress cases (40: double-clicks 250 ms apart left the earlier file playing; 41: right after a cold
+start the second file stayed). Timing cannot tell the two apart, Explorer can: a double-click leaves one item
+selected, a multi-selection keeps all its items selected while their launches run. When the time rule would gather a
+launch into a set, the running instance asks Explorer (`selection.rs`: Shell.Application's window list through its
+automation interfaces, which work across processes; the window showing the file's folder and the desktop first, then
+other views) where the file is selected, on one worker thread, waiting at most 250 ms. The only item selected: it
+opens at once and replaces what plays, and nothing joins it by time. Part of a larger selection, or not selected
+anywhere (a launch from elsewhere, or no answer in time): DEC-043's grouping as before. A launch within 300 ms of the
+set's previous one, once the set was asked about, is the rest of a selection arriving and is not asked about. The
+launching process still loads nothing but user32: the question is asked by the running instance. Measured against
+this PC's Explorer: 16–34 ms to find a selected item (seven folder views, each found as a one-item selection), 27–56
+ms to answer that a file is selected nowhere. Hand-overs carry a selection hint (IPC version 3, 0x4D46_1003; versions
+1 and 2 still read) that only development instances fill in (`MEDIAFORM_DEV_SELECTION`), so the cases stand in for
+Explorer: 40 (quick switching while playing), 41 (after a cold start), 42 (a known 20-item selection still makes one
+queue); development instances never ask the owner's Explorer. Case 32 (B10) measured 7–20 ms on this run with the
+released build as well as the new one: not this change; the PC was busy and its graphics driver changed (DEC-052).

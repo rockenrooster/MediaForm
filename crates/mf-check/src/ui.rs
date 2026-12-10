@@ -791,19 +791,31 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                 st["stall"]["index"].as_u64().map(|i| i as usize),
                 st["stall"]["ms"].as_u64().unwrap_or(0),
             );
+            // `every_ms`: n starts the launches one after another, n ms apart, as quick double-clicks on different
+            // files do. `selection`: n tells each launch it came from an n-item Explorer selection (1: a
+            // double-click), standing in for Explorer (MEDIAFORM_DEV_SELECTION, DEC-054).
+            let every = st["every_ms"].as_u64().unwrap_or(0);
+            let selection = st["selection"].as_u64();
             let mut children = Vec::new();
             for (i, set) in sets.into_iter().enumerate() {
                 if stall.0 == Some(i) {
                     std::thread::sleep(Duration::from_millis(stall.1));
+                }
+                if i > 0 && every > 0 {
+                    std::thread::sleep(Duration::from_millis(every));
                 }
                 let mut cmd = Command::new(&env.exe);
                 cmd.args(&set)
                     .env("MEDIAFORM_DEV", INSTANCE)
                     .env("MEDIAFORM_DEV_OFFSCREEN", "1")
                     .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"))
-                    .env_remove("MEDIAFORM_DEV_HANDOVER_DELAY_MS");
+                    .env_remove("MEDIAFORM_DEV_HANDOVER_DELAY_MS")
+                    .env_remove("MEDIAFORM_DEV_SELECTION");
                 if late.0 == Some(i) {
                     cmd.env("MEDIAFORM_DEV_HANDOVER_DELAY_MS", late.1.to_string());
+                }
+                if let Some(n) = selection {
+                    cmd.env("MEDIAFORM_DEV_SELECTION", n.to_string());
                 }
                 children.push(cmd.spawn().map_err(|e| e.to_string())?);
             }

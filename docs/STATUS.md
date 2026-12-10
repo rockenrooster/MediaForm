@@ -24,7 +24,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 39 interface cases, off-screen and silent; B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 42 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -78,7 +78,8 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **Long use** is the owner's own testing (DEC-044); the automated mixed-use soak runs 5 minutes and reports memory.
 - Decisions taken under the delegation that the owner may want to revisit: the interface on WARP (DEC-034), the
   shipped shader cache (DEC-035, DEC-045), the replayed fuzz pass (DEC-036), the everyday set (DEC-037), B12 for mixed
-  use measured per activity (DEC-042), bursts grouped by launch time within 1.5 s (DEC-043), VLC measured only while
+  use measured per activity (DEC-042), bursts grouped by launch time within 1.5 s unless Explorer shows a double-click (DEC-043,
+  DEC-054), VLC measured only while
   nobody uses the PC because it takes focus by design (DEC-052).
 - The Windows 11 Media Player app cannot be installed here (DEC-013); VLC stands in for the head-to-head.
 - The engine crash of DEC-024 is worth reporting upstream (mpv).

@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- Double-clicking different files in quick succession opens each one at once; only a multi-selection opened together becomes one queue.
+
 ## 0.1.0.1 - 2026-12-10
 
 - The update check runs each time MediaForm starts instead of once a day.

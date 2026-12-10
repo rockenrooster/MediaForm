@@ -17,9 +17,12 @@ use windows::core::{PCWSTR, w};
 
 use crate::msg;
 
-/// `dwData` of a hand-over: "MF" and a version. Version 2 carries the launching process's creation time.
-pub const IPC_MAGIC: usize = 0x4D46_1002;
-/// Version 1 (no creation time), still accepted from an older copy.
+/// `dwData` of a hand-over: "MF" and a version. Version 2 added the launching process's creation time, version 3
+/// the size of the Explorer selection it came from when the launch knows it (development instances only: tests
+/// stand in for Explorer with `MEDIAFORM_DEV_SELECTION`; 0 otherwise, and the receiver asks Explorer, DEC-054).
+pub const IPC_MAGIC: usize = 0x4D46_1003;
+/// Versions 2 (no selection) and 1 (no creation time), still accepted from an older copy.
+const IPC_MAGIC_V2: usize = 0x4D46_1002;
 const IPC_MAGIC_V1: usize = 0x4D46_1001;
 const FLAG_APPEND: u32 = 1;
 const MAX_BYTES: u32 = 1024 * 1024;
@@ -32,6 +35,8 @@ pub struct Forwarded {
     /// When the launching process was created (FILETIME ticks), if it said: bursts are grouped by when the
     /// launches started, not by when their messages arrive (DEC-043).
     pub created: Option<u64>,
+    /// The size of the Explorer selection the launch came from, as the launch reported it (0: not known).
+    pub selection: u32,
 }
 
 /// This process's creation time in FILETIME ticks (100 ns since 1601), the clock hand-overs are grouped on.
@@ -104,7 +109,7 @@ pub fn hand_over(dev: Option<&str>, files: &[String], append: bool) -> bool {
             )
         };
         if let Ok(h) = target {
-            if send(h, files, append) {
+            if send(h, files, append, selection_hint(dev)) {
                 return true;
             }
         }
@@ -116,11 +121,20 @@ pub fn hand_over(dev: Option<&str>, files: &[String], append: bool) -> bool {
     }
 }
 
-fn send(target: HWND, files: &[String], append: bool) -> bool {
+/// Development instances only: `MEDIAFORM_DEV_SELECTION=n` says this launch came from an n-item Explorer selection
+/// (tests/ui/40, 41). A released copy never knows it here: the running instance asks Explorer (DEC-054).
+fn selection_hint(dev: Option<&str>) -> u32 {
+    dev.and_then(|_| std::env::var("MEDIAFORM_DEV_SELECTION").ok())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
+fn send(target: HWND, files: &[String], append: bool, selection: u32) -> bool {
     let flags = if append { FLAG_APPEND } else { 0 };
     let created = process_created();
     let mut data: Vec<u16> = vec![(flags & 0xffff) as u16, (flags >> 16) as u16];
     data.extend((0..4).map(|i| (created >> (16 * i)) as u16));
+    data.extend([(selection & 0xffff) as u16, (selection >> 16) as u16]);
     for f in files {
         data.extend(f.encode_utf16());
         data.push(0);
@@ -152,8 +166,15 @@ fn send(target: HWND, files: &[String], append: bool) -> bool {
 
 /// Reads and checks a hand-over (plans/03-platform-release.md §1): magic, size, UTF-16, absolute paths.
 fn parse(cds: &COPYDATASTRUCT) -> Option<Forwarded> {
-    let v2 = cds.dwData == IPC_MAGIC;
-    let header = if v2 { 6 } else { 2 };
+    let v3 = cds.dwData == IPC_MAGIC;
+    let v2 = v3 || cds.dwData == IPC_MAGIC_V2;
+    let header = if v3 {
+        8
+    } else if v2 {
+        6
+    } else {
+        2
+    };
     if !(v2 || cds.dwData == IPC_MAGIC_V1)
         || cds.cbData < (header as u32 + 1) * 2
         || cds.cbData > MAX_BYTES
@@ -166,6 +187,11 @@ fn parse(cds: &COPYDATASTRUCT) -> Option<Forwarded> {
     let words = unsafe { std::slice::from_raw_parts(cds.lpData as *const u16, cds.cbData as usize / 2) };
     let flags = words[0] as u32 | (words[1] as u32) << 16;
     let created = v2.then(|| (0..4).fold(0u64, |a, i| a | (words[2 + i] as u64) << (16 * i)));
+    let selection = if v3 {
+        words[6] as u32 | (words[7] as u32) << 16
+    } else {
+        0
+    };
     let mut paths = Vec::new();
     for part in words[header..].split(|c| *c == 0) {
         if part.is_empty() {
@@ -182,6 +208,7 @@ fn parse(cds: &COPYDATASTRUCT) -> Option<Forwarded> {
         append: flags & FLAG_APPEND != 0,
         at: Instant::now(),
         created,
+        selection,
     })
 }
 

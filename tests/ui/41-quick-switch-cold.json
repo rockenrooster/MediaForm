@@ -1,0 +1,5 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "burst": ["{corpus}/video/hevc.mp4", "{corpus}/video/vp9.webm", "{corpus}/video/mpeg2.mpg"], "every_ms": 300, "selection": 1 },
+  { "wait": { "phase": "Playing", "title": "mpeg2" }, "timeout": 3000 },
+  { "expect": { "queue": 1 } }
+] }

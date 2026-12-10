@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "title": "h264" }, "timeout": 8000 },
+  { "burst": ["{corpus}/video/hevc.mp4", "{corpus}/video/av1.mkv", "{corpus}/video/vp9.webm", "{corpus}/video/mpeg2.mpg"], "every_ms": 450, "selection": 1 },
+  { "wait": { "phase": "Playing", "title": "mpeg2" }, "timeout": 2000 },
+  { "expect": { "queue": 1 } },
+  { "burst": ["{corpus}/video/vp8.webm", "{corpus}/audio/stereo.flac", "{corpus}/video/h264-10bit.mkv"], "every_ms": 250, "selection": 1 },
+  { "wait": { "phase": "Playing", "title": "h264-10bit" }, "timeout": 2000 },
+  { "expect": { "queue": 1 } }
+] }
