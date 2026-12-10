@@ -437,3 +437,25 @@ they were made with. All 48 commits were rewritten (`git filter-branch --env-fil
 only); each commit's tree is unchanged, every hash changed. The original history is kept locally in a git bundle under
 `Backup_pre-email-rewrite-*` (git-ignored), and `scoreboard\history-rewrite.md` maps each old short hash, as named by
 earlier scoreboard entries and decisions, to its new one. The repository's own git e-mail is now the no-reply address.
+**DEC-049 — MediaForm's own engine (M6), built in WSL with Podman.** With the owner's go-ahead (2026-12-09: Ubuntu
+24.04 in WSL with Podman inside it), `engine\build\` builds libmpv-2.dll in BtbN's public image
+`ghcr.io/btbn/ffmpeg-builds/win64-lgpl-9.0`, pinned by digest, with no network inside the container (`run.sh` fetches
+and checks every source against `sources.json` first). Choices made on the way:
+- FFmpeg at the release tag `n9.1`, LGPL 2.1 (no `--enable-gpl`, `--enable-version3`, `--enable-nonfree`), with one
+  upstream patch (`patches\`, hash-checked): commit 7710224650 "avformat/dv: export the selected DV profile rate".
+  Releases 9.0.2 to 9.1 report PAL DV at 60000 frames per second (its time base), which failed corpus row dv-pal.
+- libplacebo at commit 7454763c (2026-12-06), the one the prebuilt used, not the release v7.387.0: the release
+  fails a blit validation on five corpus rows (cover art, odd sizes, rotation); that commit passes them. Direct3D 11
+  only; Vulkan, OpenGL and lcms2 off. Its pkg-config file names Vulkan for the headers it compiles against, which put
+  the image's static Vulkan loader on the link line although nothing calls it: the name is removed after install.
+- libass 0.17.5 with DirectWrite (the image's own libass needs fontconfig); GNU libiconv from the image (named on the
+  link line: it has no pkg-config file); mpv with every optional feature off except Direct3D 11 output and decoding,
+  WASAPI, Windows threads, zlib and iconv, `gl` switched off by name (it defaults to enabled); the version reads
+  `v0.42.0-mf<revision>-g<commit>`; `--gc-sections` on the final link (44.93 MB against B15's 45).
+- MediaForm itself: a must option that only switches a feature off (`load-scripts=no`) may be unknown to an engine
+  built without that feature; any other rejection still stops the start (`options.rs`, tested).
+Measured: corpus 147/147 in software and in hardware decoding; G6.3 first frame 165 ms against the prebuilt's 228 ms,
+playing CPU +0.4 %, private working set 55 MB against 91 MB; G6.1 two clean runs give the same files, commands, feature
+list and licence file (the DLL's bytes differ, a build timestamp among them). `engine\dropped.md` lists what the
+prebuilt could do and this build cannot; the one a user may notice is subtitle code-page guessing (uchardet).
+Publishing the engine release and switching `engine.lock.json` to it waits for the owner (both leave the PC).

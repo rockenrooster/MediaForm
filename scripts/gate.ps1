@@ -15,7 +15,7 @@ scripts\gate.ps1 M1
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet("M1", "M2", "M3", "M4", "M5", "release")][string]$Milestone,
+    [Parameter(Mandatory)][ValidateSet("M1", "M2", "M3", "M4", "M5", "M6", "release")][string]$Milestone,
     [switch]$Rerun
 )
 $ErrorActionPreference = "Stop"
@@ -239,6 +239,44 @@ try {
             Add-CaseGate "G5.5a" "every action reachable by keyboard; high contrast" "ui-g5.5" @("14", "30") | Out-Null
             Add-Gate "G5.5b" "the looks checklist at three scales including high contrast" "owner: demo 2" "owner"
             Add-Gate "G5.3" "every budget of 7 measured on the release build" "B1-B11, B13, B14 above; B12 in G5.4; B15-B16: M6 and G1.1" (V (@($gates | Where-Object { $_.gate -like 'B*' -and $_.verdict -ne 'pass' }).Count -eq 0))
+        }
+        "M6" {
+            # MediaForm's own engine (plans/03-platform-release.md §6), built in WSL with Podman (DEC-049).
+            $wslRoot = ($root -replace '^([A-Za-z]):', { '/mnt/' + $_.Groups[1].Value.ToLower() }) -replace '\\', '/'
+            $base = "/root/mf-engine/gate"
+            $r1 = Invoke-Step "g6.1-reproduce" { & wsl.exe -d Ubuntu-24.04 -u root -- bash "$wslRoot/engine/build/reproduce.sh" $base }
+            Add-Gate "G6.1" "two runs of the recipe from the lock give the same file list, configuration and feature list" (Get-Line $r1 '(PASS|FAIL) G6.1') (V ($r1.Exit -eq 0))
+            # The first run's output is the engine measured below (engine\build\out, git-ignored).
+            $own = Join-Path $root "engine\build\out"
+            Remove-Item $own -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force $own | Out-Null
+            & wsl.exe -d Ubuntu-24.04 -u root -- bash -c "cp -r $base/run1/. $wslRoot/engine/build/out/"
+            Copy-Item (Join-Path $own "engine.json"), (Join-Path $own "THIRD-PARTY.txt"), (Join-Path $own "commands.txt") $dir
+            $saved = $env:MEDIAFORM_ENGINE_DIR
+            $env:MEDIAFORM_ENGINE_DIR = $own
+            try {
+                $sw = Invoke-Step "corpus-sw" { & $mfcheck corpus --json (Join-Path $dir "corpus-sw.json") }
+                $hw = Invoke-Step "corpus-hw" { & $mfcheck corpus --hw --json (Join-Path $dir "corpus-hw.json") }
+                $d = Invoke-Step "doctor" { & $mfcheck doctor }
+            } finally { $env:MEDIAFORM_ENGINE_DIR = $saved }
+            $swl = Get-Line $sw 'rows: '; $hwl = Get-Line $hw 'rows: '
+            $clean = { param($l) $l -match ' 0 failed, 0 not covered' }
+            Add-Gate "G6.2" "every corpus row that passed with the prebuilt passes with the own build (rows in engine\dropped.md excepted: none)" "software: $swl | hardware: $hwl" (V ($sw.Exit -eq 0 -and $hw.Exit -eq 0 -and (& $clean $swl) -and (& $clean $hwl)))
+            Add-Gate "G6.2b" "the owner reads engine\dropped.md (what the own build does not do)" "owner" "owner"
+            $size = (Get-Item (Join-Path $own "libmpv-2.dll")).Length
+            $c = Invoke-Step "g6.3-compare" { pwsh -NoProfile -File tools\measure\compare-engines.ps1 -Own $own }
+            Add-Gate "B15" "engine DLL size: own build <= 45 MB (provisional)" ("{0:N2} MB ({1:N0} bytes); prebuilt {2:N2} MB" -f ($size / 1e6), $size, ((Get-Item (Join-Path $root "engine\bin\libmpv-2.dll")).Length / 1e6)) (V ($size -le 45e6))
+            Add-Gate "G6.3" "B15; start-up and playing cost not worse than the prebuilt by more than 5 %" ((Get-Line $c 'first frame median') + " | " + (Get-Line $c 'playing 1080p30 CPU')) (V ($c.Exit -eq 0 -and $size -le 45e6))
+            # G6.4: the licence audit of plans/03-platform-release.md §6.4.
+            $cmds = Get-Content (Join-Path $own "commands.txt") -Raw
+            $ffLine = (Get-Content (Join-Path $own "commands.txt") | Where-Object { $_ -like 'ffmpeg *configure*' }) -join ' '
+            $features = Get-Line $d 'enabled features:'
+            $tp = Get-Content (Join-Path $own "THIRD-PARTY.txt") -Raw
+            $linked = Get-Content (Join-Path $own "linked-packages.txt") | ForEach-Object { ($_ -split ' ')[0] }
+            $names = @{ "libass" = "libass"; "libplacebo" = "libplacebo"; "dav1d" = "dav1d"; "freetype2" = "FreeType"; "fribidi" = "FriBidi"; "harfbuzz" = "HarfBuzz"; "shaderc" = "shaderc"; "spirv-cross-c" = "SPIRV-Cross"; "spirv-cross-c-shared" = "SPIRV-Cross"; "zlib" = "zlib" }
+            $missing = @($linked | Where-Object { -not $names.ContainsKey($_) -or -not $tp.Contains($names[$_]) })
+            $noGpl = ($features -notmatch '\bgpl\b') -and ($cmds -match '-Dgpl=false') -and ($ffLine -ne '') -and ($ffLine -notmatch '--enable-(gpl|version3|nonfree)')
+            Add-Gate "G6.4" "no gpl among the engine's features; FFmpeg configured without --enable-gpl, --enable-version3, --enable-nonfree; THIRD-PARTY.txt names every linked library; the second run rebuilt the same files (G6.1)" ("features: " + ($features -replace '^.*enabled features: ', '') + " | linked: " + ($linked -join ', ') + $(if ($missing) { " | missing from THIRD-PARTY.txt: " + ($missing -join ', ') } else { " | all named in THIRD-PARTY.txt" })) (V ($noGpl -and $missing.Count -eq 0 -and $r1.Exit -eq 0))
         }
         "release" {
             # What scripts\release.ps1 needs before it tags (plans/03-platform-release.md §10).

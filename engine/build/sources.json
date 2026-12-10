@@ -1,0 +1,43 @@
+{
+  "comment": "MediaForm's own engine build (plans/03-platform-release.md §6). The image provides the MinGW-w64 cross toolchain and the static libraries the recipe does not build itself (shaderc, SPIRV-Cross, FreeType, FriBidi, HarfBuzz, dav1d, zlib). Every source is fetched by tag or commit and checked against its SHA-256 (fetch.sh records an empty one on the first run). libplacebo is pinned to the commit the prebuilt used (v7.387.0-235-g7454763c, 2026-12-06): the v7.387.0 release fails a blit validation on five corpus rows (DEC-049).",
+  "revision": 1,
+  "image": "ghcr.io/btbn/ffmpeg-builds/win64-lgpl-9.0@sha256:a60cfc411bed9f3793e8a2f62698bd26d1fbd400b5502d8757e70fd6a94299a7",
+  "sources": [
+    {
+      "name": "ffmpeg",
+      "version": "9.1",
+      "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+      "file": "ffmpeg-9.1.tar.xz",
+      "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+    },
+    {
+      "name": "libass",
+      "version": "0.17.5",
+      "url": "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz",
+      "file": "libass-0.17.5.tar.xz",
+      "sha256": "2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc"
+    },
+    {
+      "name": "libplacebo",
+      "version": "7454763c2367bc177e4ce514e02eaa3d494cb30e",
+      "url": "https://code.videolan.org/videolan/libplacebo/-/archive/7454763c2367bc177e4ce514e02eaa3d494cb30e/libplacebo-7454763c2367bc177e4ce514e02eaa3d494cb30e.tar.gz",
+      "file": "libplacebo-7454763c2367bc177e4ce514e02eaa3d494cb30e.tar.gz",
+      "sha256": "7915add0fe7d36149c6bfdf35aa0bd01f66afd01a7c053c89dd5bb1e87962711"
+    },
+    {
+      "name": "mpv",
+      "version": "afd386480c27e8556e9fdef503a9ca82ab754d4f",
+      "url": "https://github.com/mpv-player/mpv/archive/afd386480c27e8556e9fdef503a9ca82ab754d4f.tar.gz",
+      "file": "mpv-afd386480c27e8556e9fdef503a9ca82ab754d4f.tar.gz",
+      "sha256": "9800478bc34bc075f986cbac1578ed494c28c26ef4608907f60469d3d33302ef"
+    }
+  ],
+  "patches": [
+    {
+      "source": "ffmpeg",
+      "file": "patches/ffmpeg-0001-avformat-dv-export-the-selected-DV-profile-rate.patch",
+      "upstream": "https://github.com/FFmpeg/FFmpeg/commit/7710224650493230e93ffb9d6031e5bfd05d1a71",
+      "sha256": "24be1556f386d55dfbaa858254420cf622459b6120dc434a1023c9b9cb83875d"
+    }
+  ]
+}

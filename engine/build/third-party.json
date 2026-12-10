@@ -1,0 +1,32 @@
+{
+  "comment": "Licences for MediaForm's engine (plans/03-platform-release.md §6.2, §6.4). 'built': compiled from the recipe's own sources, licence files copied from them by build.sh. 'packages': linked from the build image, keyed by pkg-config name; {version} is what pkg-config reports; URLs are tried in order. 'always': linked without a pkg-config file. A linked package missing from this table fails third_party.py.",
+  "built": {
+    "ffmpeg": { "name": "FFmpeg", "licence": "LGPL-2.1-or-later", "files": ["LICENSE.LGPL-2.1.txt", "licences/ffmpeg-LICENSE.md"] },
+    "mpv": { "name": "mpv (libmpv)", "licence": "LGPL-2.1-or-later (built with -Dgpl=false)", "files": ["licences/mpv-Copyright", "licences/mpv-LICENSE.LGPL"] },
+    "libplacebo": { "name": "libplacebo", "licence": "LGPL-2.1-or-later", "files": ["licences/libplacebo-LICENSE"] },
+    "libass": { "name": "libass", "licence": "ISC", "files": ["licences/libass-COPYING"] }
+  },
+  "packages": {
+    "libass": { "built": "libass" },
+    "libplacebo": { "built": "libplacebo" },
+    "dav1d": { "name": "dav1d", "licence": "BSD-2-Clause", "urls": ["https://code.videolan.org/videolan/dav1d/-/raw/{version}/COPYING", "https://code.videolan.org/videolan/dav1d/-/raw/master/COPYING"] },
+    "freetype2": { "name": "FreeType", "licence": "FTL (FreeType License; chosen of FTL or GPL-2.0)", "urls": ["https://gitlab.freedesktop.org/freetype/freetype/-/raw/master/docs/FTL.TXT", "https://raw.githubusercontent.com/freetype/freetype/master/docs/FTL.TXT"] },
+    "fribidi": { "name": "GNU FriBidi", "licence": "LGPL-2.1-or-later", "urls": ["https://raw.githubusercontent.com/fribidi/fribidi/v{version}/COPYING", "https://raw.githubusercontent.com/fribidi/fribidi/master/COPYING"] },
+    "harfbuzz": { "name": "HarfBuzz", "licence": "MIT (Old MIT)", "urls": ["https://raw.githubusercontent.com/harfbuzz/harfbuzz/{version}/COPYING", "https://raw.githubusercontent.com/harfbuzz/harfbuzz/main/COPYING"] },
+    "shaderc": { "name": "shaderc (with glslang, SPIRV-Tools and SPIRV-Headers)", "licence": "Apache-2.0; glslang BSD-3-Clause and others; SPIRV-Headers MIT", "urls": ["https://raw.githubusercontent.com/google/shaderc/main/LICENSE"], "with": ["glslang", "SPIRV-Tools", "SPIRV-Headers"] },
+    "spirv-cross-c": { "name": "SPIRV-Cross", "licence": "Apache-2.0", "urls": ["https://raw.githubusercontent.com/KhronosGroup/SPIRV-Cross/main/LICENSE"] },
+    "spirv-cross-c-shared": { "same": "spirv-cross-c" },
+    "zlib": { "name": "zlib", "licence": "Zlib", "urls": ["https://raw.githubusercontent.com/madler/zlib/master/LICENSE"] }
+  },
+  "extra": {
+    "glslang": { "name": "glslang", "licence": "BSD-3-Clause and others (see text)", "urls": ["https://raw.githubusercontent.com/KhronosGroup/glslang/main/LICENSE.txt"] },
+    "SPIRV-Tools": { "name": "SPIRV-Tools", "licence": "Apache-2.0", "urls": ["https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools/main/LICENSE"] },
+    "SPIRV-Headers": { "name": "SPIRV-Headers", "licence": "MIT", "urls": ["https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers/main/LICENSE"] }
+  },
+  "always": {
+    "libiconv": { "name": "GNU libiconv (linked by libass and mpv; the image has no pkg-config file for it). Copyright (C) Free Software Foundation, Inc.", "licence": "LGPL-2.1-or-later", "files": ["LICENSE.LGPL-2.1.txt"] },
+    "mingw-w64 runtime": { "name": "mingw-w64 runtime", "licence": "Various permissive licences (see text)", "urls": ["https://raw.githubusercontent.com/mingw-w64/mingw-w64/master/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt"] },
+    "winpthreads": { "name": "winpthreads", "licence": "MIT and BSD-3-Clause", "urls": ["https://raw.githubusercontent.com/mingw-w64/mingw-w64/master/mingw-w64-libraries/winpthreads/COPYING"] },
+    "gcc runtime": { "name": "GCC runtime libraries (libgcc, libstdc++), linked statically", "licence": "GPL-3.0 with the GCC Runtime Library Exception 3.1", "urls": ["https://raw.githubusercontent.com/gcc-mirror/gcc/master/COPYING.RUNTIME"] }
+  }
+}

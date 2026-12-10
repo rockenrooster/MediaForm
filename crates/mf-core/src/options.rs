@@ -155,6 +155,13 @@ pub struct StartTimings {
     pub initialize_ms: f64,
 }
 
+/// Whether a rejected start-up option stops the start. A `must` option does, except one that only switches a feature
+/// off ("no") and that the engine does not know at all: that engine was built without the feature (MediaForm's own
+/// build has no scripting, so it has no `load-scripts`; DEC-049). Any other rejection of a `must` option is fatal.
+fn is_fatal(spec: &OptionSpec, error: &MpvError) -> bool {
+    spec.must && !(spec.value == "no" && error.code == mf_engine::sys::MPV_ERROR_OPTION_NOT_FOUND)
+}
+
 /// A started core, the options it rejected (logged, not fatal), and how long each step took.
 pub struct Started {
     pub handle: Handle,
@@ -171,7 +178,7 @@ pub fn start_core(cfg: &EngineConfig, log_level: Option<&str>) -> Result<Started
     let mut rejected = Vec::new();
     for spec in startup_options(cfg) {
         if let Err(error) = handle.set_option(&spec.name, &spec.value) {
-            if spec.must {
+            if is_fatal(&spec, &error) {
                 return Err(StartError::Option {
                     name: spec.name,
                     error,
@@ -214,5 +221,20 @@ mod tests {
         assert_eq!(get("hwdec").as_deref(), Some("no"));
         assert_eq!(get("autocreate-playlist").as_deref(), Some("no"));
         assert_eq!(get("vo").as_deref(), Some("libmpv"));
+    }
+
+    #[test]
+    fn a_missing_switch_off_option_is_not_fatal() {
+        let err = |code: i32| MpvError {
+            code,
+            text: String::new(),
+        };
+        let not_found = mf_engine::sys::MPV_ERROR_OPTION_NOT_FOUND;
+        // Switching off a feature the engine was built without.
+        assert!(!is_fatal(&opt("load-scripts", "no", true), &err(not_found)));
+        // Any other failure of a must, or a must that switches something on, stays fatal.
+        assert!(is_fatal(&opt("load-scripts", "no", true), &err(-7)));
+        assert!(is_fatal(&opt("vo", "libmpv", true), &err(not_found)));
+        assert!(!is_fatal(&opt("osc", "no", false), &err(-7)));
     }
 }

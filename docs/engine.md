@@ -8,7 +8,14 @@ MediaForm plays media through libmpv (`libmpv-2.dll`), loaded at run time from t
 `mpv-dev-lgpl-x86_64-20261207-git-afd386480c` (mpv v0.42.0-269-gafd386480, client API 2.7), with the archive's
 and the DLL's sizes and SHA-256. `scripts\fetch-engine.ps1` reproduces `engine\bin\` from the lock and fails closed
 on any mismatch. The DLL is never committed. A different engine is a new lock entry and a full corpus run, never a
-silent swap. MediaForm's own, smaller and licence-audited build is milestone M6 (waiting for the owner, PLAN §7 O7).
+silent swap.
+
+MediaForm's own build (M6, DEC-049) is made by `engine\build\`: in WSL with Podman, `run.sh <output dir>` fetches the
+sources pinned in `sources.json` (checked against their SHA-256), applies the hash-checked patches in `patches\`, and
+builds FFmpeg (LGPL 2.1), libass, libplacebo (Direct3D 11) and libmpv in a pinned public cross-build image with no
+network; `package.py` writes `THIRD-PARTY.txt`, `engine.json` and the engine and sources archives; `reproduce.sh`
+checks two clean runs (G6.1). `scripts\gate.ps1 M6` runs every M6 gate. What it leaves out is in `engine\dropped.md`.
+It is 43 MB against the prebuilt's 98 MB and reaches the first picture about a quarter sooner.
 
 ## How MediaForm uses it
 
