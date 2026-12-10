@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- The update check runs each time MediaForm starts instead of once a day.
+
 ## 0.1.0.0 - 2026-12-10
 
 First release. A fast, light media player for Windows on the mpv engine, meant to replace the Windows 11 Media Player app for everyday playback.

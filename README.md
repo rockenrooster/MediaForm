@@ -44,7 +44,7 @@ See [`PLAN.md`](PLAN.md) for the plan, [`docs/STATUS.md`](docs/STATUS.md) for wh
 
 ## Privacy
 
-MediaForm sends nothing anywhere except one update check a day to GitHub (`api.github.com`, with the user agent
+MediaForm sends nothing anywhere except one update check each time it starts to GitHub (`api.github.com`, with the user agent
 `MediaForm/<version>` and nothing about you or your PC), which you can switch off in Settings. Recent files,
 resume positions and logs stay in `%APPDATA%\MediaForm`.
 

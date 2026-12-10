@@ -3850,10 +3850,9 @@ impl App {
                     self.post_started = true;
                     self.ensure_renderer();
                     self.make_taskbar();
-                    // One lazy update check, at most once a day, never on the start-up path (plans/03 §8).
-                    if self.settings.check_updates
-                        && unix_now().saturating_sub(self.settings.last_update_check) >= 86_400
-                    {
+                    // One lazy update check on every start, 5 s in, never on the start-up path (plans/03 §8;
+                    // every start rather than once a day: DEC-053). A failed check only leaves the dot off.
+                    if self.settings.check_updates {
                         self.ensure_updater();
                         if self.updater.is_some() {
                             // SAFETY: a one-shot timer on our own window.

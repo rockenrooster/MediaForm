@@ -39,7 +39,7 @@ place by itself the next time it plays something.
 
 ## Updates
 
-Once a day MediaForm asks GitHub whether a newer version exists and shows a dot on **More** when one does. Nothing
+Each time it starts, MediaForm asks GitHub whether a newer version exists and shows a dot on **More** when one does. Nothing
 is downloaded or installed until you click **Download and install** in Settings; the installer is checked against
 MediaForm's signature before it runs, and playback continues where it was afterwards.
 

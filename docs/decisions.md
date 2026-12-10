@@ -514,3 +514,10 @@ The same day, M1 at 0f0a23f failed G1.1 on one software row (hevc-mov): the GPU 
 while AMD's driver updated itself (32.0.32015.16001 to 32.0.32029.2010; its services were installed at 10:37:10 and
 its display helper reset the power scheme at 10:37:14). The failed run stays in the record; the gates re-run on the
 new driver.
+
+**DEC-053 — The update check runs on every start (owner decision, 2026-12-10).** The owner: "every launch should
+check". Plans/03 §8's check at most once a day becomes one check each time MediaForm starts, still 5 s after the
+window is up (never on the start-up path), still off when Settings switches it off, still never in development
+instances. A launch that hands its files to a running MediaForm starts nothing and checks nothing. GitHub answers 60
+anonymous requests an hour per address; a refused or failed check only leaves the dot on More off, with no message.
+0.1.0.0 shipped with the daily check; the change is in the next version.
