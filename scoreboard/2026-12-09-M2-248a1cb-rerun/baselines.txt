@@ -1,0 +1,6 @@
+Exception: <repo>\tools\measure\baselines.ps1:30
+Line |
+  30 |  … th $vlc)) { throw "Make the portable VLC copy first: copy the VLC pro …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Make the portable VLC copy first: copy the VLC program folder to
+     | tools\floor\vlc and create tools\floor\vlc\portable.

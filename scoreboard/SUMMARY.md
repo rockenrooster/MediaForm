@@ -1,5 +1,8 @@
 # Gate runs (newest first)
 
+- 2026-12-09 19:05 M2 at 248a1cb (independent re-run from a clean checkout): 2 passed, 1 failed, 1 owner -> [2026-12-09-M2-248a1cb-rerun](2026-12-09-M2-248a1cb-rerun/summary.md)
+- 2026-12-09 19:02 M4 at 248a1cb (independent re-run from a clean checkout): 3 passed, 0 failed, 1 owner -> [2026-12-09-M4-248a1cb-rerun](2026-12-09-M4-248a1cb-rerun/summary.md)
+- 2026-12-09 18:59 M3 at 248a1cb (independent re-run from a clean checkout): 3 passed, 0 failed, 1 owner -> [2026-12-09-M3-248a1cb-rerun](2026-12-09-M3-248a1cb-rerun/summary.md)
 - 2026-12-09 18:54 release at 3c70a8f (uncommitted changes) (first run): 4 passed, 1 failed, 0 owner -> [2026-12-09-release-3c70a8f](2026-12-09-release-3c70a8f/summary.md)
 - 2026-12-09 18:29 M5 at 3c70a8f (first run): 16 passed, 0 failed, 1 owner -> [2026-12-09-M5-3c70a8f](2026-12-09-M5-3c70a8f/summary.md)
 - 2026-12-09 18:03 M2 at 3c70a8f (first run): 13 passed, 0 failed, 1 owner -> [2026-12-09-M2-3c70a8f](2026-12-09-M2-3c70a8f/summary.md)

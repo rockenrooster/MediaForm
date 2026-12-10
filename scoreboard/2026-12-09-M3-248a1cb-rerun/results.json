@@ -1,0 +1,41 @@
+{
+  "milestone": "M3",
+  "commit": "248a1cb",
+  "run": "independent re-run from a clean checkout",
+  "started": "2026-12-09 18:59",
+  "minutes": 1.4,
+  "engine": {
+    "name": "mpv-dev-lgpl-x86_64-20261207-git-afd386480c",
+    "version": null,
+    "lock_sha256": "4e1eaadf7d9a7190442295f65e0a796495650184fda7b5d62f340bca99163ce2"
+  },
+  "windows": "26H2 build 26300.10248",
+  "gpu": "AMD Radeon RX 9070 XT, driver 32.0.32015.16001",
+  "display": "2560x1440 at 60 Hz, 100% scale",
+  "gates": [
+    {
+      "gate": "G3.1",
+      "threshold": "tracks and subtitles through the interface; an external subtitle dropped on the window is added and shown",
+      "measured": "ui: 2/2 cases passed",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G3.2",
+      "threshold": "queue sheet: play, remove, clear, loop, shuffle; rows match the engine's playlist",
+      "measured": "ui: 1/1 cases passed",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G3.3",
+      "threshold": "every setting applies at once and survives a restart; a corrupt settings file falls back to defaults",
+      "measured": "ui: 3/3 cases passed",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G3.4",
+      "threshold": "the looks checklist for flyouts, sheets and the audio view",
+      "measured": "owner: demo 1",
+      "verdict": "owner"
+    }
+  ]
+}

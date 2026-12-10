@@ -1,0 +1,5 @@
+  reference readings after the warm-up: 147.3 (lowest 147.3 MB)
+  reference readings at the end: 575.5 (lowest 575.5 MB)
+  samples during the run, after warm-up: +55.8 MB/min over 40 points, 206–626 MB
+  reference state (normal window 1280×720, h264.mp4 paused, settled; lowest of 1): after warm-up 147.3 MB, at the end 575.5 MB
+PASS soak: 815 actions, 125 opens in 312 s, finished; reported, not judged (DEC-044): private bytes +428.2 MB, handles +3, GDI +6, USER +9; error.log 0 bytes

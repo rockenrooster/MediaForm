@@ -4,8 +4,9 @@ The re-verification of plans/04-quality.md §2: a milestone's gates once more, f
 
 .DESCRIPTION
 Clones this repository (its committed state only) into a temporary folder, gives the clone the engine archive from
-engine\cache (fetch-engine.ps1 then reproduces engine\bin from the lock without downloading) and the generated test
-files from tools\corpus\out (the corpus run checks every file against corpus.lock.json), runs
+engine\cache (fetch-engine.ps1 then reproduces engine\bin from the lock without downloading), the generated test
+files from tools\corpus\out (the corpus run checks every file against corpus.lock.json) and the players the budgets
+compare against from tools\floor, runs
 `scripts\gate.ps1 <Milestone> -Rerun` there, and copies the scoreboard entry back with its SUMMARY.md line. The clone
 is deleted afterwards. Run with nothing else measuring on the PC.
 
@@ -26,6 +27,10 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $clone "engine\cache") | Out-Null
     Copy-Item (Join-Path $root "engine\cache\*") (Join-Path $clone "engine\cache")
     Copy-Item (Join-Path $root "tools\corpus\out") (Join-Path $clone "tools\corpus\out") -Recurse
+    # The players the budgets compare against (the mpv floor and portable VLC, never committed: baselines.ps1).
+    if (Test-Path (Join-Path $root "tools\floor")) {
+        Copy-Item (Join-Path $root "tools\floor") (Join-Path $clone "tools\floor") -Recurse
+    }
     Push-Location $clone
     try {
         & pwsh -NoProfile -File scripts\fetch-engine.ps1
