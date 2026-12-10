@@ -1,5 +1,6 @@
 # Gate runs (newest first)
 
+- 2026-12-10 15:10 release at 969610f (first run): 5 passed, 0 failed, 0 owner -> [2026-12-10-release-969610f](2026-12-10-release-969610f/summary.md)
 - 2026-12-10 15:00 release at 03d06ee (first run): 5 passed, 0 failed, 0 owner -> [2026-12-10-release-03d06ee](2026-12-10-release-03d06ee/summary.md)
 - 2026-12-10 10:34 M1 at 0f0a23f (first run): 3 passed, 1 failed, 0 owner -> [2026-12-10-M1-0f0a23f](2026-12-10-M1-0f0a23f/summary.md)
 - 2026-12-10 09:05 M6 at 0f2ad0c (first run): 5 passed, 0 failed, 1 owner -> [2026-12-10-M6-0f2ad0c](2026-12-10-M6-0f2ad0c/summary.md)

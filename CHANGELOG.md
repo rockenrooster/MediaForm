@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.1 - 2026-12-10
+
 - The update check runs each time MediaForm starts instead of once a day.
 
 ## 0.1.0.0 - 2026-12-10
