@@ -1,6 +1,7 @@
 #!/bin/bash
 # MediaForm's engine (plans/03-platform-release.md §6.1), run inside the pinned build image with no network:
-# FFmpeg (LGPL 2.1, static), libass (DirectWrite, no fontconfig), libplacebo (Direct3D 11 only), then libmpv.
+# GNU libiconv and GNU FriBidi, FFmpeg (LGPL 2.1, static), libass (DirectWrite, no fontconfig), libplacebo
+# (Direct3D 11 only), then libmpv.
 # Inputs: /sources (the verified archives, read-only), /recipe (this folder, read-only). Output: /out.
 # STAGES (optional): the stages to run, for iterating; a full build runs all of them in a fresh /work.
 set -euo pipefail
@@ -8,7 +9,8 @@ src=/sources
 out=/out
 work=${WORK:-/work}
 prefix=$work/prefix
-stages=${STAGES:-"ffmpeg libass libplacebo mpv package"}
+deps=$work/deps
+stages=${STAGES:-"libiconv fribidi ffmpeg libass libplacebo mpv package"}
 jobs=$(nproc)
 mkdir -p "$work" "$prefix" "$out"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$FFBUILD_PREFIX/lib/pkgconfig:$FFBUILD_PREFIX/share/pkgconfig"
@@ -29,6 +31,46 @@ apply_patches() {
   done
 }
 version_of() { python3 -c "import json,sys; print(next(s['version'] for s in json.load(open('/recipe/sources.json'))['sources'] if s['name']==sys.argv[1]))" "$1"; }
+
+# GNU libiconv and GNU FriBidi are LGPL 2.1: they are built here from the recorded sources, so that the sources archive
+# is their complete corresponding source (DEC-050). The image's own copies are deleted inside this throwaway container
+# first; ours are installed (DESTDIR) under $deps and copied to the same place in the image's prefix in every run, so
+# libass and mpv find them where they found the image's.
+rm -rf "$FFBUILD_PREFIX/include/fribidi"
+rm -f "$FFBUILD_PREFIX"/lib/libfribidi.* "$FFBUILD_PREFIX/lib/pkgconfig/fribidi.pc" \
+  "$FFBUILD_PREFIX"/lib/libiconv.* "$FFBUILD_PREFIX"/lib/libcharset.* \
+  "$FFBUILD_PREFIX/include/iconv.h" "$FFBUILD_PREFIX/include/libcharset.h" "$FFBUILD_PREFIX/include/localcharset.h"
+left=$(find "$FFBUILD_PREFIX/lib" -maxdepth 2 \( -name 'libiconv*' -o -name 'libcharset*' -o -name 'libfribidi*' -o -name 'fribidi*.pc' \)
+  find "$FFBUILD_PREFIX/include" -maxdepth 1 \( -name iconv.h -o -name libcharset.h -o -name localcharset.h -o -name fribidi \))
+if [[ -n $left ]]; then echo "the image still has a copy of libiconv or FriBidi: $left"; exit 1; fi
+if has libiconv; then log "image: its libiconv and FriBidi deleted from $FFBUILD_PREFIX; built from the recorded sources instead"; fi
+if [[ -d $deps$FFBUILD_PREFIX ]]; then cp -a "$deps$FFBUILD_PREFIX/." "$FFBUILD_PREFIX/"; fi
+
+if has libiconv; then
+  rm -rf "$work/libiconv"; mkdir -p "$work/libiconv"; tar xf "$src/$(file_of libiconv)" -C "$work/libiconv" --strip-components=1
+  cd "$work/libiconv"
+  args=(--host="$FFBUILD_TOOLCHAIN" --prefix="$FFBUILD_PREFIX" --enable-static --disable-shared --with-pic
+    --enable-extra-encodings --disable-nls)
+  log "libiconv $(version_of libiconv): ./configure ${args[*]}"
+  ./configure "${args[@]}" > "$work/libiconv-configure.log" 2>&1 || { tail -40 "$work/libiconv-configure.log"; exit 1; }
+  make -j"$jobs" > "$work/libiconv-make.log" 2>&1 || { tail -40 "$work/libiconv-make.log"; exit 1; }
+  make install DESTDIR="$deps" > /dev/null
+  cp -a "$deps$FFBUILD_PREFIX/." "$FFBUILD_PREFIX/"
+  echo "libiconv: done"
+fi
+
+if has fribidi; then
+  rm -rf "$work/fribidi"; mkdir -p "$work/fribidi"; tar xf "$src/$(file_of fribidi)" -C "$work/fribidi" --strip-components=1
+  cd "$work/fribidi"
+  args=(--cross-file=/cross.meson --prefix="$FFBUILD_PREFIX" --libdir=lib --buildtype=release --wrap-mode=nodownload
+    -Ddefault_library=static -Ddocs=false -Dbin=false -Dtests=false)
+  log "fribidi $(version_of fribidi): meson setup ${args[*]}"
+  meson setup build "${args[@]}" > "$work/fribidi-setup.log" 2>&1 || { tail -40 "$work/fribidi-setup.log"; exit 1; }
+  ninja -C build > "$work/fribidi-build.log" 2>&1 || { tail -40 "$work/fribidi-build.log"; exit 1; }
+  meson install -C build --destdir "$deps" > /dev/null
+  cp -a "$deps$FFBUILD_PREFIX/." "$FFBUILD_PREFIX/"
+  echo "fribidi: done"
+fi
 
 if has ffmpeg; then
   rm -rf "$work/ffmpeg"; mkdir -p "$work/ffmpeg"; tar xf "$src/$(file_of ffmpeg)" -C "$work/ffmpeg" --strip-components=1
@@ -99,7 +141,8 @@ if has mpv; then
     -Dd3d11=enabled -Dshaderc=enabled -Dspirv-cross=enabled -Dd3d-hwaccel=enabled -Dwasapi=enabled
     -Dwin32-threads=enabled -Dzlib=enabled -Diconv=enabled
     -Dc_link_args="-L$FFBUILD_PREFIX/lib -liconv -Wl,--gc-sections" -Dcpp_link_args="-L$FFBUILD_PREFIX/lib -liconv -Wl,--gc-sections")
-  # GNU libiconv comes from the image without a pkg-config file; meson's own check links it only when it is named.
+  # GNU libiconv (built above, in the image's prefix) has no pkg-config file; meson's own check links it only when it
+  # is named.
   log "mpv $(version_of mpv): meson setup ${args[*]}"
   meson setup build "${args[@]}" > "$work/mpv-setup.log" 2>&1 || { tail -60 "$work/mpv-setup.log"; exit 1; }
   ninja -C build > "$work/mpv-build.log" 2>&1 || { tail -60 "$work/mpv-build.log"; exit 1; }
@@ -135,5 +178,7 @@ if has package; then
   cp "$work/mpv/Copyright" "$out/licences/mpv-Copyright" 2>/dev/null || true
   cp "$work/libplacebo/LICENSE" "$out/licences/libplacebo-LICENSE" 2>/dev/null || true
   cp "$work/libass/COPYING" "$out/licences/libass-COPYING" 2>/dev/null || true
+  cp "$work/fribidi/COPYING" "$out/licences/fribidi-COPYING"
+  cp "$work/libiconv/COPYING.LIB" "$out/licences/libiconv-COPYING.LIB"
   echo "package: done"
 fi
