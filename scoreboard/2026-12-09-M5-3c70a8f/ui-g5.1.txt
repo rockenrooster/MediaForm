@@ -1,0 +1,2 @@
+PASS 24-mini (1.4 s)
+ui: 1/1 cases passed

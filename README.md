@@ -51,16 +51,15 @@ resume positions and logs stay in `%APPDATA%\MediaForm`.
 ## Footprint
 
 Measured on 2026-12-09 on one PC (Windows 11 Pro, AMD Radeon RX 9070 XT), release build, everything off-screen and
-silent; the raw figures are in `scoreboard\2026-12-09-M2-af8d189\`.
+silent; the raw figures are in `scoreboard\2026-12-09-M2-3c70a8f\`.
 
 | | MediaForm 0.1.0.0 | mpv 0.42 (the engine alone) | VLC 3.0.24 |
 |---|---|---|---|
-| Start to first picture, 1080p H.264 | 232 ms (224 ms on a fresh install) | 315 ms | 604 ms |
-| CPU while playing 1080p30 (GPU decoding) | 36.0 ms/s | 45.0 ms/s | 31.9 ms/s |
-| CPU while paused / idle | 0.04 / 0.04 ms/s | 0.14 / 0.03 ms/s | 0.11 / 0.00 ms/s |
-| Private memory idle / playing | 53 / 90 MB | 51 / 81 MB | 7 / 70 MB |
+| Start to first picture, 1080p H.264 | 222 ms (239 ms on a fresh install) | 288 ms | 557 ms |
+| CPU while playing 1080p30 (GPU decoding) | 35.0 ms/s | 48.1 ms/s | 31.1 ms/s |
+| CPU while paused / idle | 0.03 / 0.04 ms/s | 0.11 / 0.03 ms/s | 3.24 / 3.33 ms/s |
+| Private memory idle / playing | 55 / 90 MB | 51 / 81 MB | 7 / 70 MB |
 | On disk | 102 MB | 119 MB | 188 MB |
-
 Method: each player starts ten times in turn with a warm-up; the first picture is found by watching the window's
 own pixels; CPU and memory are 30-second averages after a warm-up, with sound decoded but sent to a null output.
 MediaForm's own corpus of 147 test files (every format it registers) plays in full with and without GPU decoding.

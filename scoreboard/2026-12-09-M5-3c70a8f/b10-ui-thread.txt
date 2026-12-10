@@ -1,0 +1,6 @@
+  flush_count = 142
+  flush_worst_ms = 1.8126
+  flush_worst_at = 2.340998
+  input_worst_ms = 1.7547
+PASS 32-ui-thread-budget (3.4 s)
+ui: 1/1 cases passed

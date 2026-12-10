@@ -79,7 +79,10 @@ try {
     $owp = Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\Software\Classes\.mkv\OpenWithProgids" -ErrorAction SilentlyContinue
     $registered = $owp -and ($owp.PSObject.Properties.Name -contains "MediaForm.Video")
     $running = @(Get-Process MediaForm -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$appDir*" }).Count
-    Report "install" ($code -eq 0 -and (Compare-Object $files $expected) -eq $null -and $extra -eq 0 -and $registered -and (Test-Path $shortcut) -and $running -eq 0) "exit $code; files: $($files -join ', '); registered for .mkv: $registered; Start menu entry: $(Test-Path $shortcut); started: $running"
+    # The shader cache installed is the one the build ships (DEC-035, DEC-045).
+    $seedShipped = @(Get-ChildItem (Join-Path $root "dist\win-x64\shader-cache") -File -ErrorAction SilentlyContinue).Count
+    $seedInstalled = @(Get-ChildItem (Join-Path $appDir "shader-cache") -File -ErrorAction SilentlyContinue).Count
+    Report "install" ($code -eq 0 -and (Compare-Object $files $expected) -eq $null -and $extra -eq 0 -and $seedInstalled -eq $seedShipped -and $seedShipped -gt 0 -and $registered -and (Test-Path $shortcut) -and $running -eq 0) "exit $code; files: $($files -join ', '); shader cache: $seedInstalled of $seedShipped entries; registered for .mkv: $registered; Start menu entry: $(Test-Path $shortcut); started: $running"
 
     $firstExe = (Get-FileHash (Join-Path $appDir "MediaForm.exe")).Hash
     $code = Invoke-Setup @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOLAUNCH")

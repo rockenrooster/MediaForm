@@ -1,0 +1,79 @@
+PASS 01-play-pause (2.0 s)
+PASS 02-seek (2.0 s)
+PASS 03-volume (1.9 s)
+PASS 04-prev-next (1.0 s)
+PASS 05-bars-hide (7.0 s)
+PASS 06-fullscreen (1.3 s)
+PASS 07-on-top (0.8 s)
+  hand-over process lifetime: median 17.7 ms, max 17.7 ms (n=1)
+  hand-over process lifetime: median 16.6 ms, max 16.6 ms (n=1)
+PASS 08-open-paths (1.1 s)
+PASS 09-error-view (0.9 s)
+PASS 10-narrow (2.3 s)
+PASS 11-dpi-150 (1.3 s)
+PASS 12-dpi-200 (1.4 s)
+PASS 13-dpi-100-empty (1.0 s)
+PASS 14-keys (1.3 s)
+PASS 15-caption-buttons (0.8 s)
+  hand-over process lifetime: median 22.2 ms, max 27.7 ms (n=19)
+  hand-over process lifetime: median 14.9 ms, max 14.9 ms (n=1)
+PASS 16-single-instance (1.3 s)
+PASS 17-separate-windows (1.0 s)
+PASS 18-contrast-white (1.5 s)
+PASS 19-tracks (1.2 s)
+PASS 20-subtitle-row (1.1 s)
+PASS 21-queue-sheet (1.7 s)
+PASS 22-settings (1.9 s)
+PASS 23-corrupt-settings (0.3 s)
+PASS 24-mini (1.5 s)
+  position = 300.0
+  position = 300.2
+  toast = "Resumed from 5:00"
+PASS 25-resume-long (1.2 s)
+PASS 26-no-resume-short (1.5 s)
+  queue_items = ["av1-8bit.mp4","av1-10bit.mkv","av1-10bit.webm","av1.mkv","av1.mp4","av1.webm","cinepak.avi","dnxhr.mov","dnxhr.mxf","ffv1.mkv","flv1.flv","h263.3gp","h264-10bit.mkv","h264-322x242.mp4","h264-444.mkv","h264-anamorphic.mp4","h264-interlaced.ts","h264-rotated.mp4","h264-vfr.mkv","h264.avi","h264.flv","h264.m4v","h264.mkv","h264.mov","h264.mp4","h264.ts","hevc-10bit.mkv","hevc-10bit.mp4","hevc-10bit.ts","hevc-hdr10.mkv","hevc.mkv","hevc.mov","hevc.mp4","hevc.ts","huffyuv.avi","mjpeg.avi","mjpeg.mov","mpeg1.mpg","mpeg2-interlaced.mpg","mpeg2.mpg","mpeg2.ts","mpeg2.vob","mpeg4.avi","mpeg4.mp4","msmpeg4v2.avi","msmpeg4v3.avi","pal.dv","prores.mov","qtrle.mov","raw.avi","svq1.mov","theora.ogv","utvideo.avi","vp8.webm","vp9-10bit.mkv","vp9-10bit.webm","vp9.mkv","vp9.webm","wmv1.wmv","wmv2.asf","wmv2.wmv"]
+  queue_pos = 24
+PASS 27-folder-siblings (0.7 s)
+PASS 28-queue-ends (1.1 s)
+  private_kb = 233256
+  thumb_latencies_ms = [98.0857,46.6559,46.8223,49.5565,46.2776,48.7666,48.5033,42.3324,38.9658,48.3446,46.469,37.1041]
+  private_kb = 286860
+  private_kb = 241388
+PASS 29-thumbnails (9.5 s)
+PASS 30-high-contrast (1.9 s)
+PASS 31-audio-view (1.6 s)
+  flush_count = 141
+  flush_worst_ms = 3.4915
+  flush_worst_at = 2.4168283
+  input_worst_ms = 2.2361
+PASS 32-ui-thread-budget (3.5 s)
+  surface_bytes = 3221888
+  flyout = "More/Main"
+  surface_bytes = 5270368
+  sheet = "Queue"
+  flyout = null
+  toast = "Always on top"
+  tooltip = null
+PASS 33-surface-memory (0.9 s)
+  hand-over process lifetime: median 15.0 ms, max 15.0 ms (n=1)
+  title = "perf-1080p30-h264"
+  phase = "Playing"
+PASS 34-handover-1080p (3.6 s)
+PASS 35-newer-settings (0.3 s)
+  counters.frame-drop-count = 0
+  counters.decoder-frame-drop-count = 0
+  counters.vo-delayed-frame-count = 0
+  counters.hwdec-current = "d3d11va"
+  phase = "Playing"
+PASS 36-dropped-1080p60 (60.7 s)
+  counters.frame-drop-count = 0
+  counters.decoder-frame-drop-count = 0
+  counters.vo-delayed-frame-count = 0
+  counters.hwdec-current = "d3d11va"
+  phase = "Playing"
+PASS 37-dropped-2160p60-hevc10 (60.5 s)
+  hand-over process lifetime: median 12.3 ms, max 2511.9 ms (n=19)
+PASS 38-burst-late (6.4 s)
+  hand-over process lifetime: median 12.4 ms, max 13.3 ms (n=19)
+PASS 39-burst-stall (1.4 s)
+ui: 39/39 cases passed
