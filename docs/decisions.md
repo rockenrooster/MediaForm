@@ -496,3 +496,21 @@ a5b64093…, DLL f9696c5c…, sources 45a0c58d…), published as the release `en
 revision 1 is never published. The shipped shader cache made on revision 1 still matches: a `-Merge` run on
 revision 2 wrote 30 shaders, 29 of them already shipped, and added the one new entry (30). The gates M1 to M5 and
 the release gate run again on revision 2 before v0.1.0.0.
+
+**DEC-052 — The comparison players start without focus; VLC runs only while nobody uses the PC.** On 2026-12-10 the
+owner, working at the PC during gate M2, reported a test taking the mouse: `mfcheck firstframe` and `baselines.ps1`
+started mpv and VLC normally and only then moved their windows off-screen, so each start showed a window that took
+the foreground (mpv even caught an `s` keypress and saved a screenshot). The test instances of MediaForm itself were
+never at fault (created off-screen, never activated). Players now start through `Quiet` (`CreateProcessW` with
+STARTUPINFO asking for the first window shown without activation and placed beyond every monitor; their windows,
+hidden ones too, are kept off-screen on every pass), and a player that holds the foreground stops the run at once
+with exit code 3 (`mfcheck launch` serves the steady measurements, guarded the same way while they run). mpv and
+MediaForm passed this on the owner's desktop. VLC's Qt interface activates its own window whatever the start-up
+hints say (it took the foreground at once and the guard stopped it), and the off-screen rule (memory: never
+focused) cannot be kept for it; B2's comparison with VLC is kept unchanged, so VLC now starts only after the PC has
+had no keyboard or mouse input for 120 s (`--away-secs`) and is stopped at the first input while it runs. The gates
+that measure VLC (M2, M5) therefore run when the owner is away.
+The same day, M1 at 0f0a23f failed G1.1 on one software row (hevc-mov): the GPU device was suspended at 10:37:13
+while AMD's driver updated itself (32.0.32015.16001 to 32.0.32029.2010; its services were installed at 10:37:10 and
+its display helper reset the power scheme at 10:37:14). The failed run stays in the record; the gates re-run on the
+new driver.

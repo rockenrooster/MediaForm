@@ -29,7 +29,8 @@ commands:
   doctor [--json <file>]      engine and graphics facts, FFI layout check, start-up timing
   play <file> [--seconds N] [--sw]   real-time offscreen playback, frame counters
   corpus [--hw] [--filter id] [--json <file>]   every corpus row through the oracles
-  firstframe [--runs N] [--env K=V] -- <exe> [args]   time to the first frame, off-screen
+  firstframe [--runs N] [--away-secs N] [--env K=V] -- <exe> [args]   time to the first frame, off-screen
+  launch [--watch-ms N] [--away-secs N] [--env K=V] -- <exe> [args]   start a player off-screen, no focus; pid=
   ui run <case.json | folder>... [--exe <path>] [--json <file>]   interface cases, off-screen
   ui soak (--minutes N | --opens N | --every) [--exe <path>]   long runs; --every opens each corpus file once
   fuzz --seconds N --seed S   random engine commands; invariants of plans/04-quality.md 5.1
@@ -54,6 +55,7 @@ fn main() {
     let code = match rest.first().map(String::as_str) {
         Some("doctor") => doctor::run(json.as_deref()),
         Some("firstframe") => firstframe::run(&args[1..]),
+        Some("launch") => firstframe::launch(&args[1..]),
         Some("ui") if rest.get(1).map(String::as_str) == Some("soak") => ui::soak(&rest[2..]),
         Some("ui") => ui::run(&rest[1..], json.as_deref()),
         Some("smtc-probe") => smtc_probe::run(&ui::repo_root()),

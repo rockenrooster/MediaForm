@@ -11,7 +11,7 @@ rows that need hands.
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
-clone. The owner delegated decisions for this run of the plan; those taken under it are DEC-034 to DEC-051 (DEC-044
+clone. The owner delegated decisions for this run of the plan; those taken under it are DEC-034 to DEC-052 (DEC-044
 is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the owner's choice of commit e-mail).
 
 ## Done (with evidence)
@@ -62,9 +62,13 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   taskbar buttons and jump list); the looks checklists (G2.4, G3.4, G5.5): captures and the checklist, with the lines
   automated cases already measure marked, are in `scoreboard\2026-12-09-looks-ffe088d\checklist.md`. M2–M5 are
   declared done after these (their clean-clone re-verifications have passed).
-- **O8** done: the signing key exists (private copy in `keys\`, git-ignored; back it up off this PC). **O9** the
-  repository is public (rockenrooster/MediaForm) and up to date; still to do: the repository secret and the first
-  release (`scripts\release.ps1`, the owner's; G7.4 CI), once the gates re-run on the own engine have passed.
+- **O8** done: the signing key exists (private copy in `keys\`, git-ignored, in the owner's own backups) and is the
+  repository secret `MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`. **O9** the repository is public
+  (rockenrooster/MediaForm); still to do: the first release (`scripts\release.ps1`, the owner's; G7.4 CI), once the
+  gates re-run on the own engine have passed.
+- **Gates on the own engine** (M1–M5, release, installer test): M1 at 0f0a23f failed one row while AMD's driver
+  updated itself (DEC-052). The chain runs again when the owner says the PC is free: VLC, measured in M2 and M5, takes
+  focus by design and now runs only while nobody uses the PC (DEC-052).
 - **Robustness rows that need a person** (G7.6): the panic message on screen, a GPU driver reset, a pulled drive, an
   unplugged monitor, sleep/lock/remote desktop.
 - **B2 against VLC** (DEC-046): measured with both players on the repository's drive, MediaForm is 0.40 × VLC; against
@@ -72,7 +76,8 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **Long use** is the owner's own testing (DEC-044); the automated mixed-use soak runs 5 minutes and reports memory.
 - Decisions taken under the delegation that the owner may want to revisit: the interface on WARP (DEC-034), the
   shipped shader cache (DEC-035, DEC-045), the replayed fuzz pass (DEC-036), the everyday set (DEC-037), B12 for mixed
-  use measured per activity (DEC-042), bursts grouped by launch time within 1.5 s (DEC-043).
+  use measured per activity (DEC-042), bursts grouped by launch time within 1.5 s (DEC-043), VLC measured only while
+  nobody uses the PC because it takes focus by design (DEC-052).
 - The Windows 11 Media Player app cannot be installed here (DEC-013); VLC stands in for the head-to-head.
 - The engine crash of DEC-024 is worth reporting upstream (mpv).
 - **M8:** the owner's library scan, sign-off and version 1.0.
