@@ -44,6 +44,39 @@ function Test-Text([string]$text, [string]$label, [switch]$ThirdParty) {
     }
     return $found
 }
+# A PNG's own words are its text chunks (tEXt, zTXt, iTXt); its compressed pixels match the patterns only by chance
+# (an "e-mail address" in a capture's image data once), and text drawn in a picture is pixels, not bytes.
+function Get-PngText([string]$path) {
+    $b = [IO.File]::ReadAllBytes($path)
+    $sb = [Text.StringBuilder]::new()
+    $i = 8
+    while ($i + 12 -le $b.Length) {
+        $len = ([int]$b[$i] -shl 24) -bor ([int]$b[$i + 1] -shl 16) -bor ([int]$b[$i + 2] -shl 8) -bor [int]$b[$i + 3]
+        $type = [Text.Encoding]::ASCII.GetString($b, $i + 4, 4)
+        if ($len -lt 0 -or $i + 12 + $len -gt $b.Length) { [void]$sb.Append([Text.Encoding]::ASCII.GetString($b)); break }
+        $data = [byte[]]::new($len); [Array]::Copy($b, $i + 8, $data, 0, $len)
+        if ($type -eq 'tEXt') { [void]$sb.AppendLine([Text.Encoding]::Latin1.GetString($data)) }
+        elseif ($type -eq 'zTXt' -or $type -eq 'iTXt') {
+            # Keyword, then (iTXt) flags, language and translated keyword, then the text, compressed or not.
+            [void]$sb.AppendLine([Text.Encoding]::UTF8.GetString($data))
+            $k = [Array]::IndexOf($data, [byte]0)
+            $start = if ($type -eq 'zTXt') { $k + 2 } else { $k + 3 }
+            $compressed = ($type -eq 'zTXt') -or ($k -ge 0 -and $data[$k + 1] -eq 1)
+            if ($type -eq 'iTXt' -and $k -ge 0) { for ($n = 0; $n -lt 2; $n++) { $start = [Array]::IndexOf($data, [byte]0, $start) + 1 } }
+            if ($compressed -and $start -gt 0 -and $start -lt $data.Length) {
+                try {
+                    $in = [IO.MemoryStream]::new($data, $start, $data.Length - $start)
+                    $z = [IO.Compression.ZLibStream]::new($in, [IO.Compression.CompressionMode]::Decompress)
+                    $r = [IO.StreamReader]::new($z, [Text.Encoding]::UTF8); [void]$sb.AppendLine($r.ReadToEnd()); $r.Dispose()
+                } catch { [void]$sb.AppendLine("(unreadable $type chunk)") }
+            }
+        }
+        if ($type -eq 'IEND') { break }
+        $i += 12 + $len
+    }
+    return $sb.ToString()
+}
+
 # The pinned engine (verified by its hash in engine\engine.lock.json) is third-party code.
 $engineHash = try { (Get-Content (Join-Path $root "engine\engine.lock.json") -Raw | ConvertFrom-Json).dll.sha256 } catch { "" }
 
@@ -75,7 +108,8 @@ if ($History) {
         $path = Join-Path $root $rel
         if (-not (Test-Path $path -PathType Leaf)) { continue }
         if ((Get-Item $path).Length -gt 8MB) { continue }
-        $problems += Test-Text ([IO.File]::ReadAllText($path)) $rel
+        $text = if ($rel -match '\.png$') { Get-PngText $path } else { [IO.File]::ReadAllText($path) }
+        $problems += Test-Text $text $rel
     }
 }
 
