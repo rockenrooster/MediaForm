@@ -1,8 +1,8 @@
 # Status
 
-**Milestone:** M0 and M1 done (M1 re-verified from a clean clone). M2–M5 built, with every measured gate passing at
-3c70a8f; each also has a gate only the owner can judge (the demos and looks), and is declared done after it and its
-clean-clone re-verification. M7's local parts built and drilled. What remains needs the owner: the demos and looks,
+**Milestone:** M0 and M1 done. M2–M5 built, with every measured gate passing at 3c70a8f and again in their clean-clone
+re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
+demos and looks), and is declared done when the owner has judged it. M7's local parts built and drilled. What remains needs the owner: the demos and looks,
 the signing key, the repository and the first release, M6's build environment, and the robustness rows that need
 hands.
 **Updated:** 2026-12-09
@@ -50,7 +50,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **Demo 1** (sound, lip-sync, look and feel, icon) and **demo 2** (mini player, thumbnails, audio view, motion,
   taskbar buttons and jump list); the looks checklists (G2.4, G3.4, G5.5): captures and the checklist, with the lines
   automated cases already measure marked, are in `scoreboard\2026-12-09-looks-320a88e\checklist.md`. M2–M5 are
-  declared done after these, each with its clean-clone re-verification (`scripts\reverify.ps1`).
+  declared done after these (their clean-clone re-verifications have passed).
 - **O8** the signing key (`scripts\new-signing-key.ps1`, the owner's to run), then **O9** the repository, push, the
   secret and the first release (`scripts\release.ps1`; G7.4 CI): asked in chat on 2026-12-09.
 - **M6** own engine build: needs a Linux build environment installed (O7; WSL2 asked in chat on 2026-12-09).
