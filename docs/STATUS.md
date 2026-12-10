@@ -49,7 +49,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 
 - **Demo 1** (sound, lip-sync, look and feel, icon) and **demo 2** (mini player, thumbnails, audio view, motion,
   taskbar buttons and jump list); the looks checklists (G2.4, G3.4, G5.5): captures and the checklist, with the lines
-  automated cases already measure marked, are in `scoreboard\2026-12-09-looks-320a88e\checklist.md`. M2–M5 are
+  automated cases already measure marked, are in `scoreboard\2026-12-09-looks-ffe088d\checklist.md`. M2–M5 are
   declared done after these (their clean-clone re-verifications have passed).
 - **O8** the signing key (`scripts\new-signing-key.ps1`, the owner's to run), then **O9** the repository, push, the
   secret and the first release (`scripts\release.ps1`; G7.4 CI): asked in chat on 2026-12-09.
