@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.3 - 2026-12-10
+
 - A file opened into a window that started without one (double-clicked in Explorer, dropped, or chosen with Open file) plays and shows its picture; before, it stayed on loading. A music file's cover shows in that case too.
 
 ## 0.1.0.2 - 2026-12-10
