@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- A file opened into a window that started without one (double-clicked in Explorer, dropped, or chosen with Open file) plays and shows its picture; before, it stayed on loading. A music file's cover shows in that case too.
+
 ## 0.1.0.2 - 2026-12-10
 
 - Double-clicking different files in quick succession opens each one at once; only a multi-selection opened together becomes one queue.

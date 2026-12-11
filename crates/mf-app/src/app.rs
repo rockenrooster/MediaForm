@@ -420,6 +420,22 @@ impl App {
         self.has_media() && self.state.kind != MediaKind::Audio
     }
 
+    /// The engine's own picture is what shows: a file with a picture is open, or sound with album art whose cover has
+    /// not been taken yet (the cover is taken from that first picture). Not for sound without a picture: the surface
+    /// would still hold the last file's frame.
+    fn engine_picture(&self) -> bool {
+        self.has_media()
+            && self.cover.is_none()
+            && (self.state.kind != MediaKind::Audio || self.state.albumart)
+    }
+
+    /// The engine draws only while its picture can be seen: the window is not minimised and `engine_picture`. Kept in
+    /// step on every layout, not only on a resize: a window that was empty (or showed sound) when it was last sized
+    /// must draw the video it opens next.
+    fn sync_video_hidden(&self) {
+        self.video.set_hidden(self.minimized || !self.engine_picture());
+    }
+
     fn update_frame_info(&self) {
         frame::set(FrameInfo {
             mode: self.mode,
@@ -501,6 +517,7 @@ impl App {
         let c = ctx!(self);
         self.controls = views::layout(&c);
         self.update_frame_info();
+        self.sync_video_hidden();
         self.dirty_all = true;
     }
 
@@ -750,11 +767,7 @@ impl App {
             ),
             (
                 self.layers.video.clone(),
-                // Not for sound without a picture: the surface would still hold the last file's frame.
-                self.swapchain_attached
-                    && has_media
-                    && self.cover.is_none()
-                    && (self.state.kind != MediaKind::Audio || self.state.albumart),
+                self.swapchain_attached && self.engine_picture(),
                 Z_VIDEO,
             ),
             (
@@ -1300,6 +1313,7 @@ impl App {
             self.state.paused,
             self.state.queue.len(),
             self.state.kind,
+            self.state.albumart,
             self.state.path.clone(),
         );
         let mut effects = Vec::new();
@@ -1312,9 +1326,8 @@ impl App {
             match fx {
                 Effect::FileStarted => {
                     self.drop_thumbs();
-                    if self.cover.take().is_some() {
-                        self.video.set_hidden(false);
-                    }
+                    // The layout below shows the engine's picture again if this file has one.
+                    self.cover = None;
                     self.cover_asked = false;
                     self.video.expect_first_frame();
                     self.failed = None;
@@ -1427,6 +1440,7 @@ impl App {
             self.state.paused,
             self.state.queue.len(),
             self.state.kind,
+            self.state.albumart,
             self.state.path.clone(),
         );
         if before != after {
@@ -3661,7 +3675,7 @@ impl App {
                 if !self.offscreen {
                     self.maximized = wp.0 as u32 == SIZE_MAXIMIZED;
                 }
-                self.video.set_hidden(minimized || !self.picture_shown());
+                self.sync_video_hidden();
                 if !minimized && w > 0 && h > 0 {
                     self.size = (w, h);
                     self.place_layers();

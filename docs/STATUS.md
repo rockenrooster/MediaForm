@@ -24,7 +24,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 46 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 48 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.

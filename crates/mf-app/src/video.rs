@@ -277,7 +277,8 @@ fn render_thread(
         warp: dev.warp,
     });
 
-    let mut presented_any = false;
+    // The engine has given at least one frame (drawn, or consumed while hidden): a redraw has a picture to draw.
+    let mut has_frame = false;
     let mut stat_at = Instant::now();
     let (mut n_update, mut n_frame, mut n_present) = (0u64, 0u64, 0u64);
     loop {
@@ -324,12 +325,13 @@ fn render_thread(
         let new_frame = update && RenderContext::wants_frame(ctx.update());
         n_update += update as u64;
         n_frame += new_frame as u64;
-        if !(new_frame || (must_draw && presented_any)) {
+        if !(new_frame || (must_draw && has_frame)) {
             continue;
         }
         if shared.hidden.load(Ordering::SeqCst) {
             if new_frame {
                 let _ = ctx.render_skip();
+                has_frame = true;
             }
             continue;
         }
@@ -360,7 +362,7 @@ fn render_thread(
         }
         ctx.report_swap();
         n_present += 1;
-        presented_any = true;
+        has_frame = true;
         shared.frames.fetch_add(1, Ordering::SeqCst);
         if shared.want_first_frame.swap(false, Ordering::SeqCst) {
             shared.post(VideoEvent::FirstFrame { at: Instant::now() });

@@ -1,0 +1,7 @@
+{ "launch": { "args": [] }, "steps": [
+  { "wait": { "phase": "Idle", "renderer": true }, "timeout": 8000 },
+  { "sleep": 500 },
+  { "second-launch": ["{corpus}/video/h264.mp4"] },
+  { "wait": { "phase": "Playing", "path": { "contains": "h264.mp4" }, "kind": "Video", "video_frames_presented": { "min": 10 } }, "timeout": 6000 },
+  { "key": "Space" }, { "wait": { "phase": "Paused" } }, { "shot": "empty-then-handover" }
+] }
