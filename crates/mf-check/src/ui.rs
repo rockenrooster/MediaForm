@@ -10,7 +10,8 @@
 //! `delta`, `shift`, `horizontal`, `drop` [files] with `append`, `size` [w,h] (client), `nc` "min" |
 //! "max" | "close", `shot` name, `close`, `restart`, `second-launch` [args], `burst` [files] (one launch per
 //! file, all at once; `append`; `late` {"index", "ms"} holds one launch up before it hands over; `stall`
-//! {"index", "ms"} creates that launch and the rest that much later).
+//! {"index", "ms"} creates that launch and the rest that much later), `lose-device` (the render thread acts as if
+//! the graphics driver had restarted).
 //! Paths: `phase`, `counters.time-pos`, `queue_items.0`, `controls.<name>.<field>`. Expected: a value, or
 //! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`.
 //! Strings may use `{root}` and `{corpus}`.
@@ -31,6 +32,7 @@ use windows::core::{PCWSTR, w};
 
 const INSTANCE: &str = "uitest";
 const COPY_DEV_DROP: usize = 0x4D46_0100;
+const COPY_DEV_COMMAND: usize = 0x4D46_0101;
 
 struct Env {
     root: PathBuf,
@@ -427,6 +429,7 @@ const OPS: &[&str] = &[
     "click-row",
     "remember",
     "no-overlap",
+    "lose-device",
 ];
 
 fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -> Result<(), String> {
@@ -627,6 +630,7 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             );
             copy_data(s, COPY_DEV_DROP, &lines);
         }
+        "lose-device" => copy_data(s, COPY_DEV_COMMAND, &["lose-device".to_string()]),
         "size" => {
             let a = arg.as_array().ok_or("size needs [w, h]")?;
             s.set_client_size(

@@ -135,6 +135,8 @@ enum Reply {
     Cover,
     ResumeCheck,
     FileFormat,
+    LossPosition,
+    RecoverPosition,
 }
 
 pub struct App {
@@ -211,6 +213,8 @@ pub struct App {
     updater: Option<Arc<mf_core::update::UpdateService>>,
     update_result: Arc<Mutex<Option<Result<std::path::PathBuf, String>>>>,
     pending_continue: Option<crate::updates::Continue>,
+    /// Where the file with a picture was when the video device was lost, and its place in the queue.
+    video_resume: Option<(crate::updates::Continue, Option<usize>)>,
     flush_count: u64,
     flush_worst_ms: f64,
     /// Seconds after start of the worst flush counted (development dump).
@@ -372,6 +376,8 @@ fn animations_enabled() -> bool {
 const COPY_OPEN: usize = 0x4D46_0001;
 const COPY_APPEND: usize = 0x4D46_0002;
 const COPY_DEV_DROP: usize = 0x4D46_0100;
+/// Development instances: a test hook by name (tests/ui; `lose-device`).
+const COPY_DEV_COMMAND: usize = 0x4D46_0101;
 
 fn taskbar_created_message() -> u32 {
     static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -434,6 +440,27 @@ impl App {
     /// must draw the video it opens next.
     fn sync_video_hidden(&self) {
         self.video.set_hidden(self.minimized || !self.engine_picture());
+    }
+
+    /// The video device is back after a driver restart (plans/01-engine.md §5.3): the file that showed a picture
+    /// opens again at its place in the queue, where it was and paused or not as it was. The engine had stopped its
+    /// video (and moved past a file without sound), so opening it again is what brings the picture back.
+    fn resume_video(&mut self) {
+        let Some((c, index)) = self.video_resume.take() else {
+            return;
+        };
+        mf_core::log::info(&format!(
+            "video: opening the file again at {:.1} s after the device came back",
+            c.position
+        ));
+        if let Some(p) = self.player.as_mut() {
+            match index {
+                Some(i) => p.command(&["playlist-play-index", &i.to_string()]),
+                None => p.command(&["loadfile", &c.path, "replace"]),
+            };
+        }
+        self.pending_continue = Some(c);
+        self.toast("The graphics driver restarted; playback continues where it was.");
     }
 
     fn update_frame_info(&self) {
@@ -1335,14 +1362,23 @@ impl App {
                     relayout = true;
                 }
                 Effect::FileLoaded => {
-                    if let Some(c) = self.pending_continue.take() {
-                        if let Some(p) = self.player.as_mut() {
-                            p.seek_absolute(c.position, true);
-                            if c.paused {
-                                p.set("pause", Node::Flag(true));
+                    // Continues where playback was (after an update, or a driver restart) only in that file: another
+                    // that was already on its way loads as it is.
+                    let continued = match self.pending_continue.take() {
+                        Some(c) if c.path.eq_ignore_ascii_case(&self.state.path) => {
+                            if let Some(p) = self.player.as_mut() {
+                                p.seek_absolute(c.position, true);
+                                if c.paused {
+                                    p.set("pause", Node::Flag(true));
+                                }
                             }
+                            true
                         }
-                    }
+                        other => {
+                            self.pending_continue = other;
+                            false
+                        }
+                    };
                     // Media keys and the overlay, made on the first loaded file. Off-screen test instances
                     // leave the owner's overlay alone unless MEDIAFORM_DEV_SMTC=1 (the smtc-probe gate).
                     if self.smtc.is_none()
@@ -1359,7 +1395,8 @@ impl App {
                     if let Some(p) = self.player.as_mut() {
                         let id = p.request("file-format");
                         self.pending_replies.push((id, Reply::FileFormat));
-                        if self.settings.resume {
+                        // A continued file was not resumed by the engine: no "Resumed from" notice.
+                        if self.settings.resume && !continued {
                             let id = p.request_position();
                             self.pending_replies.push((id, Reply::ResumeCheck));
                         }
@@ -1416,6 +1453,21 @@ impl App {
                             }
                             // Answered as a command result, never as a property.
                             Reply::Cover => {}
+                            // The position the engine had when the video device was lost, and again once it was
+                            // back: the latest one in the same file is where it opens again (the position held here
+                            // is not kept up while the bars are hidden).
+                            Reply::LossPosition | Reply::RecoverPosition => {
+                                if let (Some((c, _)), Some(pos)) =
+                                    (self.video_resume.as_mut(), value.as_f64())
+                                {
+                                    if c.path.eq_ignore_ascii_case(&self.state.path) {
+                                        c.position = pos.max(0.0);
+                                    }
+                                }
+                                if matches!(what, Reply::RecoverPosition) {
+                                    self.resume_video();
+                                }
+                            }
                         }
                     }
                     if name == "time-pos" {
@@ -1563,9 +1615,39 @@ impl App {
                     }
                 }
                 VideoEvent::DeviceLost => {
+                    // The engine stops the video of the file that plays when its context goes (and with it a file
+                    // that has no sound). Where it was is kept, to open it there again once the device is back
+                    // (plans/01-engine.md §5.3). A loss while one is being kept keeps the first.
                     self.ensure_renderer();
-                    mf_core::log::error("video device lost");
-                    self.toast("The graphics driver restarted. Reopen the file to continue.");
+                    mf_core::log::warn("video: the graphics device was lost");
+                    if self.video_resume.is_none()
+                        && self.has_media()
+                        && self.state.kind != MediaKind::Audio
+                        && !self.state.path.is_empty()
+                    {
+                        self.video_resume = Some((
+                            crate::updates::Continue {
+                                path: self.state.path.clone(),
+                                position: self.state.position,
+                                paused: self.state.paused,
+                            },
+                            self.state.queue_pos,
+                        ));
+                        if let Some(p) = self.player.as_mut() {
+                            let id = p.request_position();
+                            self.pending_replies.push((id, Reply::LossPosition));
+                        }
+                    }
+                }
+                VideoEvent::Recovered => {
+                    // The file opens again once the engine has said where it is now (a file with sound kept
+                    // playing meanwhile).
+                    if self.video_resume.is_some() {
+                        if let Some(p) = self.player.as_mut() {
+                            let id = p.request_position();
+                            self.pending_replies.push((id, Reply::RecoverPosition));
+                        }
+                    }
                 }
                 VideoEvent::Failed(e) => {
                     self.ensure_renderer();
@@ -2622,6 +2704,9 @@ impl App {
         self.burst_anchor.clear();
         self.burst_checked = false;
         self.burst_last = None;
+        // What the user opens replaces a continue still waiting for its file.
+        self.pending_continue = None;
+        self.video_resume = None;
         self.failed = None;
         self.first_frame_logged = true;
         if mode == OpenMode::Replace {
@@ -4105,6 +4190,12 @@ impl App {
                         let append = lines.remove(0) == "append";
                         self.dropped(lines, append);
                     }
+                    COPY_DEV_COMMAND
+                        if self.paths.dev.is_some()
+                            && lines.first().map(String::as_str) == Some("lose-device") =>
+                    {
+                        self.video.simulate_device_loss();
+                    }
                     _ => return Some(LRESULT(0)),
                 }
                 self.flush();
@@ -4469,6 +4560,8 @@ impl App {
             "tooltip": self.ix.tooltip.as_ref().map(|t| t.1.clone()),
             "failed": self.failed,
             "video_frames_presented": self.video.frames(),
+            "video_recoveries": self.video.recoveries().0,
+            "video_frames_since_recovery": self.video.recoveries().1,
             "client": [self.size.0, self.size.1],
             "window_rect": [wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top],
             "monitor_rect": [mr.left, mr.top, mr.right - mr.left, mr.bottom - mr.top],
@@ -4855,6 +4948,7 @@ pub fn run(args: Args) -> i32 {
         updater: None,
         update_result: Arc::new(Mutex::new(None)),
         pending_continue: None,
+        video_resume: None,
         flush_count: 0,
         flush_worst_ms: 0.0,
         flush_worst_at: 0.0,

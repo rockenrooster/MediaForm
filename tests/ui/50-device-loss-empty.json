@@ -1,0 +1,8 @@
+{ "launch": { "args": [], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Idle", "renderer": true }, "timeout": 8000 },
+  { "lose-device": true },
+  { "wait": { "video_recoveries": 1 }, "timeout": 12000 },
+  { "expect": { "toast": null, "failed": null } },
+  { "drop": ["{corpus}/video/h264.mp4"] },
+  { "wait": { "phase": "Playing", "path": { "contains": "h264.mp4" }, "video_frames_since_recovery": { "min": 10 } }, "timeout": 6000 }
+] }

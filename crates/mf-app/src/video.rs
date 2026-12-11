@@ -42,8 +42,11 @@ pub enum VideoEvent {
     FirstFrame {
         at: Instant,
     },
-    /// The video device was lost and recreated (a new swap chain follows).
+    /// The video device was lost (a driver restart); the render thread is making it again, and the engine has
+    /// stopped the video of the file that was playing.
     DeviceLost,
+    /// A new device, context and swap chain (the swap chain came just before): the video can be started again.
+    Recovered,
     Failed(String),
 }
 
@@ -64,6 +67,10 @@ struct Shared {
     hidden: AtomicBool,
     want_first_frame: AtomicBool,
     frames: AtomicU64,
+    /// Development instances: act on the next pass as if the device had been lost.
+    lose: AtomicBool,
+    recoveries: AtomicU64,
+    frames_at_recovery: AtomicU64,
 }
 
 impl Shared {
@@ -114,6 +121,9 @@ impl VideoOutput {
             hidden: AtomicBool::new(false),
             want_first_frame: AtomicBool::new(true),
             frames: AtomicU64::new(0),
+            lose: AtomicBool::new(false),
+            recoveries: AtomicU64::new(0),
+            frames_at_recovery: AtomicU64::new(0),
         });
         let s = shared.clone();
         let thread = std::thread::Builder::new()
@@ -171,6 +181,22 @@ impl VideoOutput {
         self.shared.frames.load(Ordering::SeqCst)
     }
 
+    /// Development instances: the render thread acts as if the graphics driver had restarted (tests/ui/49).
+    pub fn simulate_device_loss(&self) {
+        self.shared.lose.store(true, Ordering::SeqCst);
+        self.shared.signal(|s| s.redraw = true);
+    }
+
+    /// Device losses recovered from, and frames presented since the last one.
+    pub fn recoveries(&self) -> (u64, u64) {
+        let frames = self.frames();
+        let at = self.shared.frames_at_recovery.load(Ordering::SeqCst);
+        (
+            self.shared.recoveries.load(Ordering::SeqCst),
+            frames.saturating_sub(at),
+        )
+    }
+
     /// Stops the thread; the render context is freed before it returns (it must be, before the
     /// engine core is destroyed).
     pub fn shutdown(&mut self) {
@@ -223,6 +249,187 @@ fn create_chain(dev: &VideoDevice, w: u32, h: u32) -> windows::core::Result<Chai
     }
 }
 
+/// The engine's render context on `dev`: gpu-next, else gpu.
+fn make_context(handle: &Handle, dev: &VideoDevice) -> Result<(RenderContext, &'static str), String> {
+    match RenderContext::new_d3d11(handle, dev.raw(), Renderer::GpuNext) {
+        Ok(c) => Ok((c, "gpu-next")),
+        Err(first) => match RenderContext::new_d3d11(handle, dev.raw(), Renderer::Gpu) {
+            Ok(c) => Ok((c, "gpu")),
+            Err(second) => Err(format!(
+                "The video renderer could not start (gpu-next: {first}; gpu: {second})"
+            )),
+        },
+    }
+}
+
+/// The engine's "new frame" signal wakes the render loop.
+fn watch(shared: &Arc<Shared>, ctx: &RenderContext) {
+    let cb = shared.clone();
+    ctx.set_update_callback(move || cb.signal(|s| s.update = true));
+}
+
+/// Everything that lives on the video device, rebuilt together after a device loss. Fields drop in order: the
+/// engine's context (which frees its own objects on the device) before the swap chain and the device.
+struct Gpu {
+    ctx: RenderContext,
+    chain: Chain,
+    dev: VideoDevice,
+}
+
+impl Gpu {
+    /// The swap chain for an engine context on `dev` (its update callback already set); it goes to the UI thread.
+    fn finish(
+        shared: &Arc<Shared>,
+        dev: VideoDevice,
+        ctx: RenderContext,
+        renderer: &str,
+    ) -> Result<Gpu, String> {
+        let (w, h) = unpack(shared.size.load(Ordering::SeqCst));
+        let chain = create_chain(&dev, w, h)
+            .map_err(|e| format!("The video swap chain could not be created: {e}"))?;
+        shared.post(VideoEvent::SwapChain {
+            swapchain: SendSwapChain(chain.swapchain.clone()),
+            adapter: dev.adapter.clone(),
+            renderer: renderer.to_string(),
+            warp: dev.warp,
+        });
+        Ok(Gpu { ctx, chain, dev })
+    }
+}
+
+/// The device was removed or reset (a driver restart or update, a GPU fault): its swap chain and the engine's
+/// context on it are dead.
+fn removed(dev: &VideoDevice) -> bool {
+    // SAFETY: a plain query on our own device.
+    unsafe { dev.device.GetDeviceRemovedReason() }.is_err()
+}
+
+/// Waits up to `d` for the UI thread to ask the render thread to quit, leaving other signals as they are.
+fn quit_within(shared: &Shared, d: Duration) -> bool {
+    let s = shared.signals.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, _) = shared
+        .cv
+        .wait_timeout_while(s, d, |s| !s.quit)
+        .unwrap_or_else(|e| e.into_inner());
+    s.quit
+}
+
+/// After a device loss (plans/01-engine.md §5.3): a new device, engine context and swap chain. A driver that is
+/// restarting refuses a hardware device for a few seconds, so one is asked for every 250 ms for 10 s before WARP is
+/// accepted. `None`: the UI thread asked to quit, or nothing could be made (the UI thread was told why).
+fn rebuild(shared: &Arc<Shared>, handle: &Handle) -> Option<Gpu> {
+    let t0 = Instant::now();
+    loop {
+        let warp_ok = t0.elapsed() >= Duration::from_secs(10);
+        let attempt = create_video_device(warp_ok)
+            .map_err(|e| format!("The video device could not be created: {e}"))
+            .and_then(|dev| {
+                let (ctx, renderer) = make_context(handle, &dev)?;
+                watch(shared, &ctx);
+                Gpu::finish(shared, dev, ctx, renderer)
+            });
+        match attempt {
+            Ok(gpu) => {
+                mf_core::log::info(&format!(
+                    "video: device rebuilt in {:.0} ms",
+                    t0.elapsed().as_secs_f64() * 1000.0
+                ));
+                return Some(gpu);
+            }
+            Err(e) if warp_ok => {
+                mf_core::log::error(&e);
+                shared.post(VideoEvent::Failed(e));
+                return None;
+            }
+            Err(_) => {}
+        }
+        if quit_within(shared, Duration::from_millis(250)) {
+            return None;
+        }
+    }
+}
+
+enum Step {
+    /// Nothing to draw, or a frame consumed or drawn without a present to count.
+    Idle,
+    Presented,
+    Lost,
+}
+
+/// One pass of the render loop: resize, then draw and present a new frame or a redraw.
+fn draw(
+    shared: &Shared,
+    gpu: &mut Gpu,
+    update: bool,
+    resize: bool,
+    redraw: bool,
+    has_frame: &mut bool,
+) -> (Step, bool) {
+    let mut must_draw = redraw;
+    if resize {
+        let (w, h) = unpack(shared.size.load(Ordering::SeqCst));
+        if (w, h) != (gpu.chain.w, gpu.chain.h) {
+            // SAFETY: no back-buffer reference is held between frames.
+            let r = unsafe {
+                gpu.chain
+                    .swapchain
+                    .ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))
+            };
+            match r {
+                Ok(()) => {
+                    gpu.chain.w = w;
+                    gpu.chain.h = h;
+                    must_draw = true;
+                }
+                Err(_) if removed(&gpu.dev) => return (Step::Lost, false),
+                Err(_) => {}
+            }
+        }
+    }
+    let new_frame = update && RenderContext::wants_frame(gpu.ctx.update());
+    if !(new_frame || (must_draw && *has_frame)) {
+        return (Step::Idle, new_frame);
+    }
+    if shared.hidden.load(Ordering::SeqCst) {
+        if new_frame {
+            let _ = gpu.ctx.render_skip();
+            *has_frame = true;
+        }
+        return (Step::Idle, new_frame);
+    }
+    // SAFETY: the current back buffer of our own swap chain, released before Present.
+    let texture: windows::core::Result<ID3D11Texture2D> = unsafe { gpu.chain.swapchain.GetBuffer(0) };
+    let texture = match texture {
+        Ok(t) => t,
+        Err(_) if removed(&gpu.dev) => return (Step::Lost, new_frame),
+        Err(e) => {
+            mf_core::log::warn(&format!("video: GetBuffer failed: {e}"));
+            return (Step::Idle, new_frame);
+        }
+    };
+    let rendered = gpu.ctx.render_d3d11(texture.as_raw(), new_frame);
+    drop(texture);
+    if let Err(e) = rendered {
+        if removed(&gpu.dev) {
+            return (Step::Lost, new_frame);
+        }
+        mf_core::log::warn(&format!("video: render failed: {e}"));
+        return (Step::Idle, new_frame);
+    }
+    // SAFETY: presenting our own swap chain on its own thread.
+    let hr = unsafe { gpu.chain.swapchain.Present(1, DXGI_PRESENT(0)) };
+    if hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || (hr.is_err() && removed(&gpu.dev))
+    {
+        return (Step::Lost, new_frame);
+    }
+    if hr.is_err() {
+        mf_core::log::warn(&format!("video: Present returned {hr:?}"));
+    }
+    gpu.ctx.report_swap();
+    *has_frame = true;
+    (Step::Presented, new_frame)
+}
+
 fn render_thread(
     shared: Arc<Shared>,
     handle_rx: mpsc::Receiver<Handle>,
@@ -241,41 +448,28 @@ fn render_thread(
             return;
         }
     };
+    // Kept for the life of the thread: a context made again after a device loss needs it. Declared before the
+    // device's objects, so they are dropped (the context freed) first.
     let Ok(handle) = handle_rx.recv() else { return };
-    let (ctx, renderer) = match RenderContext::new_d3d11(&handle, dev.raw(), Renderer::GpuNext) {
-        Ok(c) => (c, "gpu-next"),
-        Err(first) => match RenderContext::new_d3d11(&handle, dev.raw(), Renderer::Gpu) {
-            Ok(c) => (c, "gpu"),
-            Err(second) => {
-                let msg = format!("The video renderer could not start (gpu-next: {first}; gpu: {second})");
-                let _ = ctx_done.send(Err(msg.clone()));
-                shared.post(VideoEvent::Failed(msg));
-                return;
-            }
-        },
-    };
-    drop(handle);
-    crate::dev::mark("v.ctx");
-    let cb = shared.clone();
-    ctx.set_update_callback(move || cb.signal(|s| s.update = true));
-    let _ = ctx_done.send(Ok(()));
-
-    let (w, h) = unpack(shared.size.load(Ordering::SeqCst));
-    let mut chain = match create_chain(&dev, w, h) {
+    let (ctx, renderer) = match make_context(&handle, &dev) {
         Ok(c) => c,
-        Err(e) => {
-            shared.post(VideoEvent::Failed(format!(
-                "The video swap chain could not be created: {e}"
-            )));
+        Err(msg) => {
+            let _ = ctx_done.send(Err(msg.clone()));
+            shared.post(VideoEvent::Failed(msg));
             return;
         }
     };
-    shared.post(VideoEvent::SwapChain {
-        swapchain: SendSwapChain(chain.swapchain.clone()),
-        adapter: dev.adapter.clone(),
-        renderer: renderer.to_string(),
-        warp: dev.warp,
-    });
+    crate::dev::mark("v.ctx");
+    // The first file is loaded as soon as the context exists; the swap chain follows.
+    watch(&shared, &ctx);
+    let _ = ctx_done.send(Ok(()));
+    let mut gpu = match Gpu::finish(&shared, dev, ctx, renderer) {
+        Ok(g) => g,
+        Err(msg) => {
+            shared.post(VideoEvent::Failed(msg));
+            return;
+        }
+    };
 
     // The engine has given at least one frame (drawn, or consumed while hidden): a redraw has a picture to draw.
     let mut has_frame = false;
@@ -305,69 +499,42 @@ fn render_thread(
         if quit {
             break;
         }
-        let mut must_draw = redraw;
-        if resize {
-            let (w, h) = unpack(shared.size.load(Ordering::SeqCst));
-            if (w, h) != (chain.w, chain.h) {
-                // SAFETY: no back-buffer reference is held between frames.
-                let r = unsafe {
-                    chain
-                        .swapchain
-                        .ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))
-                };
-                if r.is_ok() {
-                    chain.w = w;
-                    chain.h = h;
-                    must_draw = true;
+        n_update += update as u64;
+        // Development instances: a driver restart on request (tests/ui/49).
+        let step = if shared.lose.swap(false, Ordering::SeqCst) {
+            Step::Lost
+        } else {
+            let (step, new_frame) = draw(&shared, &mut gpu, update, resize, redraw, &mut has_frame);
+            n_frame += new_frame as u64;
+            step
+        };
+        match step {
+            Step::Idle => {}
+            Step::Presented => {
+                n_present += 1;
+                shared.frames.fetch_add(1, Ordering::SeqCst);
+                if shared.want_first_frame.swap(false, Ordering::SeqCst) {
+                    shared.post(VideoEvent::FirstFrame { at: Instant::now() });
                 }
             }
-        }
-        let new_frame = update && RenderContext::wants_frame(ctx.update());
-        n_update += update as u64;
-        n_frame += new_frame as u64;
-        if !(new_frame || (must_draw && has_frame)) {
-            continue;
-        }
-        if shared.hidden.load(Ordering::SeqCst) {
-            if new_frame {
-                let _ = ctx.render_skip();
-                has_frame = true;
+            Step::Lost => {
+                mf_core::log::warn("video: the device was lost; making it again");
+                // Freeing the engine's context stops the video of the file that plays; the UI thread opens it again
+                // where it was once the new device is ready.
+                shared.post(VideoEvent::DeviceLost);
+                drop(gpu);
+                match rebuild(&shared, &handle) {
+                    Some(g) => gpu = g,
+                    None => return,
+                }
+                has_frame = false;
+                shared
+                    .frames_at_recovery
+                    .store(shared.frames.load(Ordering::SeqCst), Ordering::SeqCst);
+                shared.recoveries.fetch_add(1, Ordering::SeqCst);
+                shared.want_first_frame.store(true, Ordering::SeqCst);
+                shared.post(VideoEvent::Recovered);
             }
-            continue;
-        }
-        // SAFETY: the current back buffer of our own swap chain, released before Present.
-        let texture: windows::core::Result<ID3D11Texture2D> = unsafe { chain.swapchain.GetBuffer(0) };
-        let texture = match texture {
-            Ok(t) => t,
-            Err(e) => {
-                mf_core::log::warn(&format!("video: GetBuffer failed: {e}"));
-                continue;
-            }
-        };
-        let rendered = ctx.render_d3d11(texture.as_raw(), new_frame);
-        drop(texture);
-        if let Err(e) = rendered {
-            mf_core::log::warn(&format!("video: render failed: {e}"));
-            continue;
-        }
-        // SAFETY: presenting our own swap chain on its own thread.
-        let hr = unsafe { chain.swapchain.Present(1, DXGI_PRESENT(0)) };
-        if hr.is_err() {
-            mf_core::log::warn(&format!("video: Present returned {hr:?}"));
-        }
-        if hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET {
-            shared.post(VideoEvent::DeviceLost);
-            // ponytail: device-loss recovery (recreate device, context and swap chain) lands in M7.6.
-            break;
-        }
-        ctx.report_swap();
-        n_present += 1;
-        has_frame = true;
-        shared.frames.fetch_add(1, Ordering::SeqCst);
-        if shared.want_first_frame.swap(false, Ordering::SeqCst) {
-            shared.post(VideoEvent::FirstFrame { at: Instant::now() });
         }
     }
-    drop(ctx);
-    drop(chain);
 }

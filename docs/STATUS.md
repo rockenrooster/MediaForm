@@ -7,11 +7,11 @@ revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as th
 M7 done in its automated parts: v0.1.0.3 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
 demos and looks, and the robustness rows that need hands.
-**Updated:** 2026-12-10
+**Updated:** 2026-12-11
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
-clone. The owner delegated decisions for this run of the plan; those taken under it are DEC-034 to DEC-055 (DEC-044
+clone. The owner delegated decisions for this run of the plan; those taken under it are DEC-034 to DEC-056 (DEC-044
 is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the owner's choice of commit e-mail).
 
 ## Done (with evidence)
@@ -24,7 +24,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 48 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 50 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -44,8 +44,8 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
 - **M7 local** (2026-12-09-M7-3b89a3e; release gate 2026-12-09-release-3c70a8f 4/5, the missing one the key; at 3c70a8f
   also the installer test 3/3 with the shader cache checked, the update drill 9/9 and robustness 8 + 5 for the owner): G7.1 update drill 9/9 (DEC-027); G7.2
   portable copy on another drive under a non-ASCII path; G7.3 install, upgrade, uninstall with the registry restored
-  exactly; G7.5 privacy clean over tracked files, the history and the release binaries; G7.6 robustness 8 rows pass
-  off-screen (DEC-038). `scripts\build.ps1` (-Zip, -Installer, -Sign; notices generated; the shipped shader cache,
+  exactly; G7.5 privacy clean over tracked files, the history and the release binaries; G7.6 robustness 9 rows pass
+  off-screen (DEC-038; the ninth, a simulated video device loss, DEC-056). `scripts\build.ps1` (-Zip, -Installer, -Sign; notices generated; the shipped shader cache,
   DEC-035, DEC-045), `scripts\release.ps1`, `scripts\new-signing-key.ps1` (the owner's),
   `.github\workflows\release.yml`, README with the footprint table, user guide, architecture and engine notes.
 
@@ -72,7 +72,8 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **Gates on the own engine** (M1–M5): the owner released without them for now. M1 at 0f0a23f failed one row while
   AMD's driver updated itself (DEC-052). The chain runs when the owner says the PC is free: VLC, measured in M2 and
   M5, takes focus by design and now runs only while nobody uses the PC (DEC-052).
-- **Robustness rows that need a person** (G7.6): the panic message on screen, a GPU driver reset, a pulled drive, an
+- **Robustness rows that need a person** (G7.6): the panic message on screen, a real GPU driver reset (recovery is
+  built and passes simulated in cases 49 and 50, DEC-056), a pulled drive, an
   unplugged monitor, sleep/lock/remote desktop.
 - **B2 against VLC** (DEC-046): measured with both players on the repository's drive, MediaForm is 0.40 × VLC; against
   a VLC installed on C: it is about 0.51, at the edge of the 0.5 target. The owner may want to settle the comparison.

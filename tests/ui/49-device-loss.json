@@ -1,0 +1,22 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "video_frames_presented": { "min": 30 } }, "timeout": 8000 },
+  { "remember": ["path"] },
+  { "sleep": 2500 },
+  { "lose-device": true },
+  { "wait": { "video_recoveries": 1, "phase": "Playing", "video_frames_since_recovery": { "min": 15 }, "toast": { "contains": "graphics driver restarted" } }, "timeout": 12000 },
+  { "move": [640, 360] }, { "wait": { "bars_visible": true } }, { "sleep": 300 },
+  { "expect": { "path": { "eq_saved": "path" }, "position": { "min": 3.0 }, "queue": 1, "failed": null } },
+  { "key": "Space" }, { "wait": { "paused": true } }, { "sleep": 200 },
+  { "lose-device": true },
+  { "wait": { "video_recoveries": 2, "video_frames_since_recovery": { "min": 1 } }, "timeout": 12000 },
+  { "sleep": 500 },
+  { "expect": { "path": { "eq_saved": "path" }, "paused": true, "phase": "Paused", "position": { "min": 3.0 }, "queue": 1, "failed": null } },
+  { "shot": "after-loss-paused" },
+  { "drop": ["{corpus}/video/anim.gif", "{corpus}/video/h264.mp4"] },
+  { "wait": { "path": { "contains": "anim.gif" }, "queue": 2, "video_frames_since_recovery": { "min": 10 } }, "timeout": 6000 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "lose-device": true },
+  { "wait": { "video_recoveries": 3, "video_frames_since_recovery": { "min": 1 } }, "timeout": 12000 },
+  { "sleep": 500 },
+  { "expect": { "path": { "contains": "anim.gif" }, "paused": true, "queue": 2, "queue_pos": 0, "failed": null } }
+] }

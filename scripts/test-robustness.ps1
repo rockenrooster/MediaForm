@@ -189,8 +189,13 @@ try {
     $u = & (Join-Path $root "target\release\mfcheck.exe") ui run (Join-Path $root "tests\ui\23-corrupt-settings.json") (Join-Path $root "tests\ui\35-newer-settings.json") 2>&1 | ForEach-Object { "$_" }
     Report "settings unreadable or newer" (V ($LASTEXITCODE -eq 0)) (($u | Select-String '^ui: ').Line)
 
+    # 5. The video device lost while playing, paused, on a file without sound and in an empty window, simulated by the
+    # render thread itself (DEC-056): interface cases 49 and 50.
+    $u = & (Join-Path $root "target\release\mfcheck.exe") ui run (Join-Path $root "tests\ui\49-device-loss.json") (Join-Path $root "tests\ui\50-device-loss-empty.json") 2>&1 | ForEach-Object { "$_" }
+    Report "video device lost (simulated)" (V ($LASTEXITCODE -eq 0)) (($u | Select-String '^ui: ').Line)
+
     foreach ($row in @(
-            "GPU driver restarted while playing: needs a driver reset (TDR), which an unprivileged test cannot cause",
+            "GPU driver restarted while playing (a real one): needs a driver reset (TDR), which an unprivileged test cannot cause; the recovery itself passes simulated (row above)",
             "file deleted or drive removed while playing: the engine holds the file open without delete sharing, so a test cannot delete it; a USB drive pulled by hand",
             "monitor unplugged while fullscreen: needs the cable",
             "sleep and resume, lock and unlock, remote desktop: would interrupt the owner's session")) {

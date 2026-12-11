@@ -561,3 +561,22 @@ the text at the clamped one (rows over headings, a toggle under the wrong sectio
 interface on every notch. The scroll is now clamped first, the wheel does nothing at the ends, and a scroll repaints
 only the sheet. Case 46 turns the wheel at the bottom with a row hovered and requires that row's place to stay put:
 the released build fails it (632 to 440 px), this one passes.
+
+**DEC-056 — After a graphics driver restart the video comes back by itself, where it was.** Until now a lost video
+device (a driver restart, update or GPU fault: AMD's driver updated itself on this PC on 2026-12-10) ended the render
+thread with a notice to reopen the file, and reopening did not help: the video stayed black until MediaForm was
+started again. plans/01-engine.md §5.3 asked for recovery, deferred to M7.6 with a `ponytail:` note. Now the render
+thread notices the loss (Present or ResizeBuffers returning removed or reset, or any failure while
+`GetDeviceRemovedReason` reports one), frees the engine's render context, makes a new device, context and swap
+chain, and hands the swap chain to the interface. A restarting driver refuses a hardware device for a while, so one
+is asked for every 250 ms for 10 s before WARP is accepted. The engine stops the video of the file that plays when
+its context is freed (mpv's `kill_video_async` deselects the track; a file without sound ends and the queue moves
+on), so `set vid` alone would not do for every file. The plan's fallback is taken for all of them instead: the file
+that showed a picture opens again at its place in the queue, at the position the engine gives once the device is
+back (the interface's own position is not polled while the bars are hidden, so it can be minutes old), paused or not
+as it was, with the notice "The graphics driver restarted; playback continues where it was." A failed property
+request now answers with no value (mf-core), so nothing waits on an answer that never comes. A continued file no
+longer shows "Resumed from", and a continue applies only to its own file. The rebuild takes about 50 ms when
+simulated; development instances simulate a loss on request (`lose-device` in the cases): case 49 (playing with the
+bars hidden, paused, and a file without sound in a two-item queue), case 50 (an empty window, then a file). A real
+driver restart stays on the owner's robustness list.

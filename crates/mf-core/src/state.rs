@@ -388,12 +388,14 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
                 {
                     s.position = p.max(0.0);
                 }
-                fx.push(Effect::PropertyReply {
-                    reply: *reply,
-                    name: name.clone(),
-                    value: value.clone(),
-                });
             }
+            // A request the engine could not answer (nothing playing, for one) is answered with no value, so that
+            // whoever asked is not left waiting.
+            fx.push(Effect::PropertyReply {
+                reply: *reply,
+                name: name.clone(),
+                value: if *error >= 0 { value.clone() } else { Node::None },
+            });
         }
         Event::PropertyChange { reply, value, .. } => {
             if let Some(prop) = Prop::from_id(*reply) {
