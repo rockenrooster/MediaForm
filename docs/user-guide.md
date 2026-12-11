@@ -39,9 +39,12 @@ place by itself the next time it plays something.
 
 ## Updates
 
-Each time it starts, MediaForm asks GitHub whether a newer version exists and shows a dot on **More** when one does. Nothing
-is downloaded or installed until you click **Download and install** in Settings; the installer is checked against
-MediaForm's signature before it runs, and playback continues where it was afterwards.
+Each time it starts, MediaForm asks GitHub whether a newer version exists. When one does, a banner under the title bar
+says so: **Install now** downloads it, checks it against MediaForm's signature, closes MediaForm, installs it quietly
+and opens it again where playback was; **Later** hides the banner until the next start; **What's new** opens the
+release notes. During playback the banner shows and hides with the controls. The same update is offered in Settings
+(a dot on **More** points to it), and nothing is downloaded until you choose to install. The check can be turned off
+in Settings.
 
 ## Where things are kept
 
