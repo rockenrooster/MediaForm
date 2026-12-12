@@ -37,8 +37,18 @@ pub struct Ctx<'a> {
     pub banner: Option<&'a Banner>,
     /// The audio view's cover, once taken from the engine (M5.3).
     pub cover: Option<&'a Cover>,
-    /// The photo view (plans/05-photos.md): which photo of how many.
-    pub photo: Option<(usize, usize)>,
+    /// The photo view (plans/05-photos.md): which photo of how many, its zoom and the slideshow.
+    pub photo: Option<PhotoInfo>,
+}
+
+/// What the photo bar shows.
+#[derive(Clone, Copy)]
+pub struct PhotoInfo {
+    pub index: usize,
+    pub count: usize,
+    /// The zoom in percent of actual size; `None` while fitted.
+    pub zoom: Option<u32>,
+    pub slideshow: bool,
 }
 
 /// What the update banner shows (DEC-055): the version, the download's progress once Install now was pressed,
@@ -977,18 +987,29 @@ pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
     }
 }
 
-/// The photo bar (plans/05-photos.md §3.5) in the transport bar's place and button row: previous, "3 of 120" and
-/// next in the centre; full screen and More on the right.
+/// The photo bar (plans/05-photos.md §3.5) in the transport bar's place and button row: zoom out, the zoom level and
+/// zoom in on the left; previous, "3 of 120" and next in the centre; turn, slideshow, full screen and More on the
+/// right. A narrow window drops the zoom group first, then the turn button (the keys still do both).
 fn layout_photo_bar(c: &Ctx, v: &mut Vec<Control>) {
-    let Some((i, n)) = c.photo else { return };
+    let Some(info) = c.photo else { return };
     let bar_top = c.h - c.px(BOTTOM_H);
     let b = c.px(40.0);
     let gap = c.px(4.0);
     let y = bar_top + c.px(36.0) + (c.px(48.0) - b) / 2.0;
     let margin = c.px(16.0);
-    let label = c.px(112.0);
-    let x0 = (c.w - (2.0 * b + 2.0 * gap + label)) / 2.0;
-    v.push(Control::new(Id::Prev, rect(x0, y, b, b), LayerId::Bottom, "Previous (Left)").disabled(i == 0));
+    let label = c.px(96.0);
+    let level_w = c.px(56.0);
+    let centre_w = 2.0 * b + 2.0 * gap + label;
+    let x0 = (c.w - centre_w) / 2.0;
+    let left_w = 2.0 * b + level_w + 2.0 * gap;
+    let right_full = 4.0 * b + 3.0 * gap;
+    let with_zoom =
+        margin + left_w + c.px(8.0) <= x0 && x0 + centre_w + c.px(8.0) <= c.w - margin - right_full;
+    let with_turn = x0 + centre_w + c.px(8.0) <= c.w - margin - right_full;
+    v.push(
+        Control::new(Id::Prev, rect(x0, y, b, b), LayerId::Bottom, "Previous (Left)")
+            .disabled(info.index == 0),
+    );
     v.push(
         Control::new(
             Id::Next,
@@ -996,11 +1017,44 @@ fn layout_photo_bar(c: &Ctx, v: &mut Vec<Control>) {
             LayerId::Bottom,
             "Next (Right)",
         )
-        .disabled(i + 1 >= n),
+        .disabled(info.index + 1 >= info.count),
     );
+    if with_zoom {
+        let mut x = margin;
+        v.push(
+            Control::new(Id::ZoomOut, rect(x, y, b, b), LayerId::Bottom, "Zoom out (-)")
+                .disabled(info.zoom.is_none()),
+        );
+        x += b + gap;
+        v.push(Control::new(
+            Id::ZoomLevel,
+            rect(x, y, level_w, b),
+            LayerId::Bottom,
+            if info.zoom.is_some() {
+                "Fit to window (0)"
+            } else {
+                "Actual size (1)"
+            },
+        ));
+        x += level_w + gap;
+        v.push(Control::new(
+            Id::ZoomIn,
+            rect(x, y, b, b),
+            LayerId::Bottom,
+            "Zoom in (+)",
+        ));
+    }
+    let mut x = c.w - margin - b;
+    v.push(Control::new(
+        Id::More,
+        rect(x, y, b, b),
+        LayerId::Bottom,
+        "Settings",
+    ));
+    x -= b + gap;
     v.push(Control::new(
         Id::Fullscreen,
-        rect(c.w - margin - 2.0 * b - gap, y, b, b),
+        rect(x, y, b, b),
         LayerId::Bottom,
         if c.fullscreen {
             "Exit full screen (F)"
@@ -1008,18 +1062,32 @@ fn layout_photo_bar(c: &Ctx, v: &mut Vec<Control>) {
             "Full screen (F)"
         },
     ));
+    x -= b + gap;
     v.push(Control::new(
-        Id::More,
-        rect(c.w - margin - b, y, b, b),
+        Id::Slideshow,
+        rect(x, y, b, b),
         LayerId::Bottom,
-        "Settings",
+        if info.slideshow {
+            "Stop the slideshow (S)"
+        } else {
+            "Slideshow (S)"
+        },
     ));
+    if with_turn {
+        x -= b + gap;
+        v.push(Control::new(
+            Id::Rotate,
+            rect(x, y, b, b),
+            LayerId::Bottom,
+            "Turn (R)",
+        ));
+    }
 }
 
-/// The photo bar's buttons and the photo's place in the list.
+/// The photo bar's buttons, the photo's place in the list and the zoom level.
 pub fn draw_photo_bar(p: &Painter, c: &Ctx, oy: f32) {
     let o = (0.0, oy);
-    let (Some((i, n)), Some(prev), Some(next)) = (c.photo, c.control(Id::Prev), c.control(Id::Next)) else {
+    let (Some(info), Some(prev), Some(next)) = (c.photo, c.control(Id::Prev), c.control(Id::Next)) else {
         return;
     };
     let gap = c.px(4.0);
@@ -1030,7 +1098,7 @@ pub fn draw_photo_bar(p: &Painter, c: &Ctx, oy: f32) {
         height(&prev.rect),
     );
     p.text(
-        &format!("{} of {}", i + 1, n),
+        &format!("{} of {}", info.index + 1, info.count),
         &c.f.body_strong,
         r,
         tokens::TEXT,
@@ -1040,9 +1108,33 @@ pub fn draw_photo_bar(p: &Painter, c: &Ctx, oy: f32) {
         let g = match ctl.id {
             Id::Prev => glyph::PREV,
             Id::Next => glyph::NEXT,
+            Id::ZoomOut => glyph::ZOOM_OUT,
+            Id::ZoomIn => glyph::ZOOM_IN,
+            Id::Rotate => glyph::ROTATE,
+            Id::Slideshow if info.slideshow => glyph::PAUSE,
+            Id::Slideshow => glyph::SLIDESHOW,
             Id::Fullscreen if c.fullscreen => glyph::EXIT_FULLSCREEN,
             Id::Fullscreen => glyph::FULLSCREEN,
             Id::More => glyph::MORE,
+            Id::ZoomLevel => {
+                let r = offset(&ctl.rect, -o.0, -o.1);
+                if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
+                    p.fill_round(r, c.px(4.0), fill);
+                }
+                let text = match info.zoom {
+                    Some(z) => format!("{z}%"),
+                    None => "Fit".to_string(),
+                };
+                p.text(
+                    &text,
+                    &c.f.body_strong,
+                    r,
+                    tokens::TEXT,
+                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                );
+                focus_ring(p, c, ctl, o, c.px(4.0));
+                continue;
+            }
             _ => continue,
         };
         draw_icon_button(p, c, ctl, o, g, c.f, 16);

@@ -3,8 +3,8 @@
   { "key": "Space" }, { "wait": { "paused": true } },
   { "key": "Ctrl+Comma" }, { "wait": { "sheet": "Settings" } },
   { "wheel": "sheetclose", "delta": -1200 }, { "wheel": "sheetclose", "delta": -1200 }, { "wheel": "sheetclose", "delta": -1200 },
-  { "move": "sheetrow20" }, { "wait": { "hover": "sheetrow20" } }, { "sleep": 300 }, { "remember": ["controls.sheetrow20.y"] },
-  { "wheel": "sheetrow20", "delta": -480 }, { "sleep": 100 }, { "wheel": "sheetrow20", "delta": -480 }, { "expect": { "controls.sheetrow20.y": { "eq_saved": "controls.sheetrow20.y" }, "hover": "sheetrow20" } }, { "shot": "overscrolled-bottom", "settle": 150 },
+  { "move": "sheetrow22" }, { "wait": { "hover": "sheetrow22" } }, { "sleep": 300 }, { "remember": ["controls.sheetrow22.y"] },
+  { "wheel": "sheetrow22", "delta": -480 }, { "sleep": 100 }, { "wheel": "sheetrow22", "delta": -480 }, { "expect": { "controls.sheetrow22.y": { "eq_saved": "controls.sheetrow22.y" }, "hover": "sheetrow22" } }, { "shot": "overscrolled-bottom", "settle": 150 },
   { "wheel": "sheetclose", "delta": 2400 }, { "wheel": "sheetclose", "delta": 2400 },
   { "move": "sheetrow1" }, { "wait": { "hover": "sheetrow1" } }, { "shot": "overscrolled-top", "settle": 400 }
 ] }

@@ -538,10 +538,46 @@ pub struct PhotoView {
     pub held_max_gap_ms: f32,
     /// When the first photo appeared, in milliseconds since the process started (G9.2).
     pub first_shown_ms: Option<f32>,
+    /// The view's own quarter turns, zoom (screen pixels per photo pixel; `None` fits) and pan (the picture's centre
+    /// from the window's, in screen pixels). Never written to the file; a new photo starts fitted and upright.
+    pub rotation: u8,
+    pub zoom: Option<f32>,
+    pub pan: (f32, f32),
+    pub slideshow: bool,
 }
 
 /// The fastest a held arrow steps (the owner's cap, 20 a second).
 pub const STEP_EVERY: Duration = Duration::from_millis(50);
+
+/// The most a photo is zoomed: 800 %.
+pub const MAX_ZOOM: f32 = 8.0;
+
+/// Where the layer's picture (`lw`×`lh` pixels) goes on screen: scaled by `s` screen pixels per picture pixel, turned
+/// `r` quarters clockwise about its centre, its centre at (`tx`, `ty`). Row vectors, as composition uses them.
+pub fn placement(
+    lw: f32,
+    lh: f32,
+    s: f32,
+    r: u8,
+    tx: f32,
+    ty: f32,
+) -> windows::Foundation::Numerics::Matrix3x2 {
+    let (hw, hh) = (lw / 2.0, lh / 2.0);
+    let (m11, m12, m21, m22, m31, m32) = match r % 4 {
+        0 => (s, 0.0, 0.0, s, tx - s * hw, ty - s * hh),
+        1 => (0.0, s, -s, 0.0, tx + s * hh, ty - s * hw),
+        2 => (-s, 0.0, 0.0, -s, tx + s * hw, ty + s * hh),
+        _ => (0.0, -s, s, 0.0, tx - s * hh, ty + s * hw),
+    };
+    windows::Foundation::Numerics::Matrix3x2 {
+        m11,
+        m12,
+        m21,
+        m22,
+        m31,
+        m32,
+    }
+}
 
 impl PhotoView {
     pub fn new(list: Vec<String>, index: usize, box_bytes: usize) -> PhotoView {
@@ -569,6 +605,10 @@ impl PhotoView {
             last_shown_at: None,
             held_max_gap_ms: 0.0,
             first_shown_ms: None,
+            rotation: 0,
+            zoom: None,
+            pan: (0.0, 0.0),
+            slideshow: false,
         }
     }
 
@@ -667,7 +707,9 @@ impl PhotoView {
 
     /// What the pool should decode now (§3.3), most wanted first: the current photo, then ahead in the direction of
     /// travel and one behind. While an arrow is held, quick pictures for the photos ahead.
-    pub fn jobs(&self, bw: u32, bh: u32) -> Vec<Job> {
+    /// `win`: the window's box for every photo; `cur`: the current photo's own (`current_box`: turned or zoomed).
+    pub fn jobs(&self, win: (u32, u32), cur: (u32, u32)) -> Vec<Job> {
+        let (bw, bh) = win;
         let n = self.list.len();
         if n == 0 {
             return Vec::new();
@@ -679,7 +721,7 @@ impl PhotoView {
         // The sharp picture of the current photo goes alone first: the codec takes waiting pictures in no particular
         // order, so neighbours asked for at the same time could each go first (about 240 ms each for HEIC).
         let serial = serial_codec(self.path());
-        let current_sharp = self.has(self.path(), Quality::Full, bw, bh);
+        let current_sharp = self.has(self.path(), Quality::Full, cur.0, cur.1);
         let ahead = match (held, serial) {
             (true, false) => 8,
             (true, true) => 1,
@@ -700,6 +742,7 @@ impl PhotoView {
             .into_iter()
             .filter_map(|i| {
                 let path = &self.list[i];
+                let (bw, bh) = if i == self.index { cur } else { (bw, bh) };
                 let skip = self.errors.iter().any(|(p, _)| p == path)
                     || self.has(path, q, bw, bh)
                     // A held arrow does not need a quick picture of a photo that has any picture.
@@ -723,6 +766,9 @@ impl PhotoView {
         }
         self.dir = if to > self.index { 1 } else { -1 };
         self.index = to;
+        self.rotation = 0;
+        self.zoom = None;
+        self.pan = (0.0, 0.0);
         self.steps += 1;
         self.last_step = Some(Instant::now());
         self.stepped_at = Some(Instant::now());
@@ -748,6 +794,108 @@ impl PhotoView {
         };
         self.next_due = Some(base + STEP_EVERY);
         self.step(d)
+    }
+
+    /// The current photo's size as shown: EXIF-turned, then the view's quarter turns (from the picture on the layer).
+    pub fn shown_dims(&self) -> Option<(f32, f32)> {
+        let p = self.on_layer.as_ref()?;
+        let (w, h) = (p.src_w as f32, p.src_h as f32);
+        Some(if self.rotation % 2 == 1 { (h, w) } else { (w, h) })
+    }
+
+    /// The scale that fits the photo in a `cw`×`ch` window, never above actual size.
+    pub fn fit_scale(&self, cw: f32, ch: f32) -> f32 {
+        match self.shown_dims() {
+            Some((w, h)) if w > 0.0 && h > 0.0 => (cw / w).min(ch / h).min(1.0),
+            _ => 1.0,
+        }
+    }
+
+    /// Screen pixels per photo pixel now.
+    pub fn scale(&self, cw: f32, ch: f32) -> f32 {
+        self.zoom.unwrap_or_else(|| self.fit_scale(cw, ch))
+    }
+
+    /// Zooms by `factor` keeping the photo's point under (`ax`, `ay`) where it is (§1); at or below the fit it fits
+    /// again, and it stops at 800 %.
+    pub fn zoom_about(&mut self, factor: f32, ax: f32, ay: f32, cw: f32, ch: f32) {
+        if self.on_layer.is_none() {
+            return;
+        }
+        let fit = self.fit_scale(cw, ch);
+        let old = self.scale(cw, ch);
+        let new = (old * factor).clamp(fit, MAX_ZOOM.max(fit));
+        if new <= fit * 1.0001 {
+            self.zoom = None;
+            self.pan = (0.0, 0.0);
+            return;
+        }
+        // The photo's point under the pointer, from its centre in photo pixels, stays under the pointer.
+        let (cx, cy) = (cw / 2.0 + self.pan.0, ch / 2.0 + self.pan.1);
+        let (vx, vy) = ((ax - cx) / old, (ay - cy) / old);
+        self.pan = (ax - cw / 2.0 - vx * new, ay - ch / 2.0 - vy * new);
+        self.zoom = Some(new);
+        self.clamp_pan(cw, ch);
+    }
+
+    /// Fits (`None`) or shows at `z` about the window's centre.
+    pub fn zoom_to(&mut self, z: Option<f32>, cw: f32, ch: f32) {
+        match z {
+            None => {
+                self.zoom = None;
+                self.pan = (0.0, 0.0);
+            }
+            Some(z) => {
+                let old = self.scale(cw, ch);
+                self.zoom_about(z / old, cw / 2.0, ch / 2.0, cw, ch);
+            }
+        }
+    }
+
+    /// Moves a zoomed photo; it never leaves a gap at an edge it could cover.
+    pub fn pan_by(&mut self, dx: f32, dy: f32, cw: f32, ch: f32) {
+        if self.zoom.is_none() {
+            return;
+        }
+        self.pan = (self.pan.0 + dx, self.pan.1 + dy);
+        self.clamp_pan(cw, ch);
+    }
+
+    fn clamp_pan(&mut self, cw: f32, ch: f32) {
+        let Some((w, h)) = self.shown_dims() else { return };
+        let z = self.scale(cw, ch);
+        let (mx, my) = (((w * z - cw) / 2.0).max(0.0), ((h * z - ch) / 2.0).max(0.0));
+        self.pan = (self.pan.0.clamp(-mx, mx), self.pan.1.clamp(-my, my));
+    }
+
+    /// Turns the view a quarter (`by` 1 clockwise, -1 back); it fits again.
+    pub fn rotate(&mut self, by: i32) {
+        self.rotation = (self.rotation as i32 + by).rem_euclid(4) as u8;
+        self.zoom = None;
+        self.pan = (0.0, 0.0);
+    }
+
+    /// The box the current photo is decoded for: the window (its sides swapped when the view is turned a quarter),
+    /// or, zoomed in beyond what the window's picture holds, the photo at the zoom (at most its full size).
+    pub fn current_box(&self, cw: u32, ch: u32) -> (u32, u32) {
+        let window = if self.rotation % 2 == 1 {
+            (ch, cw)
+        } else {
+            (cw, ch)
+        };
+        let (Some(z), Some(p)) = (self.zoom, self.on_layer.as_ref()) else {
+            return window;
+        };
+        let zc = z.min(1.0);
+        let want = (
+            (p.src_w as f32 * zc).ceil() as u32,
+            (p.src_h as f32 * zc).ceil() as u32,
+        );
+        if want.0 <= window.0 && want.1 <= window.1 {
+            window
+        } else {
+            want
+        }
     }
 
     /// How long until a held arrow's next step is due, when the next photo is ready and only time stands between.
@@ -803,7 +951,11 @@ mod tests {
     fn jobs_go_ahead_in_the_direction_of_travel_and_skip_what_is_held() {
         let list: Vec<String> = (0..10).map(|i| format!("p{i}.jpg")).collect();
         let mut v = PhotoView::new(list, 5, 0);
-        let order: Vec<String> = v.jobs(100, 100).into_iter().map(|j| j.path).collect();
+        let order: Vec<String> = v
+            .jobs((100, 100), (100, 100))
+            .into_iter()
+            .map(|j| j.path)
+            .collect();
         assert_eq!(
             order,
             ["p5.jpg", "p6.jpg", "p7.jpg", "p8.jpg", "p9.jpg", "p4.jpg"]
@@ -811,13 +963,13 @@ mod tests {
         v.take(vec![done("p5.jpg", Quality::Full, 100, 66)]);
         assert!(v.ready(5));
         assert!(!v.ready(6));
-        assert_eq!(v.jobs(100, 100)[0].path, "p6.jpg");
+        assert_eq!(v.jobs((100, 100), (100, 100))[0].path, "p6.jpg");
         // Backwards and held: quick pictures ahead, nothing behind, the current one already has a picture.
         v.step(-1);
         v.step(1);
         v.step(-1);
         v.held = Some(-1);
-        let jobs = v.jobs(100, 100);
+        let jobs = v.jobs((100, 100), (100, 100));
         assert!(jobs.iter().all(|j| j.quality == Quality::Quick));
         assert_eq!(jobs[0].path, "p4.jpg");
         assert_eq!(jobs.last().map(|j| j.path.as_str()), Some("p0.jpg"));
@@ -853,6 +1005,67 @@ mod tests {
         assert!(v.step_held(1));
         assert_eq!(v.may_step_held(), None);
         assert_eq!(v.held_wait(), None);
+    }
+
+    fn apply(m: &windows::Foundation::Numerics::Matrix3x2, x: f32, y: f32) -> (f32, f32) {
+        (x * m.m11 + y * m.m21 + m.m31, x * m.m12 + y * m.m22 + m.m32)
+    }
+
+    #[test]
+    fn placement_turns_about_the_centre() {
+        // A 200x100 picture at half size, centred at (500, 300).
+        let m = placement(200.0, 100.0, 0.5, 0, 500.0, 300.0);
+        assert_eq!(apply(&m, 0.0, 0.0), (450.0, 275.0));
+        assert_eq!(apply(&m, 100.0, 50.0), (500.0, 300.0));
+        // A quarter clockwise: the top-left corner goes to the top-right.
+        let m = placement(200.0, 100.0, 1.0, 1, 500.0, 300.0);
+        assert_eq!(apply(&m, 100.0, 50.0), (500.0, 300.0));
+        assert_eq!(apply(&m, 0.0, 0.0), (550.0, 200.0));
+        assert_eq!(apply(&m, 200.0, 0.0), (550.0, 400.0));
+        let m = placement(200.0, 100.0, 1.0, 2, 500.0, 300.0);
+        assert_eq!(apply(&m, 0.0, 0.0), (600.0, 350.0));
+        let m = placement(200.0, 100.0, 1.0, 3, 500.0, 300.0);
+        assert_eq!(apply(&m, 0.0, 0.0), (450.0, 400.0));
+    }
+
+    #[test]
+    fn zoom_keeps_the_point_under_the_pointer_and_pan_stays_inside() {
+        let mut v = PhotoView::new(vec!["p.jpg".into()], 0, 0);
+        v.on_layer = Some(Arc::new(Picture {
+            w: 1,
+            h: 1,
+            bgra: vec![0; 4],
+            src_w: 4000,
+            src_h: 2000,
+            decode_ms: 0.0,
+        }));
+        let (cw, ch) = (1000.0, 1000.0);
+        assert_eq!(v.fit_scale(cw, ch), 0.25);
+        // The photo pixel under (750, 500) before and after.
+        let under = |v: &PhotoView, x: f32, y: f32| {
+            let s = v.scale(cw, ch);
+            ((x - cw / 2.0 - v.pan.0) / s, (y - ch / 2.0 - v.pan.1) / s)
+        };
+        let before = under(&v, 750.0, 500.0);
+        v.zoom_about(2.0, 750.0, 500.0, cw, ch);
+        assert_eq!(v.zoom, Some(0.5));
+        let after = under(&v, 750.0, 500.0);
+        assert!((before.0 - after.0).abs() < 0.01 && (before.1 - after.1).abs() < 0.01);
+        // 2000 x 1000 on screen in a 1000 x 1000 window: across it pans 500 either way, down not at all.
+        v.pan_by(-5000.0, 300.0, cw, ch);
+        assert_eq!(v.pan, (-500.0, 0.0));
+        v.zoom_about(100.0, 500.0, 500.0, cw, ch);
+        assert_eq!(v.zoom, Some(MAX_ZOOM));
+        v.zoom_about(0.001, 500.0, 500.0, cw, ch);
+        assert_eq!((v.zoom, v.pan), (None, (0.0, 0.0)));
+        // Turned a quarter, the tall photo fits by its height.
+        v.rotate(1);
+        assert_eq!(v.fit_scale(cw, ch), 0.25);
+        assert_eq!(v.current_box(1920, 1080), (1080, 1920));
+        v.zoom_to(Some(1.0), cw, ch);
+        assert_eq!(v.current_box(1920, 1080), (4000, 2000));
+        v.rotate(-1);
+        assert_eq!((v.rotation, v.zoom), (0, None));
     }
 
     #[test]

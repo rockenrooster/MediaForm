@@ -48,6 +48,8 @@ pub struct Settings {
     pub mini_placement: Option<Placement>,
     /// Most recent first.
     pub recent: Vec<String>,
+    /// The photo slideshow's seconds per photo (plans/05-photos.md §1): 2, 4, 8 or 15.
+    pub slideshow_seconds: u32,
 }
 
 impl Default for Settings {
@@ -70,6 +72,7 @@ impl Default for Settings {
             placement: None,
             mini_placement: None,
             recent: Vec::new(),
+            slideshow_seconds: 4,
         }
     }
 }

@@ -44,3 +44,7 @@ pub const TIMER_LEAVE: usize = 12;
 pub const TIMER_DOWNLOAD: usize = 13;
 /// A held arrow in the photo view steps when its next step is due (plans/05-photos.md §3.3).
 pub const TIMER_PHOTO_STEP: usize = 14;
+/// The zoom has rested for 150 ms: decode the photo sharp for it.
+pub const TIMER_PHOTO_ZOOM: usize = 15;
+/// The slideshow's next photo.
+pub const TIMER_SLIDESHOW: usize = 16;

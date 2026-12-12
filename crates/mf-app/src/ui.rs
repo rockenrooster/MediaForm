@@ -82,6 +82,10 @@ pub mod glyph {
     pub const PLAYING: char = '\u{E768}';
     pub const REMOVE: char = '\u{E711}';
     pub const SPEED: char = '\u{EC4A}';
+    pub const ZOOM_OUT: char = '\u{E71F}';
+    pub const ZOOM_IN: char = '\u{E8A3}';
+    pub const ROTATE: char = '\u{E7AD}';
+    pub const SLIDESHOW: char = '\u{E786}';
 }
 
 pub struct Metrics {
@@ -228,6 +232,13 @@ pub enum Id {
     BannerInstall,
     BannerLater,
     BannerNotes,
+    /// The photo bar (plans/05-photos.md §3.5): zoom out, the zoom level (click: fit or actual size), zoom in, turn,
+    /// slideshow.
+    ZoomOut,
+    ZoomLevel,
+    ZoomIn,
+    Rotate,
+    Slideshow,
 }
 
 impl Id {
@@ -441,6 +452,8 @@ pub enum SettingKey {
     Licences,
     CopyDetails,
     OpenLogs,
+    /// The slideshow's seconds per photo: 2, 4, 8, 15 in turn.
+    SlideshowInterval,
     None,
 }
 
@@ -454,6 +467,11 @@ pub enum Drag {
     Picture {
         x: i32,
         y: i32,
+    },
+    /// Panning a zoomed photo; the last pointer position.
+    Pan {
+        x: f32,
+        y: f32,
     },
 }
 

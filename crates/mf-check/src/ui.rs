@@ -355,6 +355,8 @@ fn vk_of(name: &str) -> Option<u16> {
         "comma" | "," => 0xBC,
         "period" | "." => 0xBE,
         "[" => 0xDB,
+        "minus" | "-" => 0xBD,
+        "plus" | "=" => 0xBB,
         "]" => 0xDD,
         "f10" => 0x79,
         "f11" => 0x7A,

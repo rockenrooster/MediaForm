@@ -17,7 +17,8 @@ a movie almost)". It replaces the version-1 rule that images open only when drop
   shown when its decode is ready in time; the picture never waits for a slow one (§3.3).
 - **Zoom, pan, rotate, slideshow.** Wheel and Ctrl+wheel zoom about the pointer, `+`/`-` zoom about the centre, `0`
   fits, `1` shows actual pixels; dragging pans when zoomed; `R`/`Shift+R` turn the view a quarter (the file is never
-  changed); `S` (or the bar's button) runs a slideshow at the interval set in Settings (default 4 s), `Space` pauses it.
+  changed); `S`, `Space` or the bar's button start and stop a slideshow (2, 4, 8 or 15 s a photo in Settings, default
+  4; the first photo again after the last; the screen stays on), and Esc ends it and full screen in one press.
 - **HEIC (iPhone photos), WebP, AVIF, camera RAW** through the decoders Windows has (§4). A photo whose decoder is
   missing gets one plain sentence naming what to install, with a link to it.
 
@@ -84,8 +85,8 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
 - The photo bar replaces the transport bar: previous, next, "3 of 120" and the file name; zoom out, the zoom
   percentage (click: fit), zoom in; rotate; slideshow; fullscreen; More (Settings). Same tokens, sizes, hover and
   pressed states as the transport bar; it hides like the video bars.
-- Keys (§1) plus PageUp/PageDown (previous/next even when zoomed), Left/Right pan when zoomed in, F/F11/double-click
-  fullscreen, Esc leaves fullscreen or stops the slideshow.
+- Keys (§1) plus PageUp/PageDown (previous/next even when zoomed), the arrows pan a tenth of the window when zoomed
+  in, F/F11/double-click fullscreen. A narrow window drops the zoom group, then the turn button, from the bar.
 - The title bar shows the file name; the taskbar and media overlay show nothing for photos (no playback).
 - Settings gains "Slideshow interval" (2, 4, 8, 15 s).
 

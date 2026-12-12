@@ -274,7 +274,12 @@ macro_rules! ctx {
                     $s.loadfile_at.is_some(),
                     $s.failed.is_some(),
                 ),
-            photo: $s.photo.as_ref().map(|v| (v.index, v.list.len())),
+            photo: $s.photo.as_ref().map(|v| views::PhotoInfo {
+                index: v.index,
+                count: v.list.len(),
+                zoom: v.zoom.map(|z| (z * 100.0).round() as u32),
+                slideshow: v.slideshow,
+            }),
             update_dot: $s.update_dot,
             banner: $s.banner.as_ref(),
             cover: $s.cover.as_ref(),
@@ -2465,6 +2470,12 @@ impl App {
                 key: SettingKey::SingleWindow,
                 on: s.single_window,
             },
+            SettingRow::Section("Photos"),
+            SettingRow::Choice {
+                label: "Slideshow: next photo every",
+                value: format!("{} seconds", s.slideshow_seconds),
+                key: SettingKey::SlideshowInterval,
+            },
             SettingRow::Section("Subtitles"),
             SettingRow::Toggle {
                 label: "Load subtitle files named like the video",
@@ -2706,6 +2717,22 @@ impl App {
             }
             SettingKey::Defaults => crate::platform::open_default_apps(),
             SettingKey::OpenLogs => crate::platform::open_folder(&self.paths.logs()),
+            SettingKey::SlideshowInterval => {
+                self.settings.slideshow_seconds = match self.settings.slideshow_seconds {
+                    0..=2 => 4,
+                    3..=4 => 8,
+                    5..=8 => 15,
+                    _ => 2,
+                };
+                self.settings_dirty = true;
+                self.save_settings();
+                // A running slideshow takes the new pace at once.
+                if self.photo.as_ref().is_some_and(|v| v.slideshow) {
+                    let ms = self.settings.slideshow_seconds * 1000;
+                    // SAFETY: restarting our own timer.
+                    unsafe { SetTimer(Some(self.hwnd), msg::TIMER_SLIDESHOW, ms, None) };
+                }
+            }
             SettingKey::CopyDetails => {
                 let text = format!(
                     "MediaForm {}\r\nEngine: {}\r\nWindows build: {}\r\nVideo decoding: {}\r\n",
@@ -2861,15 +2888,15 @@ impl App {
     fn photo_requests(&mut self) {
         let (bw, bh) = self.size;
         if let (Some(v), Some(pool)) = (self.photo.as_ref(), self.photo_pool.as_ref()) {
-            pool.want(v.jobs(bw, bh));
+            pool.want(v.jobs((bw, bh), v.current_box(bw, bh)));
         }
     }
 
     /// Puts the best picture of the current photo on the layer (§3.4): full for this window, else full for another
     /// size, else quick; the photo's error sentence if it has one; else the last picture stays until one comes.
     fn show_photo(&mut self) {
-        let (bw, bh) = self.size;
         let Some(v) = self.photo.as_mut() else { return };
+        let (bw, bh) = v.current_box(self.size.0, self.size.1);
         let i = v.index;
         let next = match v.best(i, bw, bh) {
             Some((q, pic)) => Some((Some(q), pic.w, pic.h, Some(pic))),
@@ -2936,8 +2963,9 @@ impl App {
         self.place_photo();
     }
 
-    /// Places the picture: centred, fitted to the window (never larger than the photo itself), scaled up by the
-    /// compositor when the picture was decoded smaller (a quick one, or for a smaller window).
+    /// Places the picture (§3.4): fitted to the window (never above actual size) unless zoomed, turned by the view,
+    /// panned; the compositor scales it, so a picture decoded smaller (quick, or for a smaller window) fills the same
+    /// place. The error sentence is drawn at the window's size and stays where it is.
     fn place_photo(&mut self) {
         let Some(v) = self.photo.as_ref() else { return };
         let (cw, ch) = (self.size.0 as f32, self.size.1 as f32);
@@ -2945,26 +2973,20 @@ impl App {
         if lw <= 0.0 || lh <= 0.0 {
             return;
         }
-        let s = match &v.on_layer {
+        let m = match &v.on_layer {
             Some(p) => {
-                let (dw, dh) = crate::photos::fit(p.src_w, p.src_h, self.size.0, self.size.1);
-                (dw as f32 / lw).min(dh as f32 / lh)
+                // Screen pixels per photo pixel, then per pixel of the decoded picture.
+                let z = v.scale(cw, ch);
+                let s = z * p.src_w as f32 / lw;
+                let (mut tx, mut ty) = (cw / 2.0 + v.pan.0, ch / 2.0 + v.pan.1);
+                // Whole pixels at 1:1 upright, so the picture stays sharp.
+                if (s - 1.0).abs() < 0.001 && v.rotation == 0 {
+                    tx = (tx - lw / 2.0).round() + lw / 2.0;
+                    ty = (ty - lh / 2.0).round() + lh / 2.0;
+                }
+                crate::photos::placement(lw, lh, s, v.rotation, tx, ty)
             }
-            None => 1.0,
-        };
-        // Whole pixels at 1:1, so the picture stays sharp.
-        let (mut ox, mut oy) = ((cw - lw * s) / 2.0, (ch - lh * s) / 2.0);
-        if (s - 1.0).abs() < 0.001 {
-            ox = ox.round();
-            oy = oy.round();
-        }
-        let m = windows::Foundation::Numerics::Matrix3x2 {
-            m11: s,
-            m12: 0.0,
-            m21: 0.0,
-            m22: s,
-            m31: ox,
-            m32: oy,
+            None => crate::photos::placement(lw, lh, 1.0, 0, lw / 2.0, lh / 2.0),
         };
         // SAFETY: composition call on the UI thread.
         unsafe {
@@ -3041,6 +3063,100 @@ impl App {
                 self.show_photo();
             }
         }
+    }
+
+    /// The view's zoom, turn or pan changed (§1): placed at once by the compositor; once the zoom has rested for
+    /// 150 ms the photo is decoded sharp for it; the bar shows the new zoom level.
+    fn photo_view_changed(&mut self, zoomed: bool) {
+        self.place_photo();
+        if zoomed {
+            // SAFETY: a one-shot timer on our own window (restarted by each change).
+            unsafe { SetTimer(Some(self.hwnd), msg::TIMER_PHOTO_ZOOM, 150, None) };
+        } else {
+            self.photo_requests();
+            self.show_photo();
+        }
+        let c = ctx!(self);
+        self.controls = views::layout(&c);
+        self.layers.bottom.dirty = true;
+    }
+
+    /// Zooms by `factor` about a window point (the pointer), or about the centre.
+    fn photo_zoom(&mut self, factor: f32, about: Option<(f32, f32)>) {
+        let (cw, ch) = (self.size.0 as f32, self.size.1 as f32);
+        let (ax, ay) = about.unwrap_or((cw / 2.0, ch / 2.0));
+        if let Some(v) = self.photo.as_mut() {
+            v.zoom_about(factor, ax, ay, cw, ch);
+            self.photo_view_changed(true);
+        }
+    }
+
+    /// Fits (`None`) or shows the photo at `z` (1.0: actual size).
+    fn photo_zoom_to(&mut self, z: Option<f32>) {
+        let (cw, ch) = (self.size.0 as f32, self.size.1 as f32);
+        if let Some(v) = self.photo.as_mut() {
+            v.zoom_to(z, cw, ch);
+            self.photo_view_changed(true);
+        }
+    }
+
+    fn photo_rotate(&mut self, by: i32) {
+        if let Some(v) = self.photo.as_mut() {
+            v.rotate(by);
+            // Turned a quarter, the photo is decoded for the window's sides swapped.
+            self.photo_view_changed(false);
+        }
+    }
+
+    fn photo_pan(&mut self, dx: f32, dy: f32) {
+        let (cw, ch) = (self.size.0 as f32, self.size.1 as f32);
+        if let Some(v) = self.photo.as_mut() {
+            v.pan_by(dx, dy, cw, ch);
+            self.place_photo();
+        }
+    }
+
+    /// Starts or stops the slideshow (§1): the next photo every `slideshow_seconds`, from the first again after the
+    /// last; the screen stays on while it runs.
+    fn photo_slideshow(&mut self, on: bool) {
+        let Some(v) = self.photo.as_mut() else { return };
+        if v.slideshow == on {
+            return;
+        }
+        v.slideshow = on;
+        let ms = self.settings.slideshow_seconds.clamp(1, 60) * 1000;
+        // SAFETY: our own window's timer.
+        unsafe {
+            if on {
+                SetTimer(Some(self.hwnd), msg::TIMER_SLIDESHOW, ms, None);
+            } else {
+                let _ = KillTimer(Some(self.hwnd), msg::TIMER_SLIDESHOW);
+            }
+        }
+        self.sync_shell();
+        let c = ctx!(self);
+        self.controls = views::layout(&c);
+        self.layers.bottom.dirty = true;
+    }
+
+    /// The slideshow's next photo, or the first after the last.
+    fn slideshow_tick(&mut self) {
+        let Some(v) = self.photo.as_mut() else {
+            // SAFETY: stopping our own timer.
+            let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_SLIDESHOW) };
+            return;
+        };
+        let moved = if v.index + 1 >= v.list.len() {
+            v.step(-(v.list.len() as i64))
+        } else {
+            v.step(1)
+        };
+        if moved {
+            v.dir = 1;
+            self.show_photo();
+            self.photo_moved();
+        }
+        self.photo_requests();
     }
 
     /// The photo changed: title, the bar's counter and its buttons' states, without redrawing everything.
@@ -3166,7 +3282,12 @@ impl App {
         if let Some(t) = self.taskbar.as_mut() {
             t.update(self.hwnd, playing);
         }
-        let keep = mf_core::power::keep_awake(self.state.phase, self.state.kind, self.minimized);
+        let keep = if self.photo.as_ref().is_some_and(|v| v.slideshow) && !self.minimized {
+            // A slideshow keeps the screen on like a film.
+            mf_core::power::Keep::Display
+        } else {
+            mf_core::power::keep_awake(self.state.phase, self.state.kind, self.minimized)
+        };
         if keep != self.keep {
             use windows::Win32::System::Power::{
                 ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
@@ -3471,6 +3592,10 @@ impl App {
                 let v = views::volume_at(&c, x);
                 self.run(Cmd::Volume(v));
             }
+            Some(Drag::Pan { x: x0, y: y0 }) => {
+                self.photo_pan(x - x0, y - y0);
+                self.ix.drag = Some(Drag::Pan { x, y });
+            }
             Some(Drag::Picture { x: x0, y: y0 }) => {
                 let dist = (x as i32 - x0).abs().max((y as i32 - y0).abs());
                 if dist > self.px(4.0) as i32 && self.mode != Mode::Fullscreen {
@@ -3649,9 +3774,14 @@ impl App {
                     self.ix.sheet = None;
                     self.relayout();
                 } else if !self.inside_panel(x, y) && !self.in_bars(y) {
-                    self.ix.drag = Some(Drag::Picture {
-                        x: x as i32,
-                        y: y as i32,
+                    // A zoomed photo is dragged around; otherwise the picture drags the window.
+                    self.ix.drag = Some(if self.photo.as_ref().is_some_and(|v| v.zoom.is_some()) {
+                        Drag::Pan { x, y }
+                    } else {
+                        Drag::Picture {
+                            x: x as i32,
+                            y: y as i32,
+                        }
                     });
                 }
             }
@@ -3675,6 +3805,10 @@ impl App {
             }
             Some(Drag::Volume) => {
                 self.save_settings();
+                self.mark_ui();
+                return;
+            }
+            Some(Drag::Pan { .. }) => {
                 self.mark_ui();
                 return;
             }
@@ -3716,6 +3850,18 @@ impl App {
             Id::Mini | Id::MiniBack => self.run(Cmd::ToggleMini),
             Id::Fullscreen => self.run(Cmd::ToggleFullscreen),
             Id::More => self.run(Cmd::Flyout(FlyoutKind::More)),
+            Id::ZoomOut => self.photo_zoom(0.8, None),
+            Id::ZoomIn => self.photo_zoom(1.25, None),
+            Id::ZoomLevel => {
+                // Fitted: actual size; zoomed: fitted again.
+                let zoomed = self.photo.as_ref().is_some_and(|v| v.zoom.is_some());
+                self.photo_zoom_to(if zoomed { None } else { Some(1.0) });
+            }
+            Id::Rotate => self.photo_rotate(1),
+            Id::Slideshow => {
+                let on = self.photo.as_ref().is_some_and(|v| v.slideshow);
+                self.photo_slideshow(!on);
+            }
             Id::TimeRight => {
                 self.settings.show_remaining = !self.settings.show_remaining;
                 self.settings_dirty = true;
@@ -3883,6 +4029,13 @@ impl App {
                 return;
             }
         }
+        // The photo view: the wheel zooms about the pointer, a quarter per notch (plans/05-photos.md §1).
+        if self.photo.is_some() {
+            if !horizontal && self.ix.flyout.is_none() {
+                self.photo_zoom(1.25f32.powf(steps as f32), Some((x, y)));
+            }
+            return;
+        }
         if horizontal {
             self.run(Cmd::SeekBy(steps * 5.0));
         } else if shift {
@@ -3922,7 +4075,22 @@ impl App {
         }
         // The photo view's keys (plans/05-photos.md §1, §3.5); the rest fall through, and media-only commands are
         // ignored there (`run`).
-        if self.photo.is_some() && !ctrl {
+        if let Some(v) = self.photo.as_ref().filter(|_| !ctrl) {
+            let zoomed = v.zoom.is_some();
+            let slideshow = v.slideshow;
+            let is = |c: u8| vk == c as u16;
+            // Zoomed in, the arrows pan by a tenth of the window; Page Up/Down still move through the photos.
+            if zoomed && matches!(k, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+                let (dx, dy) = (self.size.0 as f32 / 10.0, self.size.1 as f32 / 10.0);
+                let (x, y) = match k {
+                    VK_LEFT => (dx, 0.0),
+                    VK_RIGHT => (-dx, 0.0),
+                    VK_UP => (0.0, dy),
+                    _ => (0.0, -dy),
+                };
+                self.photo_pan(x, y);
+                return true;
+            }
             let by = match k {
                 VK_LEFT | VK_PRIOR | VK_MEDIA_PREV_TRACK => Some(-1),
                 VK_RIGHT | VK_NEXT | VK_MEDIA_NEXT_TRACK => Some(1),
@@ -3932,7 +4100,56 @@ impl App {
             };
             if let Some(by) = by {
                 let repeat = std::mem::take(&mut self.key_repeat);
+                self.photo_slideshow(false);
                 self.photo_key(by, repeat);
+                return true;
+            }
+            let handled = match k {
+                VK_OEM_PLUS | VK_ADD => {
+                    self.photo_zoom(1.25, None);
+                    true
+                }
+                VK_OEM_MINUS | VK_SUBTRACT => {
+                    self.photo_zoom(0.8, None);
+                    true
+                }
+                VK_NUMPAD0 => {
+                    self.photo_zoom_to(None);
+                    true
+                }
+                VK_NUMPAD1 => {
+                    self.photo_zoom_to(Some(1.0));
+                    true
+                }
+                _ if is(b'0') => {
+                    self.photo_zoom_to(None);
+                    true
+                }
+                _ if is(b'1') => {
+                    self.photo_zoom_to(Some(1.0));
+                    true
+                }
+                _ if is(b'R') => {
+                    self.photo_rotate(if shift { -1 } else { 1 });
+                    true
+                }
+                _ if is(b'S') => {
+                    self.photo_slideshow(!slideshow);
+                    true
+                }
+                VK_SPACE | VK_MEDIA_PLAY_PAUSE => {
+                    self.photo_slideshow(!slideshow);
+                    true
+                }
+                VK_ESCAPE if slideshow => {
+                    // Stops the slideshow and, below, leaves full screen too: one press ends the show.
+                    self.photo_slideshow(false);
+                    false
+                }
+                // Everything else as anywhere (full screen, Settings, Open); media-only commands do nothing here.
+                _ => false,
+            };
+            if handled {
                 return true;
             }
         }
@@ -4604,6 +4821,13 @@ impl App {
             msg::TIMER_HIDE => {
                 self.update_bars();
             }
+            msg::TIMER_PHOTO_ZOOM => {
+                // SAFETY: stopping our own one-shot timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_PHOTO_ZOOM) };
+                self.photo_requests();
+                self.show_photo();
+            }
+            msg::TIMER_SLIDESHOW => self.slideshow_tick(),
             msg::TIMER_PHOTO_STEP => {
                 // SAFETY: stopping our own one-shot timer.
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_PHOTO_STEP) };
@@ -4981,6 +5205,10 @@ impl App {
                 "show_delay_ms": v.show_delay_ms,
                 "held_max_gap_ms": v.held_max_gap_ms,
                 "first_shown_ms": v.first_shown_ms,
+                "zoom": v.zoom.map(|z| (z * 100.0).round()),
+                "rotation": v.rotation,
+                "pan": [v.pan.0.round(), v.pan.1.round()],
+                "slideshow": v.slideshow,
                 "cache_mb": v.cache_bytes() as f64 / 1048576.0,
                 "layer": [self.layers.photo.w, self.layers.photo.h],
             })),
