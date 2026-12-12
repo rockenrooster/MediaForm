@@ -1,0 +1,8 @@
+  photo.first_shown_ms = 136.0926971435547
+  photo.show_delay_ms = 107.43150329589844
+  hand-over process lifetime: median 13.7 ms, max 13.7 ms (n=1)
+  photo.show_delay_ms = 116.13419342041016
+  photo.first_shown_ms = 125.01789855957033
+  photo.show_delay_ms = 101.47449493408205
+PASS 56-photo-first (2.7 s)
+ui: 1/1 cases passed

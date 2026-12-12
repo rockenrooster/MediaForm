@@ -1,0 +1,6 @@
+  private_kb = 203500
+  photo.index = 0
+  photo.cache_mb = 127.789306640625
+  private_kb = 51780
+PASS 55-photo-memory (18.7 s)
+ui: 1/1 cases passed

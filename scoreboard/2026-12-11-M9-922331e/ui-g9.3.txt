@@ -1,0 +1,8 @@
+Corrupt JPEG data: premature end of data segment
+Corrupt JPEG data: premature end of data segment
+Corrupt JPEG data: premature end of data segment
+Corrupt JPEG data: premature end of data segment
+  photo.shown_quality = "full"
+  photo.error = null
+PASS 58-photo-formats (12.0 s)
+ui: 1/1 cases passed

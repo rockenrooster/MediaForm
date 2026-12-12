@@ -1,0 +1,10 @@
+PASS 51-photo-view (1.7 s)
+  hand-over process lifetime: median 14.2 ms, max 14.2 ms (n=1)
+PASS 54-photo-media-switch (2.0 s)
+  photo.last_decode_ms = 121.8047103881836
+  photo.last_upload_ms = 22.92530059814453
+  photo.layer = [6000,4000]
+  photo.zoom = 28.0
+  photo.pan = [-180.0,0.0]
+PASS 57-photo-zoom (9.5 s)
+ui: 3/3 cases passed
