@@ -1,6 +1,7 @@
 //! `mfcheck photo-spike <folder> [--heic-from <image>]` (plans/05-photos.md S9.1): how fast WIC decodes photos,
 //! whole and at the size they would be shown, one at a time and on several threads. With `--heic-from`, it first
-//! writes `photo-12mp.heic` into the folder with WIC's HEIF encoder (if Windows has one).
+//! writes `photo-12mp.heic` into the folder with WIC's HEIF encoder (if Windows has one). `--heic-browse` writes
+//! `browse-heic` from `browse` and measures it (`--no-measure`: only writes; `tools\corpus\make-photos.ps1`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -319,6 +320,10 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
         let heics = images_in(&out);
+        if args.iter().any(|a| a == "--no-measure") {
+            println!("heic: {} written", heics.len());
+            return 0;
+        }
         println!(
             "\n== {} 12-MP HEICs, photos per second by threads ==",
             heics.len()

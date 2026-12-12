@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/photos/browse-heic/IMG_0001.heic"], "size": [1920, 1080] }, "steps": [
+  { "warm": "{corpus}/photos/browse-heic" },
+  { "wait": { "photo.count": 24, "photo.shown_index": 0, "photo.shown_quality": "full" }, "timeout": 5000 },
+  { "sleep": 1000 },
+  { "hold": "Right", "ms": 2000, "rate": 30 },
+  { "print": ["photo"] },
+  { "expect": { "photo.steps": { "min": 10 }, "photo.held_max_gap_ms": { "max": 300 } } },
+  { "wait": { "photo.held": null, "photo.shown_quality": "full" }, "timeout": 600 },
+  { "print": ["photo"] }
+] }

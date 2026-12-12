@@ -1,0 +1,20 @@
+{ "launch": { "args": ["{corpus}/photos/browse-jpeg/IMG_0003.jpg"], "size": [1280, 720] }, "steps": [
+  { "wait": { "photo.count": 120, "photo.index": 2, "photo.shown_index": 2, "photo.shown_quality": "full", "title": "IMG_0003.jpg" }, "timeout": 5000 },
+  { "wait": { "photo.shown_size.1": { "eq_path": "client.1" }, "photo.shown_quality": "full" }, "timeout": 3000 },
+  { "expect": { "phase": "Idle", "controls.prev.enabled": true, "controls.next.enabled": true } },
+  { "shot": "photo" },
+  { "key": "Right" }, { "wait": { "photo.shown_index": 3, "title": "IMG_0004.jpg" }, "timeout": 2000 },
+  { "key": "PageDown" }, { "wait": { "photo.shown_index": 4 }, "timeout": 2000 },
+  { "key": "Left" }, { "key": "PageUp" }, { "wait": { "photo.shown_index": 2 }, "timeout": 2000 },
+  { "key": "End" }, { "wait": { "photo.shown_index": 119, "photo.shown_quality": "full", "controls.next.enabled": false }, "timeout": 3000 },
+  { "key": "Right" }, { "sleep": 200 }, { "expect": { "photo.index": 119 } },
+  { "key": "Home" }, { "wait": { "photo.shown_index": 0, "photo.shown_quality": "full", "controls.prev.enabled": false }, "timeout": 3000 },
+  { "click": "next" }, { "wait": { "photo.shown_index": 1 }, "timeout": 2000 },
+  { "remember": ["volume", "muted"] },
+  { "key": "Space" }, { "key": "Up" }, { "key": "M" }, { "sleep": 200 },
+  { "expect": { "phase": "Idle", "paused": false, "volume": { "eq_saved": "volume" }, "muted": { "eq_saved": "muted" }, "photo.index": 1 } },
+  { "key": "F" }, { "wait": { "mode": "Fullscreen" } },
+  { "wait": { "photo.shown_quality": "full", "photo.shown_size.1": { "eq_path": "client.1" } }, "timeout": 3000 },
+  { "key": "Esc" }, { "wait": { "mode": "Normal" } },
+  { "click": "more" }, { "wait": { "sheet": "Settings" } }, { "key": "Esc" }, { "wait": { "sheet": null } }
+] }

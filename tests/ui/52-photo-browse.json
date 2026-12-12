@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/photos/browse-jpeg/IMG_0001.jpg"], "size": [1920, 1080] }, "steps": [
+  { "warm": "{corpus}/photos/browse-jpeg" },
+  { "wait": { "photo.count": 120, "photo.shown_index": 0, "photo.shown_quality": "full" }, "timeout": 5000 },
+  { "sleep": 1000 },
+  { "hold": "Right", "ms": 5000, "rate": 30 },
+  { "print": ["photo"] },
+  { "expect": { "photo.steps": { "min": 90 }, "photo.shown_count": { "min": 91 }, "photo.held_max_gap_ms": { "max": 150 } } },
+  { "wait": { "photo.held": null, "photo.shown_quality": "full" }, "timeout": 300 },
+  { "print": ["photo"] }
+] }

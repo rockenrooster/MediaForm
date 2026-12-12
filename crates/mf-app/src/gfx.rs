@@ -827,6 +827,24 @@ impl Painter<'_> {
         }
     }
 
+    /// Copies premultiplied BGRA pixels (`w * 4` bytes a row) to the surface's top-left corner at their own size:
+    /// no filtering, so the photo view's upload is a plain copy (plans/05-photos.md §3.4).
+    pub fn bitmap_exact(&self, pixels: &[u8], w: u32, h: u32) {
+        if let Some(bmp) = self.make_bitmap(pixels, w, h, w * 4) {
+            // SAFETY: drawing inside BeginDraw/EndDraw.
+            unsafe {
+                self.dc.DrawBitmap(
+                    &bmp,
+                    Some(&rect(0.0, 0.0, w as f32, h as f32)),
+                    1.0,
+                    windows::Win32::Graphics::Direct2D::D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                    None,
+                    None,
+                )
+            };
+        }
+    }
+
     /// Draws premultiplied BGRA pixels at their own size with `(x, y)` as the top-left corner, clipped to a
     /// rounded rectangle (a bitmap brush filling the shape).
     pub fn bitmap_round(&self, pixels: &[u8], w: u32, h: u32, stride: u32, x: f32, y: f32, radius: f32) {

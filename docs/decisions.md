@@ -596,3 +596,18 @@ WebP stay films in the engine. Built before M8's sign-off. The spike (S9.1, scor
 that a 24-MP JPEG costs 85–120 ms on one core whatever size it is decoded to, and that 4 threads give 26 a second;
 Windows' HEIF codec decodes one picture at a time (about 5 a second at 1080p, 12 at 1/8), so HEIC browsing runs at
 the codec's pace.
+
+**DEC-058 — How the photo view was built (M9.1, M9.2).** Choices made while building plans/05-photos.md, each measured:
+the decode threads run at normal priority (below normal, Windows 11 put them on the efficiency cores and a 24-MP JPEG
+took up to 860 ms instead of 92); a held arrow's steps are booked on a 50-ms schedule with a timer for the step that
+falls between two key repeats (stepping only on 33-ms repeats gave 15 a second); HEIC and AVIF look one photo ahead
+while held, and the current photo's sharp picture is decoded alone before any neighbour (Windows' HEIF codec takes
+waiting pictures in no particular order, and the sharp one waited over 600 ms). GIFs stay films in the engine and are
+not in photo lists; a set of media and photos opened together plays the media; in the photo view the commands that
+only media has (pause, seek, volume, speed, tracks, mini player, screenshot) are ignored, so nothing changes behind a
+photo, and More opens Settings. The browsing gates read the photos from the file cache (`warm` step): the corpus sits
+on a pooled virtual drive here that reads an 11-MB file in 300–600 ms, which measures the drive, not MediaForm.
+Measured (cases 51–56): 101 photos in 5 s held (the 20-a-second cap), never more than 66 ms between them, sharp within
+300 ms of letting go; HEIC about 11 a second, pauses up to 225 ms, sharp within 600 ms; a handed-over photo sharp in
+114 ms, a cold start's first photo 130 ms after the process starts; browsing 120 photos twice peaks about 200 MB of
+private memory and leaving the photo view gives it back to within 10 MB.

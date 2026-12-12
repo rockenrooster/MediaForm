@@ -83,9 +83,14 @@ fn dialog(hwnd: HWND, folder: bool, subtitle: bool) -> Vec<String> {
             opts |= FOS_ALLOWMULTISELECT;
         }
         let _ = d.SetOptions(opts);
-        let media = mf_win::to_wide(filetypes::dialog_pattern(&[Kind::Video, Kind::Audio]));
+        let media = mf_win::to_wide(filetypes::dialog_pattern(&[
+            Kind::Video,
+            Kind::Audio,
+            Kind::Image,
+        ]));
         let video = mf_win::to_wide(filetypes::dialog_pattern(&[Kind::Video]));
         let audio = mf_win::to_wide(filetypes::dialog_pattern(&[Kind::Audio]));
+        let photos = mf_win::to_wide(filetypes::dialog_pattern(&[Kind::Image]));
         let subs = mf_win::to_wide(
             filetypes::SUBTITLES
                 .iter()
@@ -118,6 +123,10 @@ fn dialog(hwnd: HWND, folder: bool, subtitle: bool) -> Vec<String> {
                     COMDLG_FILTERSPEC {
                         pszName: w!("Audio"),
                         pszSpec: PCWSTR(audio.as_ptr()),
+                    },
+                    COMDLG_FILTERSPEC {
+                        pszName: w!("Photos"),
+                        pszSpec: PCWSTR(photos.as_ptr()),
                     },
                     COMDLG_FILTERSPEC {
                         pszName: w!("All files"),

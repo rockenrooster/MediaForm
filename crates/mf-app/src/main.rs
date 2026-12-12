@@ -10,6 +10,7 @@ mod frame;
 mod gfx;
 mod instance;
 mod msg;
+mod photos;
 mod platform;
 mod selection;
 mod smtc;

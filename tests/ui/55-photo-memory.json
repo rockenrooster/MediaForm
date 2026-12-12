@@ -1,0 +1,18 @@
+{ "launch": { "args": [], "size": [1920, 1080], "settings": { "queue_folder": false } }, "steps": [
+  { "warm": "{corpus}/photos/browse-jpeg" },
+  { "wait": { "phase": "Idle", "renderer": true }, "timeout": 8000 },
+  { "drop": ["{corpus}/fail/empty.mp4"] }, { "wait": { "failed": { "not": null } }, "timeout": 5000 },
+  { "sleep": 1500 },
+  { "remember": ["private_kb"] },
+  { "drop": ["{corpus}/photos/browse-jpeg/IMG_0001.jpg"] },
+  { "wait": { "photo.shown_quality": "full", "photo.shown_index": 0 }, "timeout": 5000 },
+  { "hold": "Right", "ms": 6500, "rate": 30 },
+  { "wait": { "photo.shown_quality": "full" }, "timeout": 1000 },
+  { "hold": "Left", "ms": 6500, "rate": 30 },
+  { "wait": { "photo.shown_quality": "full" }, "timeout": 1000 },
+  { "print": ["private_kb", "photo.index", "photo.cache_mb"] },
+  { "expect": { "private_kb": { "saved_plus": ["private_kb", 204800] } } },
+  { "drop": ["{corpus}/fail/empty.mp4"] }, { "wait": { "photo": null, "failed": { "not": null } }, "timeout": 5000 },
+  { "wait": { "private_kb": { "saved_plus": ["private_kb", 10240] } }, "timeout": 10000 },
+  { "print": ["private_kb"] }
+] }

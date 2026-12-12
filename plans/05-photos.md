@@ -36,8 +36,9 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
 
 ### 3.2 Decoding
 
-- A pool of 4 decode threads (2 on a PC with fewer than 6 logical processors), below normal priority, each with its
-  own WIC factory (MTA). The spike (S9.1) measured 26 24-MP JPEGs a second with 4 threads at 1080p: enough for the cap.
+- A pool of 4 decode threads (2 on a PC with fewer than 6 logical processors) at normal priority, each with its own WIC
+  factory (MTA): below normal, Windows 11 ran them on the efficiency cores and a 24-MP JPEG took up to 860 ms instead
+  of 92 (M9.1). Four threads decode about 40 such JPEGs a second at 1080p here: twice the cap.
 - Decode **at the size it will be shown**: the frame's `IWICBitmapSourceTransform` scales inside the decoder when it
   can (JPEG: 1/2, 1/4, 1/8), then `IWICBitmapScaler` (Fant) to the exact size. A JPEG's time is mostly reading its
   compressed data, so this saves about 30 %, not more (S9.1). Codecs without scaling (HEIC, PNG, WebP, TIFF) decode
@@ -58,7 +59,11 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
   picture ready; a step that would land on one still decoding waits for it, so the strip never jumps over photos it
   could have shown and never runs ahead of the decoder by more than the prefetch window.
 - The list's neighbours are decoded ahead in the direction of travel (4 ahead, 1 behind; while a key is held, 8
-  ahead). Jobs for photos that left the window are cancelled before they start.
+  ahead). Jobs for photos that left the window are cancelled before they start. HEIC and AVIF, whose codec takes one
+  picture at a time in no particular order: 1 ahead while held, and the current photo's sharp picture alone before
+  any neighbour (otherwise it waited behind them: over 600 ms after letting go, M9.1).
+- A held arrow's steps are booked on a 50-ms schedule and a timer takes the step that falls between two key repeats
+  (stepping only on repeats every 33 ms gave 15 a second, M9.1).
 - Decoded pictures are kept in a cache bounded by bytes (128 MB, or 4 full pictures at the screen's size if more),
   least recently shown first out. Leaving the photo view empties it.
 - The current photo's job always runs first.
@@ -101,16 +106,16 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
 progressive JPEG, PNG 8- and 16-bit with alpha, BMP, TIFF, GIF still and animated, WebP lossy and lossless, AVIF, JPEG
 XR) and WIC's own encoders (HEIC when the HEIF extension can encode; EXIF orientations 1–8 written with WIC's metadata
 writer). Each picture has a known colour patch in a known corner so orientation and colour are checked from pixels.
-A browsing folder holds 200 24-MP JPEGs (photo-like content: gradients, edges and noise, 8–12 MB each) and 200 12-MP
-HEICs when HEIC encoding is available.
+Browsing folders (`make-photos.ps1`): 120 24-MP JPEGs (photo-like content: gradients and grain, about 11 MB each) and
+24 12-MP HEICs written by WIC's HEIF encoder.
 
 ## 6. Gates (M9)
 
 | Gate | Threshold | How |
 |---|---|---|
 | S9.1 Spike | Report: WIC decode times (full, scaled, quick) per format; threads vs throughput (the surface upload is timed in M9.1) | `mfcheck photo-spike`; done, `scoreboard\2026-12-11-M9-spike` |
-| G9.1 Movie browsing | Holding Right for 5 s through 200 24-MP JPEGs in a 1920×1080 window shows ≥ 18 different photos a second (cap 20; median of 3 runs) and the last one sharp within 300 ms of letting go; through 24 12-MP HEICs it never stalls longer than 250 ms and the last is sharp within 500 ms | case + dump counters |
-| G9.2 First photo | A double-clicked 24-MP JPEG shows (quick) within 120 ms of the hand-over and sharp within 250 ms; a cold start with a photo, first picture within the B2 budget's time | probe, provisional until measured |
+| G9.1 Movie browsing | Holding Right for 5 s through 120 24-MP JPEGs in a 1920×1080 window shows ≥ 18 different photos a second (cap 20; median of 3 runs) and the last one sharp within 300 ms of letting go; through 24 12-MP HEICs (Windows' codec decodes one at a time: about 11 a second, quick) it never stalls longer than 300 ms and the last is sharp within 600 ms; photos read from the file cache (the corpus drive here is a slow pooled one) | case + dump counters |
+| G9.2 First photo | A handed-over 24-MP JPEG is sharp within 250 ms (M9.1: 114 ms); a cold start with one shows it within 400 ms of the process starting (M9.1: 130 ms) | case 56 |
 | G9.3 Formats | Every row in `photos.json` shows with the right orientation and the colour patch within ΔE 3 (rows whose codec is missing must show the codec sentence instead) | `mfcheck photos` |
 | G9.4 Interaction | Cases: next/previous/ends, holding, zoom about the pointer, pan limits, rotate, slideshow, a list of chosen files, a mixed folder, a broken file, photo ↔ video switching | `tests\ui\5x-*.json` |
 | G9.5 Memory | Browsing all 200 photos twice stays under +200 MB private over the idle window, and leaving the photo view returns within +10 MB of where it started | case + dump |

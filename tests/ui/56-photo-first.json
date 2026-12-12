@@ -1,0 +1,14 @@
+{ "launch": { "args": ["{corpus}/photos/browse-jpeg/IMG_0030.jpg"], "size": [1920, 1080] }, "steps": [
+  { "warm": "{corpus}/photos/browse-jpeg" },
+  { "wait": { "photo.shown_quality": "full" }, "timeout": 5000 },
+  { "print": ["photo.first_shown_ms", "photo.show_delay_ms"] },
+  { "sleep": 1600 },
+  { "second-launch": ["{corpus}/photos/browse-jpeg/IMG_0090.jpg"] },
+  { "wait": { "photo.name": "IMG_0090.jpg", "photo.shown_index": 89, "photo.shown_quality": "full" }, "timeout": 3000 },
+  { "print": ["photo.show_delay_ms"] },
+  { "expect": { "photo.show_delay_ms": { "max": 250 } } },
+  { "restart": true },
+  { "wait": { "photo.shown_quality": "full" }, "timeout": 5000 },
+  { "print": ["photo.first_shown_ms", "photo.show_delay_ms"] },
+  { "expect": { "photo.first_shown_ms": { "max": 400 } } }
+] }

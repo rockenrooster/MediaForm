@@ -52,6 +52,8 @@ pub struct Args {
 const SCRIM_W: u32 = 4;
 const Z_BG: u32 = 0;
 const Z_VIDEO: u32 = 10;
+/// The photo view's picture (plans/05-photos.md §3.4).
+const Z_PHOTO: u32 = 11;
 const Z_ART_BG: u32 = 12;
 const Z_ART: u32 = 14;
 const Z_EMPTY: u32 = 20;
@@ -70,6 +72,8 @@ const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 struct Layers {
     bg: Layer,
     video: IDCompositionVisual2,
+    /// The photo view's picture at the size it was decoded, placed by its transform (plans/05-photos.md §3.4).
+    photo: Layer,
     art_bg: Layer,
     art: Layer,
     empty: Layer,
@@ -213,6 +217,13 @@ pub struct App {
     updater: Option<Arc<mf_core::update::UpdateService>>,
     update_result: Arc<Mutex<Option<Result<std::path::PathBuf, String>>>>,
     pending_continue: Option<crate::updates::Continue>,
+    /// The photo view (plans/05-photos.md), while photos are open instead of media, and its decoders (made on the
+    /// first photo and kept). `photo_upload`: the layer needs the shown picture drawn into it.
+    photo: Option<crate::photos::PhotoView>,
+    photo_pool: Option<crate::photos::Pool>,
+    photo_upload: bool,
+    /// The last key-down was the keyboard repeating a held key (lParam bit 30).
+    key_repeat: bool,
     /// Where the file with a picture was when the video device was lost, and its place in the queue.
     video_resume: Option<(crate::updates::Continue, Option<usize>)>,
     flush_count: u64,
@@ -256,12 +267,14 @@ macro_rules! ctx {
             recent: &$s.settings.recent,
             settings_rows: &$s.settings_rows,
             failed: $s.failed.as_deref(),
-            has_media: has_media(
-                &$s.state,
-                &$s.pending_open,
-                $s.loadfile_at.is_some(),
-                $s.failed.is_some(),
-            ),
+            has_media: $s.photo.is_some()
+                || has_media(
+                    &$s.state,
+                    &$s.pending_open,
+                    $s.loadfile_at.is_some(),
+                    $s.failed.is_some(),
+                ),
+            photo: $s.photo.as_ref().map(|v| (v.index, v.list.len())),
             update_dot: $s.update_dot,
             banner: $s.banner.as_ref(),
             cover: $s.cover.as_ref(),
@@ -414,23 +427,25 @@ impl App {
     }
 
     fn has_media(&self) -> bool {
-        has_media(
-            &self.state,
-            &self.pending_open,
-            self.loadfile_at.is_some(),
-            self.failed.is_some(),
-        )
+        self.photo.is_some()
+            || has_media(
+                &self.state,
+                &self.pending_open,
+                self.loadfile_at.is_some(),
+                self.failed.is_some(),
+            )
     }
 
     fn picture_shown(&self) -> bool {
-        self.has_media() && self.state.kind != MediaKind::Audio
+        self.photo.is_some() || (self.has_media() && self.state.kind != MediaKind::Audio)
     }
 
     /// The engine's own picture is what shows: a file with a picture is open, or sound with album art whose cover has
     /// not been taken yet (the cover is taken from that first picture). Not for sound without a picture: the surface
     /// would still hold the last file's frame.
     fn engine_picture(&self) -> bool {
-        self.has_media()
+        self.photo.is_none()
+            && self.has_media()
             && self.cover.is_none()
             && (self.state.kind != MediaKind::Audio || self.state.albumart)
     }
@@ -474,7 +489,10 @@ impl App {
     }
 
     fn compute_title(&mut self) {
-        let base = if self.state.path.is_empty() {
+        let base = if let Some(v) = &self.photo {
+            // The photo view: the file name (plans/05-photos.md §3.5).
+            v.path().rsplit(['\\', '/']).next().unwrap_or("").to_string()
+        } else if self.state.path.is_empty() {
             String::new()
         } else {
             self.state.display_title()
@@ -786,11 +804,20 @@ impl App {
             .map(|t| t.elapsed() >= Duration::from_millis(tokens::SPINNER_DELAY))
             .unwrap_or(false);
         let chrome_on = !mini && (self.ix.bars_visible || !has_media || self.chrome_fading());
+        let photo = self.photo.is_some();
+        if photo && self.photo_upload && self.gfx.has_renderer() {
+            self.upload_photo();
+        }
         let attach = [
             (
                 self.layers.bg.visual.clone(),
-                has_media && self.state.kind != MediaKind::Audio,
+                has_media && (photo || self.state.kind != MediaKind::Audio),
                 Z_BG,
+            ),
+            (
+                self.layers.photo.visual.clone(),
+                photo && self.layers.photo.has_surface(),
+                Z_PHOTO,
             ),
             (
                 self.layers.video.clone(),
@@ -799,12 +826,13 @@ impl App {
             ),
             (
                 self.layers.art_bg.visual.clone(),
-                has_media && self.cover.is_some() && !mini,
+                has_media && !photo && self.cover.is_some() && !mini,
                 Z_ART_BG,
             ),
             (
                 self.layers.art.visual.clone(),
                 has_media
+                    && !photo
                     && self.state.kind == MediaKind::Audio
                     && !mini
                     && (self.cover.is_some() || !self.state.albumart),
@@ -846,8 +874,9 @@ impl App {
         }
         // The large, often hidden layers hold a surface only while they show (budget B11, DEC-033). They have no
         // exit animation, so they are detached at once and their surfaces can go with them.
-        let art_bg_on = has_media && self.cover.is_some() && !mini;
+        let art_bg_on = has_media && !photo && self.cover.is_some() && !mini;
         let art_on = has_media
+            && !photo
             && self.state.kind == MediaKind::Audio
             && !mini
             && (self.cover.is_some() || !self.state.albumart);
@@ -887,7 +916,7 @@ impl App {
                 .art_bg
                 .draw(|p| views::draw_art_backdrop(p, &c, bw, bh));
         }
-        if has_media && self.state.kind == MediaKind::Audio && (all || self.layers.art.dirty) {
+        if has_media && !photo && self.state.kind == MediaKind::Audio && (all || self.layers.art.dirty) {
             let l = views::art_layout(&c);
             let _ = self.layers.art.draw(|p| views::draw_art(p, &c, &l));
         }
@@ -917,7 +946,11 @@ impl App {
         }
         if chrome_on && has_media && (all || self.layers.bottom.dirty) {
             let oy = c.h - self.layers.bottom.h as f32;
-            let _ = self.layers.bottom.draw(|p| views::draw_bottom(p, &c, oy));
+            if photo {
+                let _ = self.layers.bottom.draw(|p| views::draw_photo_bar(p, &c, oy));
+            } else {
+                let _ = self.layers.bottom.draw(|p| views::draw_bottom(p, &c, oy));
+            }
         }
         if !has_media && !mini && (all || self.layers.empty.dirty) {
             let ox = (c.w - self.layers.empty.w as f32) / 2.0;
@@ -1662,6 +1695,35 @@ impl App {
 
     fn run(&mut self, cmd: Cmd) {
         self.ix.last_activity = Instant::now();
+        // The photo view: previous and next move through the photos; what only media does is ignored there
+        // (plans/05-photos.md §3.5), so the engine is never paused, muted or sped up behind a photo.
+        if self.photo.is_some() {
+            match cmd {
+                Cmd::Next => return self.photo_key(1, false),
+                Cmd::Prev => return self.photo_key(-1, false),
+                Cmd::Flyout(FlyoutKind::More) => return self.run(Cmd::Sheet(SheetKind::Settings)),
+                Cmd::TogglePause
+                | Cmd::SeekBy(_)
+                | Cmd::SeekTo(..)
+                | Cmd::SeekPercent(_)
+                | Cmd::SeekEnd
+                | Cmd::Volume(_)
+                | Cmd::VolumeBy(_)
+                | Cmd::ToggleMute
+                | Cmd::Chapter(_)
+                | Cmd::Frame(_)
+                | Cmd::SpeedStep(_)
+                | Cmd::SpeedReset
+                | Cmd::ToggleMini
+                | Cmd::Screenshot
+                | Cmd::CycleSub
+                | Cmd::CycleAudio
+                | Cmd::ToggleSubs
+                | Cmd::Flyout(_)
+                | Cmd::Sheet(SheetKind::Queue) => return,
+                _ => {}
+            }
+        }
         match cmd {
             Cmd::TogglePause => {
                 if self.state.phase == Phase::Ended {
@@ -2693,12 +2755,38 @@ impl App {
             self.toast("Subtitles added");
             return;
         }
+        // Photos go to the photo view (plans/05-photos.md); media leaves it.
+        if files.iter().all(|f| mf_core::filetypes::is_photo(f)) {
+            self.open_photos(files, None);
+            return;
+        }
+        // A set of media and photos together plays the media; the photos would stop it (the engine holds a picture
+        // for good).
+        files.retain(|f| !mf_core::filetypes::is_photo(f));
+        self.leave_photos();
         for f in &files {
             self.user_opened.insert(f.to_lowercase());
         }
         // Anything opened after start-up ends the chance of a hand-over joining the first launch, and ends a burst:
         // a late member of an earlier selection must not replace what was opened since (DEC-043). A hand-over
         // that begins a new set sets the burst again after this.
+        self.reset_open_state();
+        if mode == OpenMode::Replace {
+            self.leave_current();
+        }
+        match self.player.as_mut() {
+            Some(p) => p.open(&files, mode),
+            None => self.pending_open = files,
+        }
+        self.loadfile_at = Some(Instant::now());
+        self.relayout();
+    }
+
+    // ───────────────────────── photos ─────────────────────────
+
+    /// What every open resets, media or photos: the chance of a hand-over joining the first launch, a burst, a
+    /// continue still waiting, the error view (DEC-043).
+    fn reset_open_state(&mut self) {
         self.own_files.clear();
         self.burst_started = None;
         self.burst_anchor.clear();
@@ -2709,15 +2797,264 @@ impl App {
         self.video_resume = None;
         self.failed = None;
         self.first_frame_logged = true;
-        if mode == OpenMode::Replace {
-            self.leave_current();
+    }
+
+    /// Opens still pictures in the photo view (plans/05-photos.md §1): one photo brings the photos of its folder,
+    /// several are exactly that set. `keep`: the photo to stay on when the list grows (a selection arriving).
+    /// Whatever played stops.
+    fn open_photos(&mut self, mut files: Vec<String>, keep: Option<String>) {
+        if files.is_empty() {
+            return;
         }
-        match self.player.as_mut() {
-            Some(p) => p.open(&files, mode),
-            None => self.pending_open = files,
+        mf_core::natural::sort_unique(&mut files);
+        let (list, mut index) = if files.len() == 1 {
+            mf_core::filetypes::photos_beside(&files[0])
+        } else {
+            (files.clone(), 0)
+        };
+        if let Some(i) = keep.and_then(|k| list.iter().position(|f| f.eq_ignore_ascii_case(&k))) {
+            index = i;
         }
-        self.loadfile_at = Some(Instant::now());
+        self.settings.add_recent(&files[0]);
+        self.settings_dirty = true;
+        self.reset_open_state();
+        if self.photo.is_none() {
+            // Media stops: its resume position is kept as for any other leave.
+            if !self.state.path.is_empty() || self.loadfile_at.is_some() {
+                self.leave_current();
+                if let Some(p) = self.player.as_mut() {
+                    p.command(&["stop"]);
+                }
+            }
+            self.pending_open.clear();
+            self.loadfile_at = None;
+            self.cover = None;
+            self.set_spinner(false);
+        }
+        if self.photo_pool.is_none() {
+            self.photo_pool = Some(crate::photos::Pool::new(self.hwnd));
+        }
+        let box_bytes = self.size.0 as usize * self.size.1 as usize * 4;
+        self.photo = Some(crate::photos::PhotoView::new(list, index, box_bytes));
+        self.photo_requests();
+        self.show_photo();
+        self.compute_title();
         self.relayout();
+    }
+
+    /// Leaves the photo view for media: its pictures and the layer's surface go; the decoders stay for next time.
+    fn leave_photos(&mut self) {
+        if self.photo.take().is_none() {
+            return;
+        }
+        if let Some(pool) = self.photo_pool.as_ref() {
+            pool.want(Vec::new());
+            let _ = pool.take();
+        }
+        self.layers.photo.release();
+        self.photo_upload = false;
+        self.title.clear();
+        self.compute_title();
+    }
+
+    /// Gives the decoders what the photo view wants now.
+    fn photo_requests(&mut self) {
+        let (bw, bh) = self.size;
+        if let (Some(v), Some(pool)) = (self.photo.as_ref(), self.photo_pool.as_ref()) {
+            pool.want(v.jobs(bw, bh));
+        }
+    }
+
+    /// Puts the best picture of the current photo on the layer (§3.4): full for this window, else full for another
+    /// size, else quick; the photo's error sentence if it has one; else the last picture stays until one comes.
+    fn show_photo(&mut self) {
+        let (bw, bh) = self.size;
+        let Some(v) = self.photo.as_mut() else { return };
+        let i = v.index;
+        let next = match v.best(i, bw, bh) {
+            Some((q, pic)) => Some((Some(q), pic.w, pic.h, Some(pic))),
+            None if v.error(i).is_some() => Some((None, 0, 0, None)),
+            None => None,
+        };
+        if let Some((q, w, h, pic)) = next {
+            if v.shown != Some((i, q, w, h)) {
+                if v.shown.map(|s| s.0) != Some(i) {
+                    v.shown_count += 1;
+                    let now = Instant::now();
+                    if let (Some(_), Some(t)) = (v.held, v.last_shown_at) {
+                        v.held_max_gap_ms = v.held_max_gap_ms.max((now - t).as_secs_f32() * 1000.0);
+                    }
+                    v.last_shown_at = Some(now);
+                    if v.first_shown_ms.is_none() {
+                        // Since the process started (a cold start with a photo, G9.2).
+                        v.first_shown_ms = Some(dev::process_now().0 as f32);
+                    }
+                    if let Some(t) = v.stepped_at.take() {
+                        v.show_delay_ms = t.elapsed().as_secs_f32() * 1000.0;
+                    }
+                }
+                v.shown = Some((i, q, w, h));
+                v.on_layer = pic;
+                self.photo_upload = true;
+            }
+        }
+        self.place_photo();
+    }
+
+    /// Draws the picture (or the error sentence) into the photo layer; timed for the dump (§3.4, S9.1's open
+    /// question: the upload on the interface's WARP device).
+    fn upload_photo(&mut self) {
+        self.photo_upload = false;
+        let t = Instant::now();
+        let Some(v) = self.photo.as_mut() else { return };
+        match v.on_layer.clone() {
+            Some(pic) => {
+                let _ = self.layers.photo.set_size(&self.gfx, pic.w, pic.h);
+                let _ = self
+                    .layers
+                    .photo
+                    .draw(|p| p.bitmap_exact(&pic.bgra, pic.w, pic.h));
+            }
+            None => {
+                let (w, h) = self.size;
+                let message = v.error(v.index).unwrap_or("").to_string();
+                let _ = self.layers.photo.set_size(&self.gfx, w.max(1), h.max(1));
+                let font = &self.fonts.subtitle;
+                let pad = self.m.px(48.0);
+                let _ = self.layers.photo.draw(|p| {
+                    p.text(
+                        &message,
+                        font,
+                        rect(pad, 0.0, (w as f32 - 2.0 * pad).max(1.0), h as f32),
+                        tokens::TEXT2,
+                        windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT_CENTER,
+                    )
+                });
+            }
+        }
+        v.last_upload_ms = t.elapsed().as_secs_f32() * 1000.0;
+        self.place_photo();
+    }
+
+    /// Places the picture: centred, fitted to the window (never larger than the photo itself), scaled up by the
+    /// compositor when the picture was decoded smaller (a quick one, or for a smaller window).
+    fn place_photo(&mut self) {
+        let Some(v) = self.photo.as_ref() else { return };
+        let (cw, ch) = (self.size.0 as f32, self.size.1 as f32);
+        let (lw, lh) = (self.layers.photo.w as f32, self.layers.photo.h as f32);
+        if lw <= 0.0 || lh <= 0.0 {
+            return;
+        }
+        let s = match &v.on_layer {
+            Some(p) => {
+                let (dw, dh) = crate::photos::fit(p.src_w, p.src_h, self.size.0, self.size.1);
+                (dw as f32 / lw).min(dh as f32 / lh)
+            }
+            None => 1.0,
+        };
+        // Whole pixels at 1:1, so the picture stays sharp.
+        let (mut ox, mut oy) = ((cw - lw * s) / 2.0, (ch - lh * s) / 2.0);
+        if (s - 1.0).abs() < 0.001 {
+            ox = ox.round();
+            oy = oy.round();
+        }
+        let m = windows::Foundation::Numerics::Matrix3x2 {
+            m11: s,
+            m12: 0.0,
+            m21: 0.0,
+            m22: s,
+            m31: ox,
+            m32: oy,
+        };
+        // SAFETY: composition call on the UI thread.
+        unsafe {
+            let _ = self.layers.photo.visual.SetTransform2(&m);
+        }
+    }
+
+    /// The decoders finished some pictures: take them, step on if an arrow is held and the next photo is ready,
+    /// show the best picture and ask for what is wanted next.
+    fn photo_results(&mut self) {
+        let Some(done) = self.photo_pool.as_ref().map(|p| p.take()) else {
+            return;
+        };
+        let Some(v) = self.photo.as_mut() else { return };
+        v.take(done);
+        let stepped = self.photo_advance();
+        self.show_photo();
+        self.photo_requests();
+        if stepped {
+            self.photo_moved();
+        }
+    }
+
+    /// A held arrow steps when it is due and the next photo is ready; when only time stands between, a timer
+    /// steps it on the dot (keys repeat every 33 ms or so, between the 50-ms steps).
+    fn photo_advance(&mut self) -> bool {
+        let Some(v) = self.photo.as_mut() else {
+            return false;
+        };
+        if let Some(d) = v.may_step_held() {
+            return v.step_held(d);
+        }
+        if let Some(wait) = v.held_wait() {
+            let ms = (wait.as_millis() as u32).max(1);
+            // SAFETY: a one-shot timer on our own window.
+            unsafe { SetTimer(Some(self.hwnd), msg::TIMER_PHOTO_STEP, ms, None) };
+        }
+        false
+    }
+
+    /// An arrow, Page Up/Down, Home or End in the photo view (§1). A held arrow (the keyboard repeating) steps at
+    /// most 20 times a second and only onto a photo that is ready; a single press always steps.
+    fn photo_key(&mut self, by: i64, repeat: bool) {
+        let Some(v) = self.photo.as_mut() else { return };
+        let moved = if repeat && by.abs() == 1 {
+            if v.held.is_none() {
+                // A hold begins: its schedule and its longest wait start afresh (G9.1).
+                v.held_max_gap_ms = 0.0;
+                v.last_shown_at = Some(Instant::now());
+                v.next_due = None;
+            }
+            v.held = Some(by as i32);
+            self.photo_advance()
+        } else {
+            v.held = None;
+            match by {
+                i64::MIN => v.step(-(v.list.len() as i64)),
+                i64::MAX => v.step(v.list.len() as i64),
+                _ => v.step(by),
+            }
+        };
+        if moved {
+            self.show_photo();
+            self.photo_moved();
+        }
+        self.photo_requests();
+    }
+
+    /// The held arrow was let go: the current photo is decoded sharp (§3.2).
+    fn photo_release(&mut self) {
+        if let Some(v) = self.photo.as_mut() {
+            if v.held.take().is_some() {
+                self.photo_requests();
+                self.show_photo();
+            }
+        }
+    }
+
+    /// The photo changed: title, the bar's counter and its buttons' states, without redrawing everything.
+    fn photo_moved(&mut self) {
+        if self.paths.dev.is_some() && std::env::var_os("MEDIAFORM_DEV_PHOTO_TIMING").is_some() {
+            if let Some(v) = &self.photo {
+                mf_core::log::info(&format!("photo step to {} (held {:?})", v.index, v.held));
+            }
+        }
+        self.compute_title();
+        let c = ctx!(self);
+        self.controls = views::layout(&c);
+        self.layers.top.dirty = true;
+        self.layers.bottom.dirty = true;
     }
 
     /// Where a handed-over file was selected in Explorer (DEC-054): the launch's own hint (development instances,
@@ -2876,6 +3213,20 @@ impl App {
             all.extend(arrivals);
             mf_core::natural::sort_unique(&mut all);
             self.burst_anchor = all.clone();
+            // A selection of photos: the photo view gets exactly that set and stays on the photo it shows.
+            if all.iter().all(|f| mf_core::filetypes::is_photo(f)) {
+                let keep = self.photo.as_ref().map(|v| v.path().to_string());
+                let kept = (self.burst_started, self.burst_checked, self.burst_last);
+                self.open_photos(all.clone(), keep);
+                (self.burst_started, self.burst_checked, self.burst_last) = kept;
+                self.burst_anchor = all;
+                self.bring_to_front();
+                if !append.is_empty() {
+                    mf_core::natural::sort_unique(&mut append);
+                    self.open(append, OpenMode::Append);
+                }
+                return;
+            }
             let current = if self.state.path.is_empty() {
                 all[0].clone()
             } else {
@@ -3569,6 +3920,22 @@ impl App {
             self.move_focus(k == VK_DOWN);
             return true;
         }
+        // The photo view's keys (plans/05-photos.md §1, §3.5); the rest fall through, and media-only commands are
+        // ignored there (`run`).
+        if self.photo.is_some() && !ctrl {
+            let by = match k {
+                VK_LEFT | VK_PRIOR | VK_MEDIA_PREV_TRACK => Some(-1),
+                VK_RIGHT | VK_NEXT | VK_MEDIA_NEXT_TRACK => Some(1),
+                VK_HOME => Some(i64::MIN),
+                VK_END => Some(i64::MAX),
+                _ => None,
+            };
+            if let Some(by) = by {
+                let repeat = std::mem::take(&mut self.key_repeat);
+                self.photo_key(by, repeat);
+                return true;
+            }
+        }
         let letter = |c: u8| vk == c as u16;
         let cmd = if ctrl {
             match k {
@@ -3765,6 +4132,11 @@ impl App {
                     self.size = (w, h);
                     self.place_layers();
                     self.relayout();
+                    // The photo view: placed for the new size at once, decoded for it after.
+                    if self.photo.is_some() {
+                        self.show_photo();
+                        self.photo_requests();
+                    }
                     self.flush();
                 }
                 Some(LRESULT(0))
@@ -3948,9 +4320,21 @@ impl App {
                 Some(LRESULT(1))
             }
             WM_KEYDOWN => {
+                // Bit 30: the key was already down (the keyboard repeating a held key).
+                self.key_repeat = (lp.0 >> 30) & 1 == 1;
                 let handled = self.on_key(wp.0 as u16);
+                self.key_repeat = false;
                 self.flush();
                 handled.then_some(LRESULT(0))
+            }
+            WM_KEYUP => {
+                // A held arrow let go in the photo view: the current photo is decoded sharp.
+                let k = VIRTUAL_KEY(wp.0 as u16);
+                if self.photo.is_some() && matches!(k, VK_LEFT | VK_RIGHT | VK_PRIOR | VK_NEXT) {
+                    self.photo_release();
+                    self.flush();
+                }
+                None
             }
             WM_DROPFILES => {
                 self.on_drop(HDROP(wp.0 as *mut _));
@@ -3981,6 +4365,11 @@ impl App {
             }
             msg::VIDEO => {
                 self.video_events();
+                self.flush();
+                Some(LRESULT(0))
+            }
+            msg::PHOTO => {
+                self.photo_results();
                 self.flush();
                 Some(LRESULT(0))
             }
@@ -4215,6 +4604,15 @@ impl App {
             msg::TIMER_HIDE => {
                 self.update_bars();
             }
+            msg::TIMER_PHOTO_STEP => {
+                // SAFETY: stopping our own one-shot timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_PHOTO_STEP) };
+                if self.photo_advance() {
+                    self.show_photo();
+                    self.photo_moved();
+                    self.photo_requests();
+                }
+            }
             msg::TIMER_DOWNLOAD => {
                 // The banner's progress; the timer stops with the download (DEC-055).
                 if !self.update_installing {
@@ -4412,6 +4810,7 @@ impl App {
         let l = &self.layers;
         [
             &l.bg,
+            &l.photo,
             &l.art_bg,
             &l.art,
             &l.empty,
@@ -4562,6 +4961,29 @@ impl App {
             "video_frames_presented": self.video.frames(),
             "video_recoveries": self.video.recoveries().0,
             "video_frames_since_recovery": self.video.recoveries().1,
+            "photo": self.photo.as_ref().map(|v| serde_json::json!({
+                "index": v.index,
+                "count": v.list.len(),
+                "name": v.path().rsplit(['\\', '/']).next().unwrap_or(""),
+                "shown_index": v.shown.map(|s| s.0),
+                "shown_quality": v.shown.map(|s| match s.1 {
+                    Some(crate::photos::Quality::Full) => "full",
+                    Some(crate::photos::Quality::Quick) => "quick",
+                    None => "error",
+                }),
+                "shown_size": v.shown.map(|s| [s.2, s.3]),
+                "shown_count": v.shown_count,
+                "steps": v.steps,
+                "held": v.held,
+                "error": v.error(v.index),
+                "last_decode_ms": v.last_decode_ms,
+                "last_upload_ms": v.last_upload_ms,
+                "show_delay_ms": v.show_delay_ms,
+                "held_max_gap_ms": v.held_max_gap_ms,
+                "first_shown_ms": v.first_shown_ms,
+                "cache_mb": v.cache_bytes() as f64 / 1048576.0,
+                "layer": [self.layers.photo.w, self.layers.photo.h],
+            })),
             "client": [self.size.0, self.size.1],
             "window_rect": [wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top],
             "monitor_rect": [mr.left, mr.top, mr.right - mr.left, mr.bottom - mr.top],
@@ -4721,6 +5143,14 @@ pub fn run(args: Args) -> i32 {
         Some(c) => (vec![c.path.clone()], false),
         None => args,
     };
+    // Started with photos: they go to the photo view, not the engine (plans/05-photos.md §3.1); the window starts
+    // as it does without a file and shows them as soon as it exists.
+    let (args, start_photos) =
+        if !args.1 && !args.0.is_empty() && args.0.iter().all(|f| mf_core::filetypes::is_photo(f)) {
+            ((Vec::new(), false), args.0)
+        } else {
+            (args, Vec::new())
+        };
     let has_file = !args.0.is_empty();
     let first_files = if args.1 { Vec::new() } else { args.0.clone() };
     engine::spawn(
@@ -4844,6 +5274,7 @@ pub fn run(args: Args) -> i32 {
         Ok(Layers {
             bg: Layer::new(&gfx)?,
             video: gfx.visual()?,
+            photo: Layer::new(&gfx)?,
             art_bg: Layer::new(&gfx)?,
             art: Layer::new(&gfx)?,
             empty: Layer::new(&gfx)?,
@@ -4949,6 +5380,10 @@ pub fn run(args: Args) -> i32 {
         update_result: Arc::new(Mutex::new(None)),
         pending_continue: None,
         video_resume: None,
+        photo: None,
+        photo_pool: None,
+        photo_upload: false,
+        key_repeat: false,
         flush_count: 0,
         flush_worst_ms: 0.0,
         flush_worst_at: 0.0,
@@ -4981,6 +5416,11 @@ pub fn run(args: Args) -> i32 {
     app.update_frame_info();
     app.place_layers();
     app.relayout();
+    if !start_photos.is_empty() {
+        app.open_photos(start_photos.clone(), None);
+        // Other photos of the same Explorer selection may hand over in the next moment (DEC-043).
+        app.own_files = start_photos;
+    }
     if outcome == LoadOutcome::SetAside {
         app.toast("Settings could not be read; the defaults are used.");
     }

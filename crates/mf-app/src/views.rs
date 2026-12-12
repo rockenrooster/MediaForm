@@ -37,6 +37,8 @@ pub struct Ctx<'a> {
     pub banner: Option<&'a Banner>,
     /// The audio view's cover, once taken from the engine (M5.3).
     pub cover: Option<&'a Cover>,
+    /// The photo view (plans/05-photos.md): which photo of how many.
+    pub photo: Option<(usize, usize)>,
 }
 
 /// What the update banner shows (DEC-055): the version, the download's progress once Install now was pressed,
@@ -166,7 +168,9 @@ pub fn layout(c: &Ctx) -> Vec<Control> {
     if let Some(b) = c.banner {
         layout_banner(c, b, &mut v);
     }
-    if c.has_media {
+    if c.photo.is_some() {
+        layout_photo_bar(c, &mut v);
+    } else if c.has_media {
         layout_transport(c, &mut v);
     } else {
         layout_empty(c, &mut v);
@@ -970,6 +974,78 @@ pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
                 }
             }
         }
+    }
+}
+
+/// The photo bar (plans/05-photos.md §3.5) in the transport bar's place and button row: previous, "3 of 120" and
+/// next in the centre; full screen and More on the right.
+fn layout_photo_bar(c: &Ctx, v: &mut Vec<Control>) {
+    let Some((i, n)) = c.photo else { return };
+    let bar_top = c.h - c.px(BOTTOM_H);
+    let b = c.px(40.0);
+    let gap = c.px(4.0);
+    let y = bar_top + c.px(36.0) + (c.px(48.0) - b) / 2.0;
+    let margin = c.px(16.0);
+    let label = c.px(112.0);
+    let x0 = (c.w - (2.0 * b + 2.0 * gap + label)) / 2.0;
+    v.push(Control::new(Id::Prev, rect(x0, y, b, b), LayerId::Bottom, "Previous (Left)").disabled(i == 0));
+    v.push(
+        Control::new(
+            Id::Next,
+            rect(x0 + b + 2.0 * gap + label, y, b, b),
+            LayerId::Bottom,
+            "Next (Right)",
+        )
+        .disabled(i + 1 >= n),
+    );
+    v.push(Control::new(
+        Id::Fullscreen,
+        rect(c.w - margin - 2.0 * b - gap, y, b, b),
+        LayerId::Bottom,
+        if c.fullscreen {
+            "Exit full screen (F)"
+        } else {
+            "Full screen (F)"
+        },
+    ));
+    v.push(Control::new(
+        Id::More,
+        rect(c.w - margin - b, y, b, b),
+        LayerId::Bottom,
+        "Settings",
+    ));
+}
+
+/// The photo bar's buttons and the photo's place in the list.
+pub fn draw_photo_bar(p: &Painter, c: &Ctx, oy: f32) {
+    let o = (0.0, oy);
+    let (Some((i, n)), Some(prev), Some(next)) = (c.photo, c.control(Id::Prev), c.control(Id::Next)) else {
+        return;
+    };
+    let gap = c.px(4.0);
+    let r = rect(
+        prev.rect.right + gap,
+        prev.rect.top - oy,
+        (next.rect.left - prev.rect.right - 2.0 * gap).max(1.0),
+        height(&prev.rect),
+    );
+    p.text(
+        &format!("{} of {}", i + 1, n),
+        &c.f.body_strong,
+        r,
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_CENTER,
+    );
+    for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Bottom) {
+        let g = match ctl.id {
+            Id::Prev => glyph::PREV,
+            Id::Next => glyph::NEXT,
+            Id::Fullscreen if c.fullscreen => glyph::EXIT_FULLSCREEN,
+            Id::Fullscreen => glyph::FULLSCREEN,
+            Id::More => glyph::MORE,
+            _ => continue,
+        };
+        draw_icon_button(p, c, ctl, o, g, c.f, 16);
     }
 }
 

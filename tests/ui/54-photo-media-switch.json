@@ -1,0 +1,15 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "video_frames_presented": { "min": 10 } }, "timeout": 6000 },
+  { "drop": ["{corpus}/photos/browse-jpeg/IMG_0010.jpg"] },
+  { "wait": { "photo.shown_index": 9, "photo.shown_quality": "full", "phase": "Idle", "path": "" }, "timeout": 5000 },
+  { "remember": ["video_frames_presented"] }, { "sleep": 500 },
+  { "expect": { "video_frames_presented": { "eq_saved": "video_frames_presented" }, "cover": null } },
+  { "drop": ["{corpus}/photos/browse-jpeg/IMG_0001.jpg", "{corpus}/photos/browse-jpeg/IMG_0005.jpg", "{corpus}/photos/browse-jpeg/IMG_0003.jpg"] },
+  { "wait": { "photo.count": 3, "photo.index": 0, "photo.name": "IMG_0001.jpg", "photo.shown_quality": "full" }, "timeout": 5000 },
+  { "key": "End" }, { "wait": { "photo.name": "IMG_0005.jpg", "photo.shown_index": 2 }, "timeout": 3000 },
+  { "drop": ["{corpus}/video/h264.mkv"] },
+  { "wait": { "photo": null, "phase": "Playing", "path": { "contains": "h264.mkv" }, "video_frames_since_recovery": { "min": 1 } }, "timeout": 6000 },
+  { "expect": { "title": "h264" } },
+  { "second-launch": ["{corpus}/photos/browse-jpeg/IMG_0007.jpg"] },
+  { "wait": { "photo.name": "IMG_0007.jpg", "photo.shown_quality": "full", "phase": "Idle" }, "timeout": 5000 }
+] }

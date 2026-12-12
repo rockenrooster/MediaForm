@@ -11,9 +11,11 @@
 //! "max" | "close", `shot` name, `close`, `restart`, `second-launch` [args], `burst` [files] (one launch per
 //! file, all at once; `append`; `late` {"index", "ms"} holds one launch up before it hands over; `stall`
 //! {"index", "ms"} creates that launch and the rest that much later), `lose-device` (the render thread acts as if
-//! the graphics driver had restarted).
+//! the graphics driver had restarted), `hold` key with `ms` and `rate` (a held key: down, repeats, up), `warm` folder
+//! (reads its files into the file cache).
 //! Paths: `phase`, `counters.time-pos`, `queue_items.0`, `controls.<name>.<field>`. Expected: a value, or
-//! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`.
+//! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`, `{"eq_saved": name}`,
+//! `{"saved_plus": [name, n]}`.
 //! Strings may use `{root}` and `{corpus}`.
 
 use std::path::{Path, PathBuf};
@@ -281,6 +283,18 @@ fn holds(
     saved: &serde_json::Map<String, Value>,
 ) -> Result<(), String> {
     let got = lookup(dump, path).cloned().unwrap_or(Value::Null);
+    // `{"saved_plus": [name, n]}`: at most the remembered value plus n (memory that must come back, G9.5).
+    if let Some(a) = want.get("saved_plus").and_then(Value::as_array) {
+        let name = a.first().and_then(Value::as_str).unwrap_or("");
+        let plus = a.get(1).and_then(Value::as_f64).unwrap_or(0.0);
+        let base = saved.get(name).and_then(Value::as_f64);
+        return match (got.as_f64(), base) {
+            (Some(g), Some(b)) if g <= b + plus => Ok(()),
+            _ => Err(format!(
+                "{path} is {got}, remembered {name} was {base:?} (+{plus} allowed)"
+            )),
+        };
+    }
     if let Some(name) = want.get("eq_saved").and_then(Value::as_str) {
         let s = saved.get(name).cloned().unwrap_or(Value::Null);
         return if s == got {
@@ -430,6 +444,8 @@ const OPS: &[&str] = &[
     "remember",
     "no-overlap",
     "lose-device",
+    "hold",
+    "warm",
 ];
 
 fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -> Result<(), String> {
@@ -631,6 +647,32 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             copy_data(s, COPY_DEV_DROP, &lines);
         }
         "lose-device" => copy_data(s, COPY_DEV_COMMAND, &["lose-device".to_string()]),
+        "warm" => {
+            // Reads every file of a folder once, so that timings measure MediaForm and not the drive (the corpus
+            // lives on a slow pooled drive on the reference PC; plans/05-photos.md G9.1).
+            let dir = expand(arg.as_str().ok_or("warm needs a folder")?, env);
+            for e in std::fs::read_dir(&dir)
+                .map_err(|e| format!("warm {dir}: {e}"))?
+                .flatten()
+            {
+                let _ = std::fs::read(e.path());
+            }
+        }
+        "hold" => {
+            // A held key: down, then the keyboard's repeats (lParam bit 30) at `rate` a second for `ms`, then up.
+            let vk = vk_of(arg.as_str().ok_or("hold needs a key")?).ok_or("unknown key")? as usize;
+            let ms = st["ms"].as_u64().unwrap_or(1000);
+            let every = Duration::from_millis(1000 / st["rate"].as_u64().unwrap_or(30).max(1));
+            post(s.hwnd, 0x0100, vk, LPARAM(1));
+            let start = Instant::now();
+            let mut next = start + every;
+            while start.elapsed() < Duration::from_millis(ms) {
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
+                post(s.hwnd, 0x0100, vk, LPARAM(0x4000_0001));
+                next += every;
+            }
+            post(s.hwnd, 0x0101, vk, LPARAM(0xC000_0001u32 as i32 as isize));
+        }
         "size" => {
             let a = arg.as_array().ok_or("size needs [w, h]")?;
             s.set_client_size(

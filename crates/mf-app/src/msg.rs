@@ -23,6 +23,8 @@ pub const RENDERER: u32 = WM_APP + 7;
 pub const FORWARDED: u32 = WM_APP + 8;
 /// A seek-bar thumbnail is ready (see `thumbs`).
 pub const THUMB: u32 = WM_APP + 9;
+/// Decoded photos are ready (see `photos`).
+pub const PHOTO: u32 = WM_APP + 10;
 
 /// Timer ids.
 pub const TIMER_POSITION: usize = 1;
@@ -40,3 +42,5 @@ pub const TIMER_POST_START: usize = 10;
 pub const TIMER_LEAVE: usize = 12;
 /// Repaints the update banner's progress while the update downloads (DEC-055).
 pub const TIMER_DOWNLOAD: usize = 13;
+/// A held arrow in the photo view steps when its next step is due (plans/05-photos.md §3.3).
+pub const TIMER_PHOTO_STEP: usize = 14;
