@@ -1,0 +1,47 @@
+{
+  "milestone": "release",
+  "commit": "970e554",
+  "run": "first run",
+  "started": "2026-12-11 08:30",
+  "minutes": 1.4,
+  "engine": {
+    "name": "mediaform-engine-0.42.0-mf2",
+    "version": null,
+    "lock_sha256": "6035adb21a238ef1096bbde0d5c5f36392ffb9f5cf0d27471253fb552aec89dd"
+  },
+  "windows": "26H2 build 26300.10248",
+  "gpu": "AMD Radeon RX 9070 XT, driver 32.0.32029.2010",
+  "display": "2560x1440 at 60 Hz, 100% scale",
+  "gates": [
+    {
+      "gate": "check",
+      "threshold": "format, lint, tests, privacy scan of the tracked files",
+      "measured": "check: all passed",
+      "verdict": "pass"
+    },
+    {
+      "gate": "key",
+      "threshold": "the update public key is committed (owner action O8)",
+      "measured": "present",
+      "verdict": "pass"
+    },
+    {
+      "gate": "build",
+      "threshold": "dist, zip and installer build; static C runtime; --self-check",
+      "measured": "installer: D:\\Stuff\\DevFolder\\MediaForm\\dist\\MediaForm-Setup.exe (17 MB)",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G7.5",
+      "threshold": "privacy scan clean on the history and the release binaries (tracked files: check)",
+      "measured": "history: privacy scan: clean; binaries: privacy scan: clean",
+      "verdict": "pass"
+    },
+    {
+      "gate": "G7.2",
+      "threshold": "the portable folder on another drive, in a path with spaces and non-ASCII characters, passes --self-check and plays a clip with its own engine",
+      "measured": "other drive: True; self-check exit 0: MediaForm 0.1.0.3: engine mpv v0.42.0-mf2-gafd386480c: ok; first_frame_ms=213.4 capture_ms=12.9",
+      "verdict": "pass"
+    }
+  ]
+}

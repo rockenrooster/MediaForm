@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.4 - 2026-12-11
+
 - When the graphics driver restarts or updates itself during playback, the picture comes back by itself within moments, at the same place and paused or not as it was. Before, the video stayed black until MediaForm was started again.
 - A file continued after an update no longer also shows "Resumed from".
 
