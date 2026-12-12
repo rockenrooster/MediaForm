@@ -250,6 +250,7 @@ Crates `mf-engine`, `mf-core`, `mf-app` (binary `MediaForm`), `mf-check` (binary
 | M6 | The engine build | (nothing visible) a smaller, licence-clean engine built from pinned sources | 03 |
 | M7 | Release engineering | install it from GitHub and have it update itself | 03 |
 | M8 | Head-to-head and 1.0 | see the measured comparison and sign off version 1.0 | 04 |
+| M9 | Photos (owner, 2026-12-11, DEC-057) | open photos, run through a folder by holding an arrow, zoom, pan, rotate, slideshow, HEIC | 05 |
 
 Sizes below: **S** about one session slice, **M** two or three, **L** four to six. A work package larger than L must be split before starting.
 
@@ -383,6 +384,11 @@ Read `plans/03-platform-release.md` §6 first. Confirm §7 O7 with the owner bef
 | M8.4 Version 1.0 | S | Footprint table in the README, owner sign-off (§7 O10), tag, release through CI. |
 
 **Exit:** gates G8.1–G8.3.
+
+### 6.10 M9 — Photos
+
+Added by the owner on 2026-12-11 (DEC-057), built before M8's sign-off. Scope, design, gates and work packages:
+[`plans/05-photos.md`](plans/05-photos.md). Photos are decoded by WIC and shown by the interface, not by the engine.
 
 ---
 

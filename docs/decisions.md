@@ -580,3 +580,19 @@ longer shows "Resumed from", and a continue applies only to its own file. The re
 simulated; development instances simulate a loss on request (`lose-device` in the cases): case 49 (playing with the
 bars hidden, paused, and a file without sound in a two-item queue), case 50 (an empty window, then a file). A real
 driver restart stays on the owner's robustness list.
+
+**DEC-057 — MediaForm opens photos (milestone M9).** The owner, 2026-12-11, after hearing that a dropped photo shows
+but that photos are not registered, cannot be browsed, zoomed or rotated and HEIC is untested: "I want all these. and
+make sure that holding arrow key though a folder goes through the images really fast (loading many images a sec like
+a movie almost)". This changes the scope of version 1 (PLAN.md §1.4 and `plans/03-platform-release.md` §4.1 had
+images open only when dropped, never registered). Design in `plans/05-photos.md`: still images bypass the engine and
+are decoded by WIC (already the plan's image decoder, so no new dependency) on worker threads at the size shown, JPEG
+scaled inside the decoder, with a quick and a full quality, prefetch in the direction of travel and a byte-bounded
+cache, so that holding an arrow runs through the photos at up to 20 a second (the owner capped it there the same
+day: "do some light optimization anyways"; G9.1);
+the picture is a composition layer whose transform does zoom, pan and rotation. HEIC, WebP, AVIF and camera RAW use
+the Microsoft Store codecs Windows has (all present on the reference PC); MediaForm installs none. Animated GIF and
+WebP stay films in the engine. Built before M8's sign-off. The spike (S9.1, scoreboard\2026-12-11-M9-spike) found
+that a 24-MP JPEG costs 85–120 ms on one core whatever size it is decoded to, and that 4 threads give 26 a second;
+Windows' HEIF codec decodes one picture at a time (about 5 a second at 1080p, 12 at 1/8), so HEIC browsing runs at
+the codec's pace.

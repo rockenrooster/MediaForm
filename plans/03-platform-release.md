@@ -43,7 +43,7 @@ Implemented with the `windows` crate (PLAN D12); `osdep/win32/smtc.cpp` in the m
 
 - Video (start from): `mp4 m4v mkv webm mov avi wmv asf flv f4v mpg mpeg m1v m2v vob ts m2ts mts mxf ogv ogm 3gp 3g2 divx rm rmvb dv nut wtv`
 - Audio (start from): `mp3 m4a m4b aac flac wav ogg oga opus wma ape wv mka ac3 eac3 dts mlp tta tak mpc aiff aif amr au caf dsf dff spx ra mp2`
-- Subtitle files are recognised for dropping (`plans/01-engine.md` §7.1) and never registered. Images and playlists open when dropped and are not registered in version 1.
+- Subtitle files are recognised for dropping (`plans/01-engine.md` §7.1) and never registered. Playlists open when dropped and are not registered in version 1. Images: `plans/05-photos.md` §4 (registered since M9, DEC-057).
 - Every extension in the table must have at least one passing corpus row or be listed in `tools\corpus\unverified-extensions.md` with the reason (no encoder available to make a sample).
 
 ### 4.2 What registration writes (HKCU only)

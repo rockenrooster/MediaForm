@@ -1,0 +1,43 @@
+## mfcheck photo-spike tools/corpus/out/photos/spike --heic-from …/browse/IMG_0001.jpg
+heic: written with WIC's HEIF encoder (10209491 bytes)
+logical processors: 32
+
+== one photo at a time, box 1920x1080 (median of 5 after a warm-up) ==
+photo-12mp.avif: full 100.5 ms (codec 4000x3000 -> 4000x3000); scaler 90.7 ms (codec 4000x3000 -> 1440x1080); transform 101.1 ms (codec 2000x1500 -> 1440x1080); quick 95.4 ms (codec 500x375 -> 500x375);
+photo-12mp.heic: full 214.2 ms (codec 4000x3000 -> 4000x3000); scaler 240.4 ms (codec 4000x3000 -> 1440x1080); transform 244.7 ms (codec 2000x1500 -> 1440x1080); quick 98.6 ms (codec 500x375 -> 500x375);
+photo-12mp.webp: full 710.5 ms (codec 4000x3000 -> 4000x3000); scaler 720.6 ms (codec 4000x3000 -> 1440x1080); transform 733.3 ms (codec 4000x3000 -> 1440x1080); quick 725.5 ms (codec 4000x3000 -> 4000x3000);
+photo-24mp.png: full 1699.7 ms (codec 6000x4000 -> 6000x4000); scaler 2077.4 ms (codec 6000x4000 -> 1620x1080); transform 2086.0 ms (codec 6000x4000 -> 1620x1080); quick 1747.9 ms (codec 6000x4000 -> 6000x4000);
+IMG_0001.jpg: full 122.3 ms (codec 6000x4000 -> 6000x4000); scaler 110.7 ms (codec 6000x4000 -> 1620x1080); transform 115.4 ms (codec 3000x2000 -> 1620x1080); quick 85.2 ms (codec 750x500 -> 750x500);
+
+== one photo at a time, box 3840x2160 (median of 5 after a warm-up) ==
+photo-12mp.avif: full 127.4 ms (codec 4000x3000 -> 4000x3000); scaler 123.8 ms (codec 4000x3000 -> 2880x2160); transform 153.3 ms (codec 4000x3000 -> 2880x2160); quick 107.7 ms (codec 1000x750 -> 1000x750);
+photo-12mp.heic: full 214.0 ms (codec 4000x3000 -> 4000x3000); scaler 646.4 ms (codec 4000x3000 -> 2880x2160); transform 651.1 ms (codec 4000x3000 -> 2880x2160); quick 141.2 ms (codec 1000x750 -> 1000x750);
+photo-12mp.webp: full 787.4 ms (codec 4000x3000 -> 4000x3000); scaler 755.6 ms (codec 4000x3000 -> 2880x2160); transform 758.9 ms (codec 4000x3000 -> 2880x2160); quick 728.6 ms (codec 4000x3000 -> 4000x3000);
+photo-24mp.png: full 1691.7 ms (codec 6000x4000 -> 6000x4000); scaler 2118.0 ms (codec 6000x4000 -> 3240x2160); transform 2161.4 ms (codec 6000x4000 -> 3240x2160); quick 1705.5 ms (codec 6000x4000 -> 6000x4000);
+IMG_0001.jpg: full 115.7 ms (codec 6000x4000 -> 6000x4000); scaler 147.6 ms (codec 6000x4000 -> 3240x2160); transform 170.5 ms (codec 6000x4000 -> 3240x2160); quick 91.7 ms (codec 1500x1000 -> 1500x1000);
+
+== 24 24-MP JPEGs, photos per second by threads ==
+box 1920x1080 transform: 1t 9/s; 2t 16/s; 4t 26/s; 8t 48/s; 12t 68/s; 16t 80/s;
+box 1920x1080 quick: 1t 12/s; 2t 19/s; 4t 38/s; 8t 73/s; 12t 106/s; 16t 125/s;
+box 3840x2160 transform: 1t 6/s; 2t 10/s; 4t 16/s; 8t 28/s; 12t 37/s; 16t 40/s;
+box 3840x2160 quick: 1t 11/s; 2t 17/s; 4t 32/s; 8t 63/s; 12t 89/s; 16t 109/s;
+
+## --heic-browse
+logical processors: 32
+
+== 24 12-MP HEICs, photos per second by threads ==
+box 1920x1080 transform: 1t 4/s; 2t 5/s; 4t 5/s; 8t 5/s; 12t 5/s; 16t 5/s;
+box 1920x1080 quick: 1t 10/s; 2t 12/s; 4t 12/s; 8t 12/s; 12t 12/s; 16t 11/s;
+box 3840x2160 transform: 1t 2/s; 2t 1/s; 4t 1/s; 8t 1/s; 12t 1/s; 16t 1/s;
+box 3840x2160 quick: 1t 5/s; 2t 6/s; 4t 6/s; 8t 6/s; 12t 6/s; 16t 6/s;
+
+## --thumbs
+logical processors: 32
+photo-12mp.avif: preview 250x188 in 218.1 ms
+photo-12mp.heic: preview 250x188 in 182.1 ms
+photo-12mp.webp: no preview (The bitmap codec does not support a thumbnail. (0x88982F44)) after 29.4 ms
+photo-24mp.png: no preview (The bitmap codec does not support a thumbnail. (0x88982F44)) after 0.7 ms
+IMG_0001.jpg: no preview (The bitmap codec does not support a thumbnail. (0x88982F44)) after 0.7 ms
+IMG_0002.jpg: no preview (The bitmap codec does not support a thumbnail. (0x88982F44)) after 0.7 ms
+IMG_0001.heic: preview 250x188 in 146.7 ms
+IMG_0002.heic: preview 250x188 in 201.6 ms
