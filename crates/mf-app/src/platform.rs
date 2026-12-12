@@ -474,13 +474,17 @@ pub fn register() -> String {
     for (progid, name) in [
         ("MediaForm.Video", "MediaForm video"),
         ("MediaForm.Audio", "MediaForm audio"),
+        ("MediaForm.Image", "MediaForm photo"),
     ] {
         let base = format!("Software\\Classes\\{progid}");
         ok &= reg.set(&base, None, name);
         ok &= reg.set(&format!("{base}\\DefaultIcon"), None, &format!("{exe},0"));
         ok &= reg.set(&format!("{base}\\shell\\open\\command"), None, &open);
-        ok &= reg.set(&format!("{base}\\shell\\enqueue"), None, "Add to MediaForm queue");
-        ok &= reg.set(&format!("{base}\\shell\\enqueue\\command"), None, &enqueue);
+        // Photos are not queued (plans/05-photos.md §4).
+        if progid != "MediaForm.Image" {
+            ok &= reg.set(&format!("{base}\\shell\\enqueue"), None, "Add to MediaForm queue");
+            ok &= reg.set(&format!("{base}\\shell\\enqueue\\command"), None, &enqueue);
+        }
     }
     let app = "Software\\Classes\\Applications\\MediaForm.exe";
     ok &= reg.set(app, Some("FriendlyAppName"), "MediaForm");
@@ -492,10 +496,7 @@ pub fn register() -> String {
         Some("ApplicationDescription"),
         "A fast, light media player",
     );
-    for (list, progid) in [
-        (filetypes::VIDEO, "MediaForm.Video"),
-        (filetypes::AUDIO, "MediaForm.Audio"),
-    ] {
+    for (list, progid) in REGISTERED {
         for e in list {
             ok &= reg.set(&format!("{app}\\SupportedTypes"), Some(&format!(".{e}")), "");
             ok &= reg.set(
@@ -528,13 +529,21 @@ pub fn register() -> String {
     // SAFETY: tells the shell that associations changed.
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
     if ok {
-        format!(
-            "MediaForm is registered for {} file types",
-            filetypes::VIDEO.len() + filetypes::AUDIO.len()
-        )
+        format!("MediaForm is registered for {} file types", registered_count())
     } else {
         "Some file types could not be registered; see the log".into()
     }
+}
+
+/// The registered extensions and their ProgIDs: video, music and, since M9, photos (plans/05-photos.md §4).
+const REGISTERED: [(&[&str], &str); 3] = [
+    (filetypes::VIDEO, "MediaForm.Video"),
+    (filetypes::AUDIO, "MediaForm.Audio"),
+    (filetypes::IMAGE, "MediaForm.Image"),
+];
+
+fn registered_count() -> usize {
+    REGISTERED.iter().map(|(l, _)| l.len()).sum()
 }
 
 fn previously_created() -> Vec<String> {
@@ -546,14 +555,11 @@ fn previously_created() -> Vec<String> {
 /// Removes exactly what `register` wrote, and the keys it had to create.
 pub fn unregister() -> String {
     let created = previously_created();
-    for progid in ["MediaForm.Video", "MediaForm.Audio"] {
+    for progid in ["MediaForm.Video", "MediaForm.Audio", "MediaForm.Image"] {
         delete_tree(&format!("Software\\Classes\\{progid}"));
     }
     delete_tree("Software\\Classes\\Applications\\MediaForm.exe");
-    for (list, progid) in [
-        (filetypes::VIDEO, "MediaForm.Video"),
-        (filetypes::AUDIO, "MediaForm.Audio"),
-    ] {
+    for (list, progid) in REGISTERED {
         for e in list {
             delete_value(&format!("Software\\Classes\\.{e}\\OpenWithProgids"), progid);
         }
@@ -590,10 +596,7 @@ pub fn repair_if_moved() -> Option<String> {
 pub fn registration_status() -> String {
     match reg_string(HKEY_CURRENT_USER, OUR_KEY, "RegisteredExe") {
         Some(p) if p.eq_ignore_ascii_case(&exe_path()) => {
-            format!(
-                "Registered for {} file types",
-                filetypes::VIDEO.len() + filetypes::AUDIO.len()
-            )
+            format!("Registered for {} file types", registered_count())
         }
         Some(_) => "Registered for a copy of MediaForm in another folder".into(),
         None => "Not registered".into(),

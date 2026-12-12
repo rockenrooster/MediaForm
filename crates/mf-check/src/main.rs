@@ -58,6 +58,7 @@ fn main() {
         Some("firstframe") => firstframe::run(&args[1..]),
         Some("launch") => firstframe::launch(&args[1..]),
         Some("photo-spike") => photospike::run(&args[1..]),
+        Some("photo-convert") => photospike::convert(&args[1..]),
         Some("ui") if rest.get(1).map(String::as_str) == Some("soak") => ui::soak(&rest[2..]),
         Some("ui") => ui::run(&rest[1..], json.as_deref()),
         Some("smtc-probe") => smtc_probe::run(&ui::repo_root()),

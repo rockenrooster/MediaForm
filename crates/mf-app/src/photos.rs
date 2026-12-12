@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{GENERIC_READ, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, GUID_WICPixelFormat32bppPBGRA,
-    IWICBitmapFrameDecode, IWICBitmapSource, IWICBitmapSourceTransform, IWICColorContext, IWICImagingFactory,
-    IWICPixelFormatInfo, WICBitmapCacheOnLoad, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
-    WICBitmapPaletteTypeCustom, WICBitmapTransformFlipHorizontal, WICBitmapTransformFlipVertical,
-    WICBitmapTransformOptions, WICBitmapTransformRotate0, WICBitmapTransformRotate90,
-    WICBitmapTransformRotate180, WICBitmapTransformRotate270, WICColorContextProfile,
-    WICDecodeMetadataCacheOnDemand,
+    IWICBitmapCodecInfo, IWICBitmapFrameDecode, IWICBitmapSource, IWICBitmapSourceTransform,
+    IWICColorContext, IWICImagingFactory, IWICPixelFormatInfo, WICBitmapCacheOnLoad, WICBitmapDitherTypeNone,
+    WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICBitmapTransformFlipHorizontal,
+    WICBitmapTransformFlipVertical, WICBitmapTransformOptions, WICBitmapTransformRotate0,
+    WICBitmapTransformRotate90, WICBitmapTransformRotate180, WICBitmapTransformRotate270,
+    WICColorContextProfile, WICComponentEnumerateDefault, WICDecodeMetadataCacheOnDemand, WICDecoder,
 };
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear, PropVariantToUInt16};
 use windows::Win32::System::Com::{
@@ -219,13 +219,15 @@ fn orientation_transform(o: u16) -> (WICBitmapTransformOptions, bool) {
         2 => (WICBitmapTransformFlipHorizontal, false),
         3 => (WICBitmapTransformRotate180, false),
         4 => (WICBitmapTransformFlipVertical, false),
+        // WIC flips first, then turns (case 58 found it): transpose (5) is a mirror and three quarters, transverse (7)
+        // a mirror and one quarter.
         5 => (
-            both(WICBitmapTransformRotate90, WICBitmapTransformFlipHorizontal),
+            both(WICBitmapTransformRotate270, WICBitmapTransformFlipHorizontal),
             true,
         ),
         6 => (WICBitmapTransformRotate90, true),
         7 => (
-            both(WICBitmapTransformRotate270, WICBitmapTransformFlipHorizontal),
+            both(WICBitmapTransformRotate90, WICBitmapTransformFlipHorizontal),
             true,
         ),
         8 => (WICBitmapTransformRotate270, true),
@@ -288,7 +290,7 @@ fn bits_per_pixel(f: &IWICImagingFactory, fmt: &GUID) -> windows::core::Result<u
 /// memory and scaled from there; turned as its EXIF says; colour-managed to sRGB; premultiplied BGRA.
 pub fn decode(f: &IWICImagingFactory, path: &str, q: Quality, bw: u32, bh: u32) -> Result<Picture, String> {
     let wide = mf_win::to_wide(path);
-    let words = |e: windows::core::Error| describe(path, &e);
+    let words = |e: windows::core::Error| describe(f, path, &e);
     // SAFETY: COM calls on live objects created here; buffers are sized from the sizes the codec reports.
     unsafe {
         let t0 = Instant::now();
@@ -441,8 +443,42 @@ pub fn decode(f: &IWICImagingFactory, path: &str, q: Quality, bw: u32, bh: u32) 
     }
 }
 
+/// Windows has a decoder for files with this extension (any installed WIC codec, Store extensions included).
+fn decoder_installed(f: &IWICImagingFactory, ext: &str) -> bool {
+    let want = format!(".{ext}");
+    // SAFETY: COM enumeration of WIC's decoders; each info object is used only inside the loop.
+    unsafe {
+        let Ok(list) =
+            f.CreateComponentEnumerator(WICDecoder.0 as u32, WICComponentEnumerateDefault.0 as u32)
+        else {
+            // Cannot tell: do not blame a missing codec.
+            return true;
+        };
+        loop {
+            let mut item = [None];
+            let mut got = 0u32;
+            if list.Next(&mut item, Some(&mut got)).is_err() || got == 0 {
+                return false;
+            }
+            let Some(Ok(info)) = item[0].take().map(|u| u.cast::<IWICBitmapCodecInfo>()) else {
+                continue;
+            };
+            let mut len = 0u32;
+            let _ = info.GetFileExtensions(&mut [], &mut len);
+            let mut buf = vec![0u16; len as usize + 1];
+            if info.GetFileExtensions(&mut buf, &mut len).is_ok() {
+                let exts =
+                    String::from_utf16_lossy(&buf[..len.saturating_sub(1) as usize]).to_ascii_lowercase();
+                if exts.split(',').any(|e| e.trim() == want) {
+                    return true;
+                }
+            }
+        }
+    }
+}
+
 /// One plain sentence for a photo that cannot be shown (plans/05-photos.md §4): a missing Windows codec is named.
-pub fn describe(path: &str, e: &windows::core::Error) -> String {
+pub fn describe(f: &IWICImagingFactory, path: &str, e: &windows::core::Error) -> String {
     // WINCODEC_ERR_COMPONENTNOTFOUND: no decoder for this file's format.
     const NOT_FOUND: i32 = 0x8898_2F50u32 as i32;
     const UNKNOWN_IMAGE: i32 = 0x8898_2F07u32 as i32;
@@ -461,7 +497,7 @@ pub fn describe(path: &str, e: &windows::core::Error) -> String {
             }
             _ => None,
         };
-        if let Some(n) = need {
+        if let Some(n) = need.filter(|_| !decoder_installed(f, &ext)) {
             return format!(
                 "Windows needs Microsoft's {n} to show this photo. They are free in the Microsoft Store."
             );
@@ -472,7 +508,6 @@ pub fn describe(path: &str, e: &windows::core::Error) -> String {
 }
 
 /// The Store page of the codec a sentence from `describe` names, for its link.
-#[allow(dead_code)] // the photo view's codec link (M9.4)
 pub fn codec_link(message: &str) -> Option<&'static str> {
     if message.contains("HEIF Image Extensions") {
         Some("https://apps.microsoft.com/detail/9pmmsr1cgpwg")

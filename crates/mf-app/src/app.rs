@@ -279,6 +279,7 @@ macro_rules! ctx {
                 count: v.list.len(),
                 zoom: v.zoom.map(|z| (z * 100.0).round() as u32),
                 slideshow: v.slideshow,
+                codec_link: v.error(v.index).and_then(crate::photos::codec_link).is_some(),
             }),
             update_dot: $s.update_dot,
             banner: $s.banner.as_ref(),
@@ -3858,6 +3859,16 @@ impl App {
                 self.photo_zoom_to(if zoomed { None } else { Some(1.0) });
             }
             Id::Rotate => self.photo_rotate(1),
+            Id::CodecLink => {
+                if let Some(link) = self
+                    .photo
+                    .as_ref()
+                    .and_then(|v| v.error(v.index))
+                    .and_then(crate::photos::codec_link)
+                {
+                    crate::platform::open_url(link);
+                }
+            }
             Id::Slideshow => {
                 let on = self.photo.as_ref().is_some_and(|v| v.slideshow);
                 self.photo_slideshow(!on);

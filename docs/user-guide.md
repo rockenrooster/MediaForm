@@ -25,6 +25,22 @@ Settings under **Remember where I stopped**.
 
 Files without a picture show their cover (or a music note) with title, artist and album; the controls stay visible.
 
+## Photos
+
+Open a photo (JPEG, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, icons, camera RAW) and the photos of its folder become
+a strip in name order; open several and exactly those are the strip. **Left** and **Right** (or the bar's arrows)
+move one photo, **Home** and **End** to the ends; hold an arrow and they run past like a film, up to 20 a second.
+
+- **Zoom:** the mouse wheel zooms around the pointer, **+** and **−** around the middle, **1** shows actual pixels,
+  **0** fits the photo to the window (or click the zoom level on the bar). Drag a zoomed photo, or use the arrows, to
+  move around it; **Page Up** and **Page Down** still go to the previous and next photo.
+- **Turn:** **R** turns the view a quarter clockwise, **Shift+R** back. The file itself is never changed.
+- **Slideshow:** **S**, **Space** or the bar's slideshow button; the next photo comes every 4 seconds (2, 4, 8 or 15
+  in Settings → Photos), the screen stays on, and **Esc** ends it.
+
+HEIC (iPhone photos), AVIF and camera RAW need free Microsoft Store extensions that Windows usually has; when one is
+missing, MediaForm says which and offers its Store page. Animated GIFs play like short videos.
+
 ## Mini player
 
 **Ctrl+M** or the mini-player button: a small window that stays on top. Move it by dragging; double-click or press
@@ -32,10 +48,10 @@ Files without a picture show their cover (or a music note) with title, artist an
 
 ## Making MediaForm the default
 
-Settings → **Register MediaForm for media files** adds MediaForm to Windows' list of players. Windows then asks, or
-choose it under **Choose defaults in Windows Settings**. MediaForm never makes itself the default. **Remove
-registration** takes everything back out exactly. If you move a portable copy to another folder, it registers its new
-place by itself the next time it plays something.
+Settings → **Register MediaForm for media files** adds MediaForm to Windows' list of players and photo viewers.
+Windows then asks, or choose it under **Choose defaults in Windows Settings**. MediaForm never makes itself the
+default. **Remove registration** takes everything back out exactly. If you move a portable copy to another folder, it
+registers its new place by itself the next time it plays something.
 
 ## Updates
 

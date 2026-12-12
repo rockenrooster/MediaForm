@@ -15,14 +15,20 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Exe) { $Exe = Join-Path $root "dist\win-x64\MediaForm.exe" }
 if (-not (Test-Path $Exe)) { throw "Build first: scripts\build.ps1 ($Exe is missing)" }
+# A copy registered elsewhere (an installed MediaForm) is the owner's: registering and unregistering this one would
+# take its registration away.
+$registered = (Get-ItemProperty -Path "HKCU:\Software\MediaForm" -Name RegisteredExe -ErrorAction SilentlyContinue).RegisteredExe
+if ($registered -and -not $registered.Equals((Resolve-Path $Exe).Path, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Another MediaForm ($registered) is registered on this PC; the file-type test never touches its registration."
+}
 $out = Join-Path $root "scoreboard\local"
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # Every key registration can touch, from the extension lists the program uses (mf-core filetypes.rs).
 $src = Get-Content (Join-Path $root "crates\mf-core\src\filetypes.rs") -Raw
 function Get-List([string]$name) { ([regex]::Match($src, "pub const $name`: &\[&str\] = &\[(.*?)\];", "Singleline").Groups[1].Value -split ',' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }) }
-$exts = @(Get-List "VIDEO") + @(Get-List "AUDIO")
-$keys = @("Software\Classes\MediaForm.Video", "Software\Classes\MediaForm.Audio", "Software\Classes\Applications\MediaForm.exe",
+$exts = @(Get-List "VIDEO") + @(Get-List "AUDIO") + @(Get-List "IMAGE")
+$keys = @("Software\Classes\MediaForm.Video", "Software\Classes\MediaForm.Audio", "Software\Classes\MediaForm.Image", "Software\Classes\Applications\MediaForm.exe",
     "Software\MediaForm", "Software\RegisteredApplications", "Software\Microsoft\Windows\CurrentVersion\App Paths\MediaForm.exe",
     "Software\Classes\AppUserModelId\MediaForm.App")
 $keys += $exts | ForEach-Object { "Software\Classes\.$_" }
@@ -59,8 +65,8 @@ $env:MEDIAFORM_DEV = $null
 $p = Start-Process $Exe -ArgumentList "--register" -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { throw "--register exited with $($p.ExitCode)" }
 $failures = @()
-foreach ($e in "mkv", "flac") {
-    $progid = if ($e -eq "mkv") { "MediaForm.Video" } else { "MediaForm.Audio" }
+foreach ($e in "mkv", "flac", "jpg") {
+    $progid = switch ($e) { "mkv" { "MediaForm.Video" } "flac" { "MediaForm.Audio" } default { "MediaForm.Image" } }
     $owp = Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\Software\Classes\.$e\OpenWithProgids" -ErrorAction SilentlyContinue
     if (-not $owp -or -not ($owp.PSObject.Properties.Name -contains $progid)) { $failures += ".$e does not offer $progid" }
 }
@@ -68,7 +74,7 @@ $cmd = (Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\Software\Clas
 if ($cmd -notlike "*MediaForm.exe*") { $failures += "MediaForm.Video has no open command" }
 $app = (Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\Software\RegisteredApplications" -ErrorAction SilentlyContinue).MediaForm
 if (-not $app) { $failures += "RegisteredApplications has no MediaForm entry" }
-"registered: " + $(if ($failures) { $failures -join '; ' } else { "MediaForm offered for .mkv and .flac; capabilities registered" })
+"registered: " + $(if ($failures) { $failures -join '; ' } else { "MediaForm offered for .mkv, .flac and .jpg; capabilities registered" })
 
 $p = Start-Process $Exe -ArgumentList "--unregister" -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { $failures += "--unregister exited with $($p.ExitCode)" }

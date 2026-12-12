@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- Photos: MediaForm opens photos in its own view. A folder becomes a strip in name order; hold an arrow and it runs through them like a film, up to 20 a second. Zoom with the wheel or + and −, drag to move around, R to turn the view, and S for a slideshow (Settings → Photos sets its pace). JPEG, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, icons and camera RAW, through Windows' own decoders; a missing Microsoft Store extension is named with a link to it. Photo types are registered with the others (Windows Settings still decides the default).
+
 ## 0.1.0.4 - 2026-12-11
 
 - When the graphics driver restarts or updates itself during playback, the picture comes back by itself within moments, at the same place and paused or not as it was. Before, the video stayed black until MediaForm was started again.

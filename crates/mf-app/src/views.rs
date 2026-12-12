@@ -49,6 +49,8 @@ pub struct PhotoInfo {
     /// The zoom in percent of actual size; `None` while fitted.
     pub zoom: Option<u32>,
     pub slideshow: bool,
+    /// The current photo needs a Windows codec from the Store (its link replaces the zoom buttons).
+    pub codec_link: bool,
 }
 
 /// What the update banner shows (DEC-055): the version, the download's progress once Install now was pressed,
@@ -1019,7 +1021,15 @@ fn layout_photo_bar(c: &Ctx, v: &mut Vec<Control>) {
         )
         .disabled(info.index + 1 >= info.count),
     );
-    if with_zoom {
+    if info.codec_link {
+        let w = c.px(232.0).min((x0 - margin - c.px(8.0)).max(c.px(120.0)));
+        v.push(Control::new(
+            Id::CodecLink,
+            rect(margin, y, w, b),
+            LayerId::Bottom,
+            "Opens the Microsoft Store",
+        ));
+    } else if with_zoom {
         let mut x = margin;
         v.push(
             Control::new(Id::ZoomOut, rect(x, y, b, b), LayerId::Bottom, "Zoom out (-)")
@@ -1116,6 +1126,22 @@ pub fn draw_photo_bar(p: &Painter, c: &Ctx, oy: f32) {
             Id::Fullscreen if c.fullscreen => glyph::EXIT_FULLSCREEN,
             Id::Fullscreen => glyph::FULLSCREEN,
             Id::More => glyph::MORE,
+            Id::CodecLink => {
+                let r = offset(&ctl.rect, -o.0, -o.1);
+                if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
+                    p.fill_round(r, c.px(4.0), fill);
+                }
+                p.stroke_round(r, c.px(4.0), c.accent, c.px(1.0));
+                p.text(
+                    "Get it from the Microsoft Store",
+                    &c.f.body_strong,
+                    r,
+                    tokens::TEXT,
+                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                );
+                focus_ring(p, c, ctl, o, c.px(4.0));
+                continue;
+            }
             Id::ZoomLevel => {
                 let r = offset(&ctl.rect, -o.0, -o.1);
                 if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {

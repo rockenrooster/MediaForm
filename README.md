@@ -19,6 +19,8 @@ See [`PLAN.md`](PLAN.md) for the plan, [`docs/STATUS.md`](docs/STATUS.md) for wh
   speed, loop and shuffle, screenshots to `Pictures\MediaForm`.
 - Seek-bar previews, a mini player, full screen, always on top, the Windows media overlay and media keys, taskbar
   buttons, per-user file-type registration (Windows Settings decides the default; MediaForm never takes it).
+- Photos: a folder becomes a strip you can hold an arrow through at up to 20 photos a second; zoom, pan, turn and
+  slideshow; JPEG, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, icons and camera RAW through Windows' own decoders.
 - Light on the machine: the program is under 1 MB; it shows its window in about 60 ms and the first frame of a
   1080p video in about 260 ms on the reference PC.
 

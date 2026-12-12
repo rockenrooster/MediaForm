@@ -15,7 +15,7 @@ scripts\gate.ps1 M1
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet("M1", "M2", "M3", "M4", "M5", "M6", "release")][string]$Milestone,
+    [Parameter(Mandatory)][ValidateSet("M1", "M2", "M3", "M4", "M5", "M6", "M9", "release")][string]$Milestone,
     [switch]$Rerun
 )
 $ErrorActionPreference = "Stop"
@@ -239,6 +239,19 @@ try {
             Add-CaseGate "G5.5a" "every action reachable by keyboard; high contrast" "ui-g5.5" @("14", "30") | Out-Null
             Add-Gate "G5.5b" "the looks checklist at three scales including high contrast" "owner: demo 2" "owner"
             Add-Gate "G5.3" "every budget of 7 measured on the release build" "B1-B11, B13, B14 above; B12 in G5.4; B15-B16: M6 and G1.1" (V (@($gates | Where-Object { $_.gate -like 'B*' -and $_.verdict -ne 'pass' }).Count -eq 0))
+        }
+        "M9" {
+            # Photos (plans/05-photos.md §6). The browsing folders come from tools\corpus\make-photos.ps1; the cases read
+            # them from the file cache (`warm`), so the drive is not measured (DEC-058).
+            $p = Invoke-Step "make-photos" { pwsh -NoProfile -File tools\corpus\make-photos.ps1 }
+            if ($p.Exit -ne 0) { throw "tools\corpus\make-photos.ps1 failed" }
+            Add-CaseGate "G9.1" "held Right through 120 24-MP JPEGs: >= 18 photos a second (cap 20), gaps <= 150 ms, sharp within 300 ms of letting go; 24 HEICs: gaps <= 300 ms, sharp within 600 ms" "ui-g9.1" @("52", "53") | Out-Null
+            Add-CaseGate "G9.2" "a handed-over 24-MP JPEG sharp within 250 ms; a cold start's first photo within 400 ms of the process starting" "ui-g9.2" @("56") | Out-Null
+            Add-CaseGate "G9.3" "every format the photo view registers that this PC can write, and EXIF orientations 1-8: the red block top-left, grey in the middle; a non-picture gets its sentence" "ui-g9.3" @("58") | Out-Null
+            Add-CaseGate "G9.4" "next/previous/ends, zoom about the pointer, pan, turn, slideshow, a chosen set, photo and media switching, a narrow bar" "ui-g9.4" @("51", "54", "57") | Out-Null
+            Add-CaseGate "G9.5" "browsing 120 photos twice under +200 MB private; leaving the photo view gives it back to +10 MB" "ui-g9.5" @("55") | Out-Null
+            Add-Gate "G9.6" "G7.3 with the photo types: install, upgrade, uninstall restore the registry exactly" "owner: needs a PC without an installed MediaForm (scripts\test-installer.ps1 refuses otherwise)" "owner"
+            Add-Gate "G9.7" "the photo bar, zoom, turn and the codec sentence" "owner: looks" "owner"
         }
         "M6" {
             # MediaForm's own engine (plans/03-platform-release.md §6), built in WSL with Podman (DEC-049), against the

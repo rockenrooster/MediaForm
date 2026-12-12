@@ -223,6 +223,48 @@ pub fn write_heic(f: &IWICImagingFactory, src: &Path, out: &Path) -> R<()> {
     Ok(())
 }
 
+/// `mfcheck photo-convert <in> <out>`: writes `out` with WIC's encoder for its extension (`.heic`: HEIF; `.jxr`: JPEG
+/// XR), for the photo corpus (`tools\corpus\make-photos.ps1`): ffmpeg writes neither.
+pub fn convert(args: &[String]) -> i32 {
+    let (Some(src), Some(out)) = (args.first(), args.get(1)) else {
+        eprintln!("usage: mfcheck photo-convert <in> <out.heic|out.jxr>");
+        return 2;
+    };
+    let container = if out.to_ascii_lowercase().ends_with(".jxr") {
+        windows::Win32::Graphics::Imaging::GUID_ContainerFormatWmp
+    } else {
+        GUID_ContainerFormatHeif
+    };
+    let run = || -> R<()> {
+        let f = factory()?;
+        let fr = frame(&f, Path::new(src))?;
+        let wide = mf_win::to_wide(Path::new(out).as_os_str());
+        // SAFETY: COM calls with live arguments; released at the end of scope.
+        unsafe {
+            let stream = f.CreateStream()?;
+            stream.InitializeFromFilename(PCWSTR(wide.as_ptr()), GENERIC_WRITE.0)?;
+            let encoder = f.CreateEncoder(&container, std::ptr::null())?;
+            encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
+            let mut frame = None;
+            let mut props = None;
+            encoder.CreateNewFrame(&mut frame, &mut props)?;
+            let frame = frame.ok_or_else(windows::core::Error::empty)?;
+            frame.Initialize(props.as_ref())?;
+            frame.WriteSource(&fr, std::ptr::null())?;
+            frame.Commit()?;
+            encoder.Commit()?;
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("photo-convert: {e}");
+            1
+        }
+    }
+}
+
 fn images_in(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()

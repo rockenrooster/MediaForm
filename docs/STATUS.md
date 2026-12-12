@@ -6,14 +6,14 @@ demos and looks), and is declared done when the owner has judged it. M6 done: Me
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
 M7 done in its automated parts: v0.1.0.4 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
-demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is under
-way: the photo view and browsing are built and measured (M9.1, M9.2); zoom, pan, rotate, slideshow, formats and
-registration follow.
+demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is built:
+the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
+in the scoreboard, and the registration test (G9.6) and the looks (G9.7) wait for the owner.
 **Updated:** 2026-12-11
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
-clone. The owner delegated decisions for this run of the plan; those taken under it are DEC-034 to DEC-058 (DEC-044
+clone. The owner delegated decisions for this run of the plan; those taken under it are DEC-034 to DEC-059 (DEC-044
 is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the owner's choice of commit e-mail).
 
 ## Done (with evidence)
@@ -26,7 +26,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 50 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 58 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -50,10 +50,11 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   off-screen (DEC-038; the ninth, a simulated video device loss, DEC-056). `scripts\build.ps1` (-Zip, -Installer, -Sign; notices generated; the shipped shader cache,
   DEC-035, DEC-045), `scripts\release.ps1`, `scripts\new-signing-key.ps1` (the owner's),
   `.github\workflows\release.yml`, README with the footprint table, user guide, architecture and engine notes.
-- **M9 in progress** (plans/05-photos.md; spike scoreboard/2026-12-11-M9-spike): photos open in their own view, decoded
-  by WIC on 4 threads and never by the engine; a folder is the list; a held arrow runs at the 20-a-second cap (cases
-  51–56, DEC-058). Still to build: zoom, pan, rotate, slideshow (M9.3); the format corpus, codec sentences and
-  registration (M9.4).
+- **M9** (plans/05-photos.md; spike scoreboard/2026-12-11-M9-spike): photos open in their own view, decoded by WIC
+  on 4 threads and never by the engine; a folder is the list; a held arrow runs at the 20-a-second cap; zoom about the
+  pointer, pan, turn, slideshow; every registered format this PC can write and EXIF orientations 1–8 checked from
+  pixels (cases 51–58, DEC-058, DEC-059). Waiting for the owner: G9.6 (the installer test with photo types needs a PC
+  without an installed MediaForm) and G9.7 (looks).
 
 ## Measured against budgets (release build, off-screen; M2 at 3c70a8f)
 

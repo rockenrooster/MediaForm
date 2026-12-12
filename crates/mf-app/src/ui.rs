@@ -239,6 +239,8 @@ pub enum Id {
     ZoomIn,
     Rotate,
     Slideshow,
+    /// The Store page of a missing Windows codec, while the current photo needs one (plans/05-photos.md §4).
+    CodecLink,
 }
 
 impl Id {

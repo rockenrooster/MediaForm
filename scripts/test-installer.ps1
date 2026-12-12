@@ -29,8 +29,8 @@ if (-not (Test-Path $setup)) { throw "dist\MediaForm-Setup.exe is missing (scrip
 # The registry keys registration can touch (as scripts\test-filetypes.ps1, G4.3).
 $src = Get-Content (Join-Path $root "crates\mf-core\src\filetypes.rs") -Raw
 function Get-List([string]$name) { ([regex]::Match($src, "pub const $name`: &\[&str\] = &\[(.*?)\];", "Singleline").Groups[1].Value -split ',' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }) }
-$exts = @(Get-List "VIDEO") + @(Get-List "AUDIO")
-$keys = @("Software\Classes\MediaForm.Video", "Software\Classes\MediaForm.Audio", "Software\Classes\Applications\MediaForm.exe",
+$exts = @(Get-List "VIDEO") + @(Get-List "AUDIO") + @(Get-List "IMAGE")
+$keys = @("Software\Classes\MediaForm.Video", "Software\Classes\MediaForm.Audio", "Software\Classes\MediaForm.Image", "Software\Classes\Applications\MediaForm.exe",
     "Software\MediaForm", "Software\RegisteredApplications", "Software\Microsoft\Windows\CurrentVersion\App Paths\MediaForm.exe",
     "Software\Classes\AppUserModelId\MediaForm.App") + @($exts | ForEach-Object { "Software\Classes\.$_" })
 $userChoice = $exts | ForEach-Object { "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.$_" }

@@ -103,10 +103,13 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
 
 ## 5. Corpus
 
-`tools\corpus\photos.json` (rows) and `make-photos.ps1` make `tools\corpus\out\photos\` with the ffmpeg on PATH (JPEG,
-progressive JPEG, PNG 8- and 16-bit with alpha, BMP, TIFF, GIF still and animated, WebP lossy and lossless, AVIF, JPEG
-XR) and WIC's own encoders (HEIC when the HEIF extension can encode; EXIF orientations 1–8 written with WIC's metadata
-writer). Each picture has a known colour patch in a known corner so orientation and colour are checked from pixels.
+`tools\corpus\make-photos.ps1` makes `tools\corpus\out\photos\formats\` with the ffmpeg on PATH (JPEG, PNG 8- and
+16-bit, BMP, TIFF, WebP lossy and lossless, AVIF, an icon) and WIC's own encoders through `mfcheck photo-convert`
+(HEIC, JPEG XR), the same picture stored turned for each EXIF orientation 1–8 (the APP1 block written by the script),
+a text file named `.jpg` and a JPEG cut short. Each picture is grey with a red block in its top-left corner, so
+orientation and colour are checked from pixels of the composed window (case 58). Not covered: progressive JPEG
+(ffmpeg writes baseline only), camera RAW (nothing here writes it), and the missing-codec sentence (every codec is
+installed on the reference PC; the decision is `decoder_installed`, which asks WIC for a decoder of the extension).
 Browsing folders (`make-photos.ps1`): 120 24-MP JPEGs (photo-like content: gradients and grain, about 11 MB each) and
 24 12-MP HEICs written by WIC's HEIF encoder.
 

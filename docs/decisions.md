@@ -611,3 +611,16 @@ Measured (cases 51–56): 101 photos in 5 s held (the 20-a-second cap), never mo
 300 ms of letting go; HEIC about 11 a second, pauses up to 225 ms, sharp within 600 ms; a handed-over photo sharp in
 114 ms, a cold start's first photo 130 ms after the process starts; browsing 120 photos twice peaks about 200 MB of
 private memory and leaving the photo view gives it back to within 10 MB.
+
+**DEC-059 — Zoom, turn, slideshow, formats and registration for photos (M9.3, M9.4).** The wheel zooms about the
+pointer in the photo view (volume and seeking mean nothing there); zoom is the layer's transform, and a sharper decode
+follows 150 ms after zooming rests, up to the full photo (a 24-MP one is 96 MB, copied to its layer in about 13 ms on
+WARP, so the interface device stays WARP). The view's turn is a transform too and never touches the file. S, Space and
+the bar start and stop the slideshow; Esc ends it and full screen in one press. Case 58 found that WIC flips before it
+turns: EXIF orientations 5 and 7 are a mirror with three quarters and one quarter respectively, the reverse of the
+first mapping. A missing codec is named only when WIC has no decoder for the extension at all (a damaged HEIC on a PC
+with the extensions gets the plain "not a picture Windows can read"), and the bar offers the codec's Store page in
+place of the zoom buttons. Photo types are registered with a `MediaForm.Image` ProgID beside video and music, without
+the "Add to queue" verb. G9.6 (the installer test with photo types) cannot run on the reference PC while the owner's
+MediaForm is installed: the installer test refuses, and `scripts\test-filetypes.ps1` now refuses too when another
+copy's registration is present (it would have taken the owner's away).
