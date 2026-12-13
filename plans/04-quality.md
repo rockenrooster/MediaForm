@@ -170,7 +170,7 @@ Cases are JSON files in `tests\ui\`: `launch` (with a clip), `wait` (a value in 
 
 Input is **posted to the window** by default, so a run does not take over the mouse. A small set of cases marked `real-input` uses `SendInput` for what posting cannot reach (dragging the window, the caption buttons, snap). Those need the window in the foreground; `gate.ps1` runs them last and says so.
 
-Minimum case list for G2.3 (grows in M3–M5): play and pause by button, key and click; seek by click, drag and keys; volume by slider, wheel and keys; mute; previous and next; every key in the input map; bars hide after 2.5 s and return on movement; cursor hidden with them; fullscreen by key, button and double-click (window rectangle equals the monitor's); always on top; open by dialog-free paths (argument, drop, second launch); the error view on a `fail` row; narrow-window rules at four widths; three DPI scales.
+Minimum case list for G2.3 (grows in M3–M5): play and pause by button, key and click; seek by click, drag and keys; volume by slider, wheel and keys; mute; previous and next; every key in the input map; bars hide after 1.75 s and return on movement; cursor hidden with them; fullscreen by key, button and double-click (window rectangle equals the monitor's); always on top; open by dialog-free paths (argument, drop, second launch); the error view on a `fail` row; narrow-window rules at four widths; three DPI scales.
 
 ### 5.4 Vendored measuring scripts
 

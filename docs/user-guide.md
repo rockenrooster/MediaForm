@@ -10,7 +10,7 @@
 
 ## Playing
 
-The controls appear when the mouse moves and fade after two and a half seconds while a video plays. Click the
+The controls appear when the mouse moves and fade after 1.75 seconds while a video plays. Click the
 picture to pause, double-click it for full screen. The seek bar shows a preview of the frame under the pointer.
 **Subtitles and audio** (the CC button) lists the tracks and lets you add a subtitle file; dropping a subtitle file
 on a playing video adds it too. **Speed**, the **queue** (loop, shuffle, remove, clear) and **More** (always on top,

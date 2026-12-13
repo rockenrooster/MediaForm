@@ -36,7 +36,7 @@ pub mod tokens {
     /// Animation timings (ms).
     pub const BARS_IN: u32 = 120;
     pub const BARS_OUT: u32 = 250;
-    pub const BARS_IDLE_HIDE: u64 = 2500;
+    pub const BARS_IDLE_HIDE: u64 = 1750;
     pub const BARS_LEAVE_HIDE: u64 = 800;
     pub const TOAST_HOLD: u64 = 1200;
     pub const SPINNER_DELAY: u64 = 400;

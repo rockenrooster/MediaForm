@@ -640,3 +640,8 @@ late here. The engine's WASAPI thread already registers itself as MMCSS "Pro Aud
 Cost: none at idle or paused; software decoding now runs ahead of ordinary programs, as it should while someone
 watches. Child processes inherit the class (marked `ponytail:` in `main.rs`). Not verified: sound through a real
 device under load, and the owner's own kind of load; the owner listens and watches.
+
+**DEC-061 — The bars hide after 1.75 s.** The owner, 2026-12-13: while a video plays, the bars and the pointer hide
+1.75 s after the last movement or key (`BARS_IDLE_HIDE`), not 2.5 s. Leaving the window still hides them after 0.8 s,
+and everything that keeps them shown (plans/02-ui.md §6.3) is unchanged. Case 05 now checks that they are still shown
+1.2 s after a movement.
