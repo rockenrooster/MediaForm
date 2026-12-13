@@ -4,7 +4,7 @@
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 done: MediaForm runs on its own engine,
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
-M7 done in its automated parts: v0.1.0.6 is published on GitHub with the installer, the portable zip and the signed
+M7 done in its automated parts: v0.1.0.7 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
 demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is built:
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
@@ -72,7 +72,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   declared done after these (their clean-clone re-verifications have passed).
 - **O8** done: the signing key exists (private copy in `keys\`, git-ignored, in the owner's own backups) and is the
   repository secret `MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`. **O9** done: the repository is public and the owner
-  had v0.1.0.0 to v0.1.0.6 released from 2026-12-10 to 13 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
+  had v0.1.0.0 to v0.1.0.7 released from 2026-12-10 to 13 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
   release workflow built, signed and published each; the published installer matches its manifest, whose signature
   verifies with the committed key). A release run takes about 1.5 minutes (dependencies cached from main by
   `build-cache.yml`). The owner allows a release without asking when a fix is proven (reproduced, a case failing
@@ -96,5 +96,5 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **Playback under load** (DEC-060, released in v0.1.0.6): MediaForm now runs at Above Normal priority; under a full
   synthetic CPU load the 1080p60 file dropped 186 and 152 frames before and 0 after. The owner checks it by ear and
   eye under their own load.
-- **Bars hide after 1.75 s** (DEC-061, the owner's request), not yet released.
+- **Bars hide after 1.75 s** (DEC-061, the owner's request), released in v0.1.0.7.
 - **M8:** the owner's library scan, sign-off and version 1.0.
