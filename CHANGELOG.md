@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.7 - 2026-12-13
+
 - While a video plays, the controls fade 1.75 seconds after the mouse stops moving, where before they waited 2.5 seconds.
 
 ## 0.1.0.6 - 2026-12-13
