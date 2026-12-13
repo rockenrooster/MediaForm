@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.6 - 2026-12-13
+
 - Video and music keep playing smoothly while other programs keep the processor busy: MediaForm now asks Windows to run it ahead of ordinary programs. Under a full load in testing, a 1080p60 video dropped no frames, where before it dropped about one frame in sixteen.
 
 ## 0.1.0.5 - 2026-12-11
