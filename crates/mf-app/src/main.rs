@@ -83,6 +83,7 @@ fn main() {
     if settings.single_window && instance::hand_over(paths.dev.as_deref(), &files, append) {
         std::process::exit(0);
     }
+    playback_priority();
     std::process::exit(app::run(app::Args {
         files,
         append,
@@ -90,6 +91,18 @@ fn main() {
         settings,
         outcome,
     }));
+}
+
+/// Above Normal, so that the engine's demuxing, decoding and audio threads and the render thread keep up while ordinary
+/// programs load every core (DEC-060). Idle and paused threads cost nothing at any priority.
+/// ponytail: child processes inherit it (a browser opened from About when none runs); lower around those launches if
+/// that ever matters.
+fn playback_priority() {
+    use windows::Win32::System::Threading::{
+        ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
+    };
+    // SAFETY: changes only this process's priority class. A failure leaves Normal, as before (the log is not open yet).
+    let _ = unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) };
 }
 
 /// Writes a line for the switches that print: to the inherited output, else to the parent's console.

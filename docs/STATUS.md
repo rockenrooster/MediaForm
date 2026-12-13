@@ -10,7 +10,7 @@ demos and looks, and the robustness rows that need hands. M9 (photos, the owner'
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
 in the scoreboard (2026-12-11-M9-922331e), it shipped in v0.1.0.5, and the registration test (G9.6) and the looks
 (G9.7) wait for the owner.
-**Updated:** 2026-12-11
+**Updated:** 2026-12-13
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
@@ -93,4 +93,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   nobody uses the PC because it takes focus by design (DEC-052).
 - The Windows 11 Media Player app cannot be installed here (DEC-013); VLC stands in for the head-to-head.
 - The engine crash of DEC-024 is worth reporting upstream (mpv).
+- **Playback under load** (DEC-060, not yet released): MediaForm now runs at Above Normal priority; under a full
+  synthetic CPU load the 1080p60 file dropped 186 and 152 frames before and 0 after. The owner checks it by ear and
+  eye under their own load.
 - **M8:** the owner's library scan, sign-off and version 1.0.

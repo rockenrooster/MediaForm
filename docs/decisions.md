@@ -624,3 +624,19 @@ place of the zoom buttons. Photo types are registered with a `MediaForm.Image` P
 the "Add to queue" verb. G9.6 (the installer test with photo types) cannot run on the reference PC while the owner's
 MediaForm is installed: the installer test refuses, and `scripts\test-filetypes.ps1` now refuses too when another
 copy's registration is present (it would have taken the owner's away).
+
+**DEC-060 — MediaForm runs at Above Normal priority.** The owner, 2026-12-13: playback stutters while the PC is
+loaded. MediaForm set no priority, so it ran at Normal and shared the CPU equally with whatever loaded it. Reproduced
+off-screen with the engine's null audio output (DEC-023): the 1080p60 H.264 corpus file played for 45 s while four
+ffmpeg encodes (x264 `medium`, 2160p60 test pattern) held all 32 threads at 99–100 %. At Normal the engine dropped
+186 and 152 frames in two runs, and one run had an audio underrun; with no load, 0; at Above Normal, 0 dropped frames
+and no underrun in two runs. Two encodes (100 % load, less oversubscribed) dropped 4 frames at Normal. The output was
+never late (`vo-delayed-frame-count` 0 throughout): the frames were dropped because the engine's own threads (demuxing,
+decoding, A/V sync) waited for the CPU, and only the process's priority class reaches those threads. So `main` sets
+`ABOVE_NORMAL_PRIORITY_CLASS` once the instance knows it will not hand over to a running one. Not taken: mpv's
+`priority` option (the same call, made later inside the engine), and an MMCSS "Playback" registration of the render
+thread such as `mpv.exe` makes for its own video thread (`video/out/w32_common.c`); the render thread was never the one
+late here. The engine's WASAPI thread already registers itself as MMCSS "Pro Audio" (`audio/out/ao_wasapi_utils.c`).
+Cost: none at idle or paused; software decoding now runs ahead of ordinary programs, as it should while someone
+watches. Child processes inherit the class (marked `ponytail:` in `main.rs`). Not verified: sound through a real
+device under load, and the owner's own kind of load; the owner listens and watches.
