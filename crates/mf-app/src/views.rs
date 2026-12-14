@@ -1877,8 +1877,19 @@ pub fn mini_seek_time(c: &Ctx, x: f32) -> f64 {
     ((x / c.w.max(1.0)).clamp(0.0, 1.0) as f64) * c.st.duration
 }
 
-/// Where the audio view's block sits (plans/02-ui.md §7.4): the cover at up to 40% of the window's shorter side,
-/// the text to its right, or below it when the window is narrower than 720. Rectangles are relative to `rect`.
+/// The size of a `w` × `h` cover drawn with its longer side `size` long: a cover that is not square keeps its shape.
+fn cover_fit(w: u32, h: u32, size: f32) -> (f32, f32) {
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    if w >= h {
+        (size, (size * h / w).round().max(1.0))
+    } else {
+        ((size * w / h).round().max(1.0), size)
+    }
+}
+
+/// Where the audio view's block sits (plans/02-ui.md §7.4): the cover's longer side at up to 40% of the window's
+/// shorter side, the text to its right, or below it when the window is narrower than 720. Rectangles are relative to
+/// `rect`.
 pub struct ArtLayout {
     pub rect: Rect,
     pub cover: Rect,
@@ -1889,7 +1900,7 @@ pub struct ArtLayout {
 pub fn art_layout(c: &Ctx) -> ArtLayout {
     let top = c.px(TOP_H);
     let avail_h = (c.h - top - c.px(BOTTOM_SCRIM)).max(c.px(96.0));
-    if c.cover.is_none() {
+    let Some(cv) = c.cover else {
         // The placeholder glyph, centred in the space between the bars.
         let s = c.px(96.0);
         let r = rect(
@@ -1904,12 +1915,13 @@ pub fn art_layout(c: &Ctx) -> ArtLayout {
             text: rect(0.0, 0.0, 0.0, 0.0),
             below: false,
         };
-    }
+    };
     let below = c.w < c.px(720.0);
     let size = (c.w.min(c.h) * 0.4)
         .min(avail_h - if below { c.px(110.0) } else { 0.0 })
         .max(c.px(64.0))
         .round();
+    let (cw, ch) = cover_fit(cv.w, cv.h, size);
     let text_h = c.px(40.0 + 6.0 + 26.0 + 24.0);
     let text_w = if below {
         (c.w - c.px(48.0)).max(c.px(120.0))
@@ -1918,21 +1930,21 @@ pub fn art_layout(c: &Ctx) -> ArtLayout {
     };
     let gap = c.px(32.0);
     let (bw, bh) = if below {
-        (size.max(text_w), size + c.px(16.0) + text_h)
+        (cw.max(text_w), ch + c.px(16.0) + text_h)
     } else {
-        (size + gap + text_w, size.max(text_h))
+        (cw + gap + text_w, ch.max(text_h))
     };
     let x = ((c.w - bw) / 2.0).round();
     let y = (top + (avail_h - bh) / 2.0).round().max(top);
     let (cover, text) = if below {
         (
-            rect(((bw - size) / 2.0).round(), 0.0, size, size),
-            rect(0.0, size + c.px(16.0), bw, text_h),
+            rect(((bw - cw) / 2.0).round(), 0.0, cw, ch),
+            rect(0.0, ch + c.px(16.0), bw, text_h),
         )
     } else {
         (
-            rect(0.0, ((bh - size) / 2.0).round(), size, size),
-            rect(size + gap, ((bh - text_h) / 2.0).round(), text_w, text_h),
+            rect(0.0, ((bh - ch) / 2.0).round(), cw, ch),
+            rect(cw + gap, ((bh - text_h) / 2.0).round(), text_w, text_h),
         )
     };
     ArtLayout {
@@ -1995,10 +2007,10 @@ pub fn draw_art(p: &Painter, c: &Ctx, l: &ArtLayout) {
         return;
     };
     let r = l.cover;
-    let size = (r.right - r.left) as u32;
-    let small = scale_bgra(&cv.bgra, cv.w, cv.h, size, size);
+    let (w, h) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
+    let small = scale_bgra(&cv.bgra, cv.w, cv.h, w, h);
     p.shadow_round(r, c.px(8.0), c.px(16.0));
-    p.bitmap_round(&small, size, size, size * 4, r.left, r.top, c.px(8.0));
+    p.bitmap_round(&small, w, h, w * 4, r.left, r.top, c.px(8.0));
     let md = &c.st.metadata;
     let align = if l.below {
         DWRITE_TEXT_ALIGNMENT_CENTER
@@ -2023,5 +2035,19 @@ pub fn draw_art(p: &Painter, c: &Ctx, l: &ArtLayout) {
             p.text(s, font, rect(t.left, y, tw, c.px(26.0)), tokens::TEXT2, align);
             y += c.px(26.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cover_fit;
+
+    #[test]
+    fn a_cover_keeps_its_shape() {
+        assert_eq!(cover_fit(300, 300, 288.0), (288.0, 288.0));
+        assert_eq!(cover_fit(640, 360, 288.0), (288.0, 162.0));
+        assert_eq!(cover_fit(360, 640, 288.0), (162.0, 288.0));
+        // A degenerate picture still gets a pixel.
+        assert_eq!(cover_fit(10_000, 1, 288.0), (288.0, 1.0));
     }
 }

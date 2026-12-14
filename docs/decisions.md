@@ -645,3 +645,10 @@ device under load, and the owner's own kind of load; the owner listens and watch
 1.75 s after the last movement or key (`BARS_IDLE_HIDE`), not 2.5 s. Leaving the window still hides them after 0.8 s,
 and everything that keeps them shown (plans/02-ui.md §6.3) is unchanged. Case 05 now checks that they are still shown
 1.2 s after a movement.
+
+**DEC-062 — A cover that is not square keeps its shape.** The owner, 2026-12-13: the audio view drew every cover
+scaled into a square, so a wide or tall cover was squeezed. Now the cover's longer side takes the square's place (up
+to 40% of the window's shorter side) and the other side follows the picture; the text and the block around it follow
+the cover's real size. The backdrop already cropped instead of squeezing. Added to the corpus as row 148,
+`cover-wide-mp3` (a 640×360 cover; rows are only added), and case 59 checks the drawn size: 288 × 162 beside the text at
+1280 × 720 and 256 × 144 below it at 640 × 640. A square cover is drawn as before.

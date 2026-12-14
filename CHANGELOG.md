@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- Music with cover art that is not square (a wide video still, a tall poster) shows the picture in its own shape; before, it was squeezed into a square.
+
 ## 0.1.0.7 - 2026-12-13
 
 - While a video plays, the controls fade 1.75 seconds after the mouse stops moving, where before they waited 2.5 seconds.

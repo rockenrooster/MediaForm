@@ -5124,6 +5124,14 @@ impl App {
             }
         }
         let bars = self.ix.bars_visible || !self.has_media();
+        // The audio view's cover as drawn, in pixels (it keeps the picture's shape).
+        let cover_drawn = if self.cover.is_some() {
+            let c = ctx!(self);
+            let r = views::art_layout(&c).cover;
+            Some([(r.right - r.left) as u32, (r.bottom - r.top) as u32])
+        } else {
+            None
+        };
         let mut wr = RECT::default();
         // SAFETY: plain queries on our own window.
         let topmost = unsafe {
@@ -5185,6 +5193,7 @@ impl App {
             "input_worst_ms": self.input_worst_ms,
             "surface_bytes": self.surface_bytes(),
             "cover": self.cover.as_ref().map(|c| [c.w, c.h]),
+            "cover_drawn": cover_drawn,
             "high_contrast": crate::gfx::contrast().is_some(),
             "private_kb": dev::process_now().2,
             "thumb_time": self.thumb_img.as_ref().map(|t| t.time),

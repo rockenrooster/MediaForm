@@ -883,6 +883,12 @@
       "class": "play",
       "size": 166950,
       "sha256": "0ed7e8999f750aef16edf45211d1fc4411ed27b9e6fb34ff4a49112a2d1c114f"
+    },
+    "cover-wide-mp3": {
+      "file": "tracks/cover-wide.mp3",
+      "class": "play",
+      "size": 65865,
+      "sha256": "56ce78fdc404a432e61421059553a9f505bb030f587b3f6894694bed05dd7aa6"
     }
   }
 }

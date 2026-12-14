@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/tracks/cover-wide.mp3"], "size": [1280, 720], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "kind": "Audio", "cover": { "not": null } }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "expect": { "cover.0": 640, "cover.1": 360, "cover_drawn.0": 288, "cover_drawn.1": 162 }, "why": "a 16:9 cover keeps its shape: longer side 40% of 720" },
+  { "shot": "wide-cover" },
+  { "size": [640, 640] }, { "wait": { "client.0": 640 } },
+  { "expect": { "cover_drawn.0": 256, "cover_drawn.1": 144 }, "why": "the same below the text, at 40% of 640" },
+  { "shot": "wide-cover-narrow" }
+] }

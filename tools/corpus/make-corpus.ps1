@@ -28,6 +28,9 @@ $chapters = Join-Path $work "chapters.txt"
 
 $cover = Join-Path $work "cover.jpg"
 if (-not (Test-Path $cover)) { & ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=0x2060C0:s=300x300:d=1" -frames:v 1 $cover }
+# A cover that is not square (16:9), with a pattern that shows any stretching.
+$wideCover = Join-Path $work "cover-wide.jpg"
+if (-not (Test-Path $wideCover)) { & ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=640x360:d=1" -frames:v 1 $wideCover }
 $subAss = Join-Path $work "cue.ass"
 & ffmpeg -hide_banner -loglevel error -y -i $sub $subAss
 
@@ -66,7 +69,7 @@ $sup.AddRange((New-PgsSegment 0x80 225000 ([byte[]]@())))
 
 $ffver = ((& ffmpeg -hide_banner -version 2>$null) | Select-Object -First 1)
 function Expand([string]$s) {
-    $s = $s.Replace('$SUBASS', $subAss).Replace('$SUB', $sub).Replace('$CHAPTERS', $chapters).Replace('$COVER', $cover).Replace('$PGS', $pgs)
+    $s = $s.Replace('$SUBASS', $subAss).Replace('$SUB', $sub).Replace('$CHAPTERS', $chapters).Replace('$WIDECOVER', $wideCover).Replace('$COVER', $cover).Replace('$PGS', $pgs)
     foreach ($k in $spec.sources.PSObject.Properties.Name) { $s = $s.Replace('$' + $k, $spec.sources.$k) }
     return $s
 }

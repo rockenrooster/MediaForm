@@ -97,4 +97,6 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   synthetic CPU load the 1080p60 file dropped 186 and 152 frames before and 0 after. The owner checks it by ear and
   eye under their own load.
 - **Bars hide after 1.75 s** (DEC-061, the owner's request), released in v0.1.0.7.
+- **Covers keep their shape** (DEC-062, the owner's request), not yet released: corpus row 148 `cover-wide-mp3` (a
+  16:9 cover) and case 59.
 - **M8:** the owner's library scan, sign-off and version 1.0.
