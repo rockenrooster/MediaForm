@@ -1,28 +1,79 @@
-# MediaForm
+<p align="center">
+  <img src="docs/images/icon.png" width="96" alt="MediaForm">
+</p>
 
-A fast, light media player for Windows, written in Rust around the mpv engine. Double-click a video or audio
-file and it is playing almost at once, in a quiet window with the controls people expect and nothing else. It is
-meant to replace the Windows 11 Media Player app for everyday playback, not to replace VLC or MPC-HC.
+<h1 align="center">MediaForm</h1>
 
-**Status:** first release, 0.1.0.0: download the installer or the portable zip from the [releases](https://github.com/rockenrooster/MediaForm/releases).
-See [`PLAN.md`](PLAN.md) for the plan, [`docs/STATUS.md`](docs/STATUS.md) for where the work stands and `scoreboard\` for the measured results.
+<p align="center">
+  <b>A fast, light media player for Windows.</b><br>
+  Double-click a video, song or photo and it is showing almost at once, in a quiet window with the controls you expect and nothing else.
+</p>
+
+<p align="center">
+  <a href="https://github.com/rockenrooster/MediaForm/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/rockenrooster/MediaForm?label=download&color=e8607a"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-7a5cff">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-3fb1a3"></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/player.jpg" width="860" alt="MediaForm playing a video, paused at 0:39, with the controls bar along the bottom">
+</p>
+
+MediaForm is written in Rust around the mpv playback engine. It is meant to replace the Windows 11 Media Player app
+for everyday playback, not VLC or MPC-HC: the program is under 1 MB, its window shows in about 60 ms, and the first
+frame of a 1080p video in about a quarter of a second.
+
+## Install
+
+1. Download **`MediaForm-Setup.exe`** from the [latest release](https://github.com/rockenrooster/MediaForm/releases/latest)
+   and run it. It installs for your user only (no administrator rights). Prefer no installer? The
+   `MediaForm-<version>-windows-x64.zip` is portable: unzip it anywhere and run `MediaForm.exe`.
+2. To open your videos and music with it, go to Windows **Settings > Apps > Default apps** and pick MediaForm for the
+   file types you want. The installer offers MediaForm for video and audio files; Windows decides the default, and
+   MediaForm never takes it by itself.
+
+> Windows may say "Windows protected your PC" the first time, because the installer is not signed with a paid
+> certificate. Click **More info**, then **Run anyway**.
+
+MediaForm checks for a new version when it starts and offers it in a banner; updates are verified against the
+project's signing key before they are installed.
 
 ## What it does
 
-- Plays the formats in the test corpus (`tools\corpus\rows.json`) with the graphics card decoding where it can:
-  H.264, HEVC (also 10-bit), AV1, VP8/VP9, MPEG-1/2/4, Theora, WMV, ProRes, MJPEG; AAC, MP3, FLAC, Opus, Vorbis,
-  WAV, WMA, ALAC, AC-3, WavPack; in MP4, MKV, WebM, MOV, AVI, FLV, TS, MPG, OGG, ASF and more.
-- One window: open a file and it replaces what is playing; several files become a queue in natural name order;
-  with "Queue the other files in the folder" on, a single file brings its folder along.
-- Remembers where you stopped in files of five minutes or more ("Resumed from 12:34 · Start over").
-- Subtitles (embedded, or a matching file next to the video, or dropped on the window), audio tracks, chapters,
-  speed, loop and shuffle, screenshots to `Pictures\MediaForm`.
-- Seek-bar previews, a mini player, full screen, always on top, the Windows media overlay and media keys, taskbar
-  buttons, per-user file-type registration (Windows Settings decides the default; MediaForm never takes it).
-- Photos: a folder becomes a strip you can hold an arrow through at up to 20 photos a second; zoom, pan, turn and
-  slideshow; JPEG, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, icons and camera RAW through Windows' own decoders.
-- Light on the machine: the program is under 1 MB; it shows its window in about 60 ms and the first frame of a
-  1080p video in about 260 ms on the reference PC.
+- **Plays almost everything** with the graphics card decoding where it can: H.264, HEVC (also 10-bit), AV1, VP8/VP9,
+  MPEG-1/2/4, Theora, WMV, ProRes, MJPEG; AAC, MP3, FLAC, Opus, Vorbis, WAV, WMA, ALAC, AC-3, WavPack; in MP4, MKV,
+  WebM, MOV, AVI, FLV, TS, MPG, OGG, ASF and more.
+- **One window.** Open a file and it replaces what is playing; several files become a queue in natural name order.
+  With "Queue the other files in the folder" on, a single file brings its folder along.
+- **Remembers where you stopped** in files of five minutes or more ("Resumed from 12:34 · Start over").
+- **Subtitles** (embedded, a matching file next to the video, or dropped on the window), audio tracks, chapters, speed,
+  loop and shuffle, and screenshots to `Pictures\MediaForm`.
+- **Seek-bar previews**, a mini player, full screen, always on top, the Windows media overlay and media keys, and
+  taskbar buttons.
+- **Music** shows its cover, title, artist and album.
+- **Photos:** a folder becomes a strip you can hold an arrow through at up to 20 photos a second; zoom, pan, turn and
+  slideshow. JPEG, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, icons and camera RAW, through Windows' own decoders.
+
+<table>
+  <tr>
+    <td><img src="docs/images/seek-preview.jpg" alt="Hovering over the seek bar shows a preview of the frame at 1:08"></td>
+    <td><img src="docs/images/tracks.jpg" alt="The Subtitles and audio menu: the audio track, subtitles off, and Add subtitle file"></td>
+  </tr>
+  <tr>
+    <td align="center">Seek-bar previews</td>
+    <td align="center">Subtitles and audio tracks</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/music.jpg" alt="A song playing: its cover art with the title, artist and album beside it"></td>
+    <td><img src="docs/images/photos.jpg" alt="A photo shown full size, photo 3 of 6 in its folder, with zoom and slideshow buttons"></td>
+  </tr>
+  <tr>
+    <td align="center">Music with its cover</td>
+    <td align="center">Photos, one folder at a time</td>
+  </tr>
+</table>
+
+More in the [user guide](docs/user-guide.md).
 
 ## Keys
 
@@ -44,13 +95,15 @@ See [`PLAN.md`](PLAN.md) for the plan, [`docs/STATUS.md`](docs/STATUS.md) for wh
 | Ctrl+M, Ctrl+T, Ctrl+S | Mini player, always on top, screenshot |
 | Esc | Close a panel, leave full screen or the mini player |
 
+Photos have their own keys (zoom, turn, slideshow): see the [user guide](docs/user-guide.md#photos).
+
 ## Privacy
 
-MediaForm sends nothing anywhere except one update check each time it starts to GitHub (`api.github.com`, with the user agent
-`MediaForm/<version>` and nothing about you or your PC), which you can switch off in Settings. Recent files,
+MediaForm sends nothing anywhere except one update check each time it starts to GitHub (`api.github.com`, with the
+user agent `MediaForm/<version>` and nothing about you or your PC), which you can switch off in Settings. Recent files,
 resume positions and logs stay in `%APPDATA%\MediaForm`.
 
-## Footprint
+## How light it is
 
 Measured on 2026-12-09 on one PC (Windows 11 Pro, AMD Radeon RX 9070 XT), release build, everything off-screen and
 silent; the raw figures are in `scoreboard\2026-12-09-M2-3c70a8f\`.
@@ -62,15 +115,21 @@ silent; the raw figures are in `scoreboard\2026-12-09-M2-3c70a8f\`.
 | CPU while paused / idle | 0.03 / 0.04 ms/s | 0.11 / 0.03 ms/s | 3.24 / 3.33 ms/s |
 | Private memory idle / playing | 55 / 90 MB | 51 / 81 MB | 7 / 70 MB |
 | On disk | 102 MB | 119 MB | 188 MB |
-Method: each player starts ten times in turn with a warm-up; the first picture is found by watching the window's
-own pixels; CPU and memory are 30-second averages after a warm-up, with sound decoded but sent to a null output.
+
+Method: each player starts ten times in turn with a warm-up; the first picture is found by watching the window's own
+pixels; CPU and memory are 30-second averages after a warm-up, with sound decoded but sent to a null output.
 MediaForm's own corpus of 147 test files (every format it registers) plays in full with and without GPU decoding.
 The interface draws with Windows' software device so that the GPU's memory and threads go to the video
 (`docs\decisions.md`, DEC-034); a shader cache ships with the program so that a fresh install starts as fast as a
 warm one (DEC-035). The Windows 11 Media Player could not be installed on the test PC (DEC-013).
-## Building
 
-Windows 11 x64, Rust 1.96 (pinned in `rust-toolchain.toml`), Visual Studio Build Tools with the Windows SDK, 7-Zip;
+Where the work stands: [`docs/STATUS.md`](docs/STATUS.md); the plan: [`PLAN.md`](PLAN.md); every measured result:
+`scoreboard\`.
+
+<details>
+<summary><b>Build from source</b></summary>
+
+Windows 11 x64, Rust (pinned in `rust-toolchain.toml`), Visual Studio Build Tools with the Windows SDK, 7-Zip;
 Inno Setup 6 for the installer. From the repository root:
 
 ```powershell
@@ -92,10 +151,12 @@ scripts\test-installer.ps1   # install, upgrade and uninstall, silently
 scripts\test-robustness.ps1  # engine missing, no GPU, a panic, bad settings
 ```
 
-Releasing (the owner): `scripts\new-signing-key.ps1` once, then `scripts\release.ps1 -Version x.y.z.w`, which
-asks before it pushes; the tag starts `.github\workflows\release.yml`.
+Releasing (the owner): `scripts\new-signing-key.ps1` once, then `scripts\release.ps1 -Version x.y.z.w`, which asks
+before it pushes; the tag starts `.github\workflows\release.yml`.
+
+</details>
 
 ## Licence
 
-MediaForm's own code is under the MIT licence (`LICENSE`). The playback engine (`libmpv-2.dll`, mpv and FFmpeg)
-is a separate library under LGPL-2.1-or-later; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+MediaForm's own code is under the MIT licence (`LICENSE`). The playback engine (`libmpv-2.dll`, mpv and FFmpeg) is a
+separate library under LGPL-2.1-or-later; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
