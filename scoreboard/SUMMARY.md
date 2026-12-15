@@ -1,5 +1,6 @@
 # Gate runs (newest first)
 
+- 2026-12-15 06:58 release at 1ecc9e0 (first run): 5 passed, 0 failed, 0 owner -> [2026-12-15-release-1ecc9e0](2026-12-15-release-1ecc9e0/summary.md)
 - 2026-12-13 18:05 release at f437222 (first run): 5 passed, 0 failed, 0 owner -> [2026-12-13-release-f437222](2026-12-13-release-f437222/summary.md)
 - 2026-12-13 17:25 release at 7716eff (first run): 5 passed, 0 failed, 0 owner -> [2026-12-13-release-7716eff](2026-12-13-release-7716eff/summary.md)
 - 2026-12-13 16:46 release at dc3400a (first run): 5 passed, 0 failed, 0 owner -> [2026-12-13-release-dc3400a](2026-12-13-release-dc3400a/summary.md)
