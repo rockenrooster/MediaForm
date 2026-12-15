@@ -4,13 +4,13 @@
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 done: MediaForm runs on its own engine,
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
-M7 done in its automated parts: v0.1.0.8 is published on GitHub with the installer, the portable zip and the signed
+M7 done in its automated parts: v0.1.0.9 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
 demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is built:
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
 in the scoreboard (2026-12-11-M9-922331e), it shipped in v0.1.0.5, and the registration test (G9.6) and the looks
 (G9.7) wait for the owner.
-**Updated:** 2026-12-14
+**Updated:** 2026-12-15
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
@@ -72,7 +72,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   declared done after these (their clean-clone re-verifications have passed).
 - **O8** done: the signing key exists (private copy in `keys\`, git-ignored, in the owner's own backups) and is the
   repository secret `MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`. **O9** done: the repository is public and the owner
-  had v0.1.0.0 to v0.1.0.8 released from 2026-12-10 to 13 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
+  had v0.1.0.0 to v0.1.0.9 released from 2026-12-10 to 15 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
   release workflow built, signed and published each; the published installer matches its manifest, whose signature
   verifies with the committed key). A release run takes about 1.5 minutes (dependencies cached from main by
   `build-cache.yml`). The owner allows a release without asking when a fix is proven (reproduced, a case failing
@@ -99,7 +99,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **Bars hide after 1.75 s** (DEC-061, the owner's request), released in v0.1.0.7.
 - **Covers keep their shape** (DEC-062, the owner's request), released in v0.1.0.8: corpus row 148 `cover-wide-mp3` (a
   16:9 cover) and case 59.
-- **When an item ends** (DEC-063, the owner's choices of 2026-12-14; not released yet): the replay card over the dimmed
+- **When an item ends** (DEC-063, the owner's choices of 2026-12-14), released in v0.1.0.9: the replay card over the dimmed
   picture ("Replay" or "End of queue"), Replay after a queue of several plays it again from its first item, the setting
   "Play the next file automatically" (off: every item stops and the card offers "Next: …"), and "Now playing: <title>"
   when the queue moves on to a video by itself. Found on the way: bars that came back at the end of a video without any
@@ -108,4 +108,8 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.
+- **Photo timing cases 52 and 56 are unsteady on this PC** (2026-12-14 and 15): 52 (held browsing) failed with gaps of
+  540 to 1247 ms against 150, also with the build of v0.1.0.7, and passed alone (67 ms); 56 (first photo) failed twice,
+  then passed. A hung test encode (ffmpeg, AMD AV1, started 2026-12-12) was running all along; not confirmed as the
+  cause. Rerun both when the PC is quiet.
 - **M8:** the owner's library scan, sign-off and version 1.0.
