@@ -1,0 +1,13 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4", "{corpus}/video/h264.mkv"], "settings": { "resume": false, "autoplay": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "queue": 2, "queue_pos": 0, "counters.keep-open": "always" }, "timeout": 8000 },
+  { "wait": { "phase": "Ended", "queue_pos": 0, "end_card": "Replay", "controls.endnext.layer": "End" }, "timeout": 10000, "why": "with autoplay off the first item stops at its end and offers the next" },
+  { "sleep": 400 }, { "shot": "stopped" },
+  { "move": "endnext" }, { "wait": { "hover": "endnext" } }, { "shot": "stopped-hover-next" },
+  { "click": "endnext" }, { "wait": { "queue_pos": 1, "phase": "Playing", "end_card": null } },
+  { "wait": { "phase": "Ended", "queue_pos": 1, "end_card": "End of queue", "controls.endnext": null }, "timeout": 10000 },
+  { "key": "Ctrl+Comma" }, { "wait": { "sheet": "Settings" } },
+  { "click-row": "Play the next file automatically" }, { "wait": { "settings.autoplay": true, "counters.keep-open": { "not": "always" } } },
+  { "key": "Esc" }, { "wait": { "sheet": null } },
+  { "restart": true },
+  { "wait": { "phase": "Playing", "settings.autoplay": true, "counters.keep-open": { "not": "always" } }, "timeout": 8000 }
+] }

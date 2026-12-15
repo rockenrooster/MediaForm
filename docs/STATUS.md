@@ -10,7 +10,7 @@ demos and looks, and the robustness rows that need hands. M9 (photos, the owner'
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
 in the scoreboard (2026-12-11-M9-922331e), it shipped in v0.1.0.5, and the registration test (G9.6) and the looks
 (G9.7) wait for the owner.
-**Updated:** 2026-12-13
+**Updated:** 2026-12-14
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
@@ -27,7 +27,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 58 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 63 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -99,6 +99,12 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
 - **Bars hide after 1.75 s** (DEC-061, the owner's request), released in v0.1.0.7.
 - **Covers keep their shape** (DEC-062, the owner's request), released in v0.1.0.8: corpus row 148 `cover-wide-mp3` (a
   16:9 cover) and case 59.
+- **When an item ends** (DEC-063, the owner's choices of 2026-12-14; not released yet): the replay card over the dimmed
+  picture ("Replay" or "End of queue"), Replay after a queue of several plays it again from its first item, the setting
+  "Play the next file automatically" (off: every item stops and the card offers "Next: …"), and "Now playing: <title>"
+  when the queue moves on to a video by itself. Found on the way: bars that came back at the end of a video without any
+  input were not drawn (seen off-screen); they now appear at once, and case 60 checks their pixels. Cases 60-63. The
+  owner judges the card's looks and how the end feels on screen.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.

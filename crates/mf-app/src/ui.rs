@@ -185,6 +185,8 @@ pub enum LayerId {
     Flyout,
     Sheet,
     Mini,
+    /// The replay card when playback has ended (DEC-063).
+    End,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -241,6 +243,10 @@ pub enum Id {
     Slideshow,
     /// The Store page of a missing Windows codec, while the current photo needs one (plans/05-photos.md §4).
     CodecLink,
+    /// The replay card's buttons (DEC-063): replay (the queue from its start after its last item), and the next item
+    /// when playback stopped before the end of the queue.
+    EndReplay,
+    EndNext,
 }
 
 impl Id {
@@ -441,6 +447,7 @@ pub enum SettingKey {
     Hwdec,
     Resume,
     QueueFolder,
+    Autoplay,
     SingleWindow,
     AudioDevice,
     SubAuto,

@@ -652,3 +652,25 @@ to 40% of the window's shorter side) and the other side follows the picture; the
 the cover's real size. The backdrop already cropped instead of squeezing. Added to the corpus as row 148,
 `cover-wide-mp3` (a 640×360 cover; rows are only added), and case 59 checks the drawn size: 288 × 162 beside the text at
 1280 × 720 and 256 × 144 below it at 640 × 640. A square cover is drawn as before.
+
+**DEC-063 — What happens when an item ends.** The owner, 2026-12-14, chose all four from a list of common cases:
+- *The replay card.* When playback has ended, the picture dims (black 55%) and a round Replay button sits over its
+  centre (over the cover in the audio view), with "Replay" or "End of queue" under it, kept clear of the bars. Not in
+  the mini player or the photo view. Space, a click on the picture and the bar's button still replay too.
+- *Replay after a queue of several.* After the last item of a queue of several, Replay (and Space, the bar's button,
+  the media key) plays the queue again from its first item; a single file, or an earlier item that stopped, replays
+  itself. The tooltip says which ("Play the queue again" or "Replay").
+- *"Play the next file automatically"* (Settings › Playback, on by default; `settings.autoplay`). Off sets the engine's
+  `keep-open` to `always` instead of `yes`, so every item stops on its last frame and the card adds "Next: <name>"
+  (also shown if an item is added to the queue after it ended). Off also stops after each item with Loop: whole
+  queue; Loop: this item still repeats. A file that fails still moves the queue on, with its message.
+- *"Now playing: <title>".* When the queue moves on by itself (the last file ended with reason EOF; not next,
+  previous, an open or a failure), a video shows its title as a toast once it plays, since its bars are usually
+  hidden. Not for sound (the audio view shows the title), not in the mini player, and not over "Resumed from".
+
+Found on the way: when a video ended while its bars were hidden, the bars were marked visible but never appeared
+(their fade-in started when nothing else in the window moved, and stayed at its start; seen in the test runner's
+off-screen window, not checked on screen). Bars that come back without recent input (the end of playback) now appear
+at once; after a movement, a key or a media key they still fade in. The seek bar also
+asks for the position once at the end, since it is not polled while the bars are hidden. Cases 60 (with a pixel check
+that the bars are drawn), 61, 62 and 63.

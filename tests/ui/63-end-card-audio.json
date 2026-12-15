@@ -1,0 +1,7 @@
+{ "launch": { "args": ["{corpus}/tracks/cover.mp3"], "size": [1280, 720], "settings": { "resume": false, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "kind": "Audio", "cover": { "not": null } }, "timeout": 8000 },
+  { "wait": { "phase": "Ended", "end_card": "Replay", "controls.endreplay.layer": "End" }, "timeout": 10000, "why": "the audio view's replay card sits over the cover (DEC-063)" },
+  { "sleep": 400 }, { "shot": "audio" },
+  { "size": [640, 640] }, { "wait": { "client.0": 640 } }, { "sleep": 300 }, { "shot": "audio-narrow" },
+  { "click": "endreplay" }, { "wait": { "phase": "Playing", "end_card": null } }
+] }

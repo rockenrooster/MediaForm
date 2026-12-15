@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4", "{corpus}/video/h264.mkv"], "settings": { "resume": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "queue": 2, "queue_pos": 0 }, "timeout": 8000 },
+  { "wait": { "queue_pos": 1, "toast": { "contains": "Now playing: h264" } }, "timeout": 10000, "why": "the queue moved on by itself: the video names what plays now (DEC-063)" },
+  { "wait": { "phase": "Ended", "queue_pos": 1, "end_card": "End of queue", "controls.endnext": null }, "timeout": 10000 },
+  { "sleep": 400 }, { "shot": "queue-end" },
+  { "key": "Space" }, { "wait": { "queue_pos": 0, "phase": "Playing", "end_card": null }, "why": "replay after the last item starts the queue again" },
+  { "key": "N" }, { "wait": { "queue_pos": 1, "phase": "Playing" } },
+  { "wait": { "phase": "Ended", "end_card": "End of queue" }, "timeout": 10000 },
+  { "click": "endreplay" }, { "wait": { "queue_pos": 0, "phase": "Playing", "end_card": null } }
+] }

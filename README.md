@@ -44,7 +44,8 @@ project's signing key before they are installed.
   MPEG-1/2/4, Theora, WMV, ProRes, MJPEG; AAC, MP3, FLAC, Opus, Vorbis, WAV, WMA, ALAC, AC-3, WavPack; in MP4, MKV,
   WebM, MOV, AVI, FLV, TS, MPG, OGG, ASF and more.
 - **One window.** Open a file and it replaces what is playing; several files become a queue in natural name order.
-  With "Queue the other files in the folder" on, a single file brings its folder along.
+  With "Queue the other files in the folder" on, a single file brings its folder along. The queue plays on by itself
+  unless "Play the next file automatically" is off; at its end a Replay button plays it again.
 - **Remembers where you stopped** in files of five minutes or more ("Resumed from 12:34 · Start over").
 - **Subtitles** (embedded, a matching file next to the video, or dropped on the window), audio tracks, chapters, speed,
   loop and shuffle, and screenshots to `Pictures\MediaForm`.

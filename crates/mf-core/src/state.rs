@@ -174,6 +174,11 @@ pub struct PlayerState {
     pub file_serial: u64,
     /// The file finished loading (`FILE_LOADED`) and playback has started at least once.
     pub loaded: bool,
+    /// This file started by itself because the one before it played to its end (not by next, previous or an open):
+    /// the app names it once (DEC-063) and clears this.
+    pub auto_started: bool,
+    /// The last file ended by playing to its end; read by the next `START_FILE`.
+    ended_at_eof: bool,
 }
 
 /// Something the app should do because of a state change.
@@ -223,6 +228,12 @@ impl PlayerState {
             idle: true,
             ..Default::default()
         }
+    }
+
+    /// The last item of a queue of several has played to its end: replay starts the queue again (DEC-063).
+    pub fn queue_finished(&self) -> bool {
+        let n = self.queue.len();
+        self.phase == Phase::Ended && n > 1 && self.queue_pos.is_none_or(|p| p + 1 >= n)
     }
 
     pub fn has_video(&self) -> bool {
@@ -337,6 +348,7 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             s.metadata = Metadata::default();
             s.file_serial += 1;
             s.phase = Phase::Loading;
+            s.auto_started = std::mem::take(&mut s.ended_at_eof);
             fx.push(Effect::FileStarted);
         }
         Event::FileLoaded => {
@@ -358,9 +370,10 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             let message = crate::errors::end_file_message(*error, &s.path);
             s.error = Some(message.clone());
             s.phase = Phase::Failed;
+            s.ended_at_eof = false;
             fx.push(Effect::Failed { message });
         }
-        Event::EndFile { .. } => {}
+        Event::EndFile { reason, .. } => s.ended_at_eof = *reason == EndReason::Eof,
         Event::Shutdown => fx.push(Effect::Shutdown),
         Event::LogMessage { level, text, prefix } => fx.push(Effect::LogLine {
             level: level.clone(),
@@ -564,6 +577,43 @@ mod tests {
         assert!(fx.contains(&Effect::QueueEnded));
         assert_eq!(s.phase, Phase::Ended);
         assert_eq!(s.display_title(), "a");
+        // One file is replayed; the end of a queue of several starts it again; an earlier item that stopped at its
+        // end (autoplay off) is replayed.
+        assert!(!s.queue_finished());
+        s.queue = vec![QueueEntry::default(), QueueEntry::default()];
+        s.queue_pos = Some(1);
+        assert!(s.queue_finished());
+        s.queue_pos = Some(0);
+        assert!(!s.queue_finished());
+    }
+
+    fn end(reason: EndReason) -> Event {
+        Event::EndFile {
+            reason,
+            error: 0,
+            entry_id: 1,
+            insert_id: 0,
+            insert_count: 0,
+        }
+    }
+
+    #[test]
+    fn a_file_that_follows_one_played_to_its_end_started_by_itself() {
+        let mut s = PlayerState::new();
+        reduce(&mut s, &Event::StartFile { entry_id: 1 });
+        assert!(!s.auto_started);
+        // Played to its end: the queue moved on by itself.
+        reduce(&mut s, &end(EndReason::Eof));
+        reduce(&mut s, &Event::StartFile { entry_id: 2 });
+        assert!(s.auto_started);
+        // Next, previous or an open stop the file first.
+        reduce(&mut s, &end(EndReason::Stop));
+        reduce(&mut s, &Event::StartFile { entry_id: 3 });
+        assert!(!s.auto_started);
+        // After a failure the queue also moves on, but the failure is what is shown.
+        reduce(&mut s, &end(EndReason::Error));
+        reduce(&mut s, &Event::StartFile { entry_id: 4 });
+        assert!(!s.auto_started);
     }
 
     #[test]

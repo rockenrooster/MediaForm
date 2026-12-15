@@ -27,6 +27,8 @@ pub struct Settings {
     pub resume: bool,
     /// "Queue the other files in the folder".
     pub queue_folder: bool,
+    /// "Play the next file automatically" (DEC-063): off, every item stops at its end.
+    pub autoplay: bool,
     /// "Open files in the window that is already open".
     pub single_window: bool,
     /// Audio output device name from the engine's list; `None` = Windows' default.
@@ -59,6 +61,7 @@ impl Default for Settings {
             hwdec: true,
             resume: true,
             queue_folder: true,
+            autoplay: true,
             single_window: true,
             audio_device: None,
             sub_auto_load: true,
@@ -133,6 +136,7 @@ impl Settings {
         cfg.hwdec = self.hwdec;
         cfg.resume = self.resume;
         cfg.queue_folder = self.queue_folder;
+        cfg.autoplay = self.autoplay;
         cfg.volume = self.volume;
         cfg.muted = self.muted;
         cfg.sub_auto = self.sub_auto_load;
@@ -181,6 +185,8 @@ mod tests {
         assert_eq!(outcome, LoadOutcome::Loaded);
         assert_eq!(partial.volume, 55.0);
         assert!(partial.hwdec);
+        // A file from before a setting existed gets its default.
+        assert!(partial.autoplay);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

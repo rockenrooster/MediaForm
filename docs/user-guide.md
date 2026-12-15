@@ -16,6 +16,13 @@ picture to pause, double-click it for full screen. The seek bar shows a preview 
 on a playing video adds it too. **Speed**, the **queue** (loop, shuffle, remove, clear) and **More** (always on top,
 screenshot, show in folder, Settings) are on the right. See the README for every key.
 
+## When a file ends
+
+The queue plays on by itself, and a video shows the name of what plays next for a moment. When the last file has
+played, the picture dims and a **Replay** button appears in the middle; after a queue of several files ("End of
+queue") it plays the queue again from the start. Switch off **Play the next file automatically** in Settings to stop
+after every file instead; the button **Next: …** then plays the next one.
+
 ## Picking up where you stopped
 
 Files of five minutes or more reopen where you stopped, with "Resumed from 12:34 · Start over". Switch this off in

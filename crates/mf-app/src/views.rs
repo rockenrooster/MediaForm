@@ -187,6 +187,17 @@ pub fn layout(c: &Ctx) -> Vec<Control> {
     } else {
         layout_empty(c, &mut v);
     }
+    if let Some(e) = end_card(c) {
+        let tip = if c.st.queue_finished() {
+            "Play the queue again (Space)"
+        } else {
+            "Replay (Space)"
+        };
+        v.push(Control::new(Id::EndReplay, e.replay, LayerId::End, tip));
+        if let Some((r, _)) = e.next {
+            v.push(Control::new(Id::EndNext, r, LayerId::End, "Next (N)"));
+        }
+    }
     if let Some(f) = &c.ix.flyout {
         for (i, row) in f.rows.iter().enumerate() {
             if row.header {
@@ -291,7 +302,9 @@ fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
     for (id, w, tip) in centre {
         let yy = row_top + (c.px(48.0) - w) / 2.0;
         let disabled = matches!(id, Id::Prev | Id::Next) && single;
-        let tip = if id == Id::PlayPause && c.st.phase == Phase::Ended {
+        let tip = if id == Id::PlayPause && c.st.queue_finished() {
+            "Play the queue again (Space)"
+        } else if id == Id::PlayPause && c.st.phase == Phase::Ended {
             "Replay (Space)"
         } else {
             tip
@@ -1875,6 +1888,109 @@ pub fn draw_mini(p: &Painter, c: &Ctx, hovered: bool) {
 #[allow(dead_code)]
 pub fn mini_seek_time(c: &Ctx, x: f32) -> f64 {
     ((x / c.w.max(1.0)).clamp(0.0, 1.0) as f64) * c.st.duration
+}
+
+/// The replay card (DEC-063), in window pixels.
+pub struct EndCard {
+    /// The card's surface: what it holds, with room around it for the focus ring.
+    pub rect: Rect,
+    pub replay: Rect,
+    pub caption: Rect,
+    pub text: &'static str,
+    /// The next item's button and its label, when playback stopped before the end of the queue.
+    pub next: Option<(Rect, String)>,
+}
+
+/// Shown while playback has ended, except in the mini player and the photo view: a round Replay button over the
+/// centre of the picture (of the cover in the audio view), "End of queue" or "Replay" under it, and "Next: …" under
+/// that when the queue has a next item (with "Play the next file automatically" off). Kept clear of the bars.
+pub fn end_card(c: &Ctx) -> Option<EndCard> {
+    if c.st.phase != Phase::Ended || !c.has_media || c.mini || c.photo.is_some() {
+        return None;
+    }
+    let next =
+        c.st.queue_pos
+            .and_then(|p| c.st.queue.get(p + 1))
+            .map(|e| format!("Next: {}", e.display()));
+    let text = if c.st.queue_finished() {
+        "End of queue"
+    } else {
+        "Replay"
+    };
+    let (d, gap, cap_h, pill_h, pad) = (c.px(72.0), c.px(8.0), c.px(24.0), c.px(36.0), c.px(4.0));
+    let w = c.px(360.0).min(c.w - c.px(32.0)).max(d);
+    let h = d + gap + cap_h + if next.is_some() { c.px(16.0) + pill_h } else { 0.0 };
+    let (ax, ay) = if c.st.kind == MediaKind::Audio {
+        let l = art_layout(c);
+        (
+            l.rect.left + (l.cover.left + l.cover.right) / 2.0,
+            l.rect.top + (l.cover.top + l.cover.bottom) / 2.0,
+        )
+    } else {
+        (c.w / 2.0, c.h / 2.0)
+    };
+    // Above the bottom bar's shading, so that its caption is not darkened in a short window.
+    let top = (ay - d / 2.0)
+        .min(c.h - c.px(BOTTOM_SCRIM) - h)
+        .max(c.px(TOP_H) + gap)
+        .round();
+    let left = (ax - w / 2.0).round().clamp(0.0, (c.w - w).max(0.0));
+    let replay = rect((left + (w - d) / 2.0).round(), top, d, d);
+    let caption = rect(left, top + d + gap, w, cap_h);
+    let next = next.map(|label| {
+        let pw = (text_width(c, &label) + c.px(48.0))
+            .clamp(c.px(160.0).min(w), w)
+            .round();
+        let r = rect(
+            (left + (w - pw) / 2.0).round(),
+            caption.bottom + c.px(16.0),
+            pw,
+            pill_h,
+        );
+        (r, label)
+    });
+    Some(EndCard {
+        rect: rect(left - pad, top - pad, w + 2.0 * pad, h + 2.0 * pad),
+        replay,
+        caption,
+        text,
+        next,
+    })
+}
+
+/// The replay card, in window coordinates (the caller moves the origin to the card's surface).
+pub fn draw_end(p: &Painter, c: &Ctx, e: &EndCard) {
+    let r = e.replay;
+    let (hover, pressed) = (c.hovered(Id::EndReplay), c.pressed(Id::EndReplay));
+    let (cx, cy, rad) = (
+        (r.left + r.right) / 2.0,
+        (r.top + r.bottom) / 2.0,
+        width(&r) / 2.0,
+    );
+    let fill = if pressed {
+        Color::white(0.34)
+    } else if hover {
+        Color::white(0.22)
+    } else {
+        Color::black(0.5)
+    };
+    p.fill_circle(cx, cy, rad, fill);
+    let ring = Color::white(if hover || pressed { 1.0 } else { 0.6 });
+    p.stroke_circle(cx, cy, rad - c.px(1.0), ring, c.px(2.0));
+    p.icon(glyph::REPLAY, &c.f.icon32, r, tokens::TEXT);
+    if let Some(ctl) = c.control(Id::EndReplay) {
+        focus_ring(p, c, ctl, (0.0, 0.0), rad);
+    }
+    p.text(
+        e.text,
+        &c.f.subtitle,
+        e.caption,
+        tokens::TEXT,
+        DWRITE_TEXT_ALIGNMENT_CENTER,
+    );
+    if let (Some((_, label)), Some(ctl)) = (&e.next, c.control(Id::EndNext)) {
+        draw_button(p, c, ctl, label, true);
+    }
 }
 
 /// The size of a `w` × `h` cover drawn with its longer side `size` long: a cover that is not square keeps its shape.

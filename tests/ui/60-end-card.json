@@ -1,0 +1,12 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "settings": { "resume": false, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "queue": 1, "end_card": null, "controls.endreplay": null }, "timeout": 8000 },
+  { "wait": { "bars_visible": false }, "timeout": 5000 },
+  { "wait": { "phase": "Ended", "end_card": "Replay", "controls.endreplay.layer": "End", "controls.endnext": null, "bars_visible": true, "position": { "min": 2.5 } }, "timeout": 10000, "why": "one file played to its end: the replay card, the bars, and the seek bar at the end (DEC-063)" },
+  { "pixel": [300, 700], "max_luma": 30, "settle": 400, "why": "the bars are drawn, not only marked visible: the bottom scrim darkens the dimmed picture" },
+  { "shot": "single" },
+  { "move": "endreplay" }, { "wait": { "hover": "endreplay" } }, { "shot": "single-hover" },
+  { "size": [560, 360] }, { "wait": { "client.0": 560, "end_card": "Replay" } }, { "sleep": 300 }, { "shot": "single-small" },
+  { "click": "endreplay" }, { "wait": { "phase": "Playing", "position": { "max": 2.5 }, "end_card": null, "controls.endreplay": null } },
+  { "wait": { "phase": "Ended", "end_card": "Replay" }, "timeout": 10000 },
+  { "key": "Space" }, { "wait": { "phase": "Playing", "end_card": null } }
+] }

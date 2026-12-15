@@ -4,6 +4,11 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- When the last file has played, the picture dims and a large Replay button appears in the middle. After a queue of several files it says "End of queue", and Replay plays the queue again from the start.
+- New setting: Play the next file automatically (on by default). Turned off, every file stops at its end and offers "Next: …".
+- When the queue moves on to the next video by itself, its name shows for a moment.
+- The controls now always come back when a video ends; before, they could stay hidden. The seek bar now shows the end.
+
 ## 0.1.0.8 - 2026-12-13
 
 - Music with cover art that is not square (a wide video still, a tall poster) shows the picture in its own shape; before, it was squeezed into a square.

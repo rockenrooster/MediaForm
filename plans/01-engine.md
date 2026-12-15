@@ -102,7 +102,7 @@ Set with `mpv_set_option_string` between `mpv_create` and `mpv_initialize`, in t
 | `vo` | `libmpv` | Required by the render API. **must** |
 | `hwdec` | `auto` (setting off → `no`) | GPU decoding where the engine considers it safe. |
 | `idle` | `yes` | The core stays alive with nothing loaded. **must** |
-| `keep-open` | `yes` | The last file of the queue stops on its last frame instead of unloading, so the window does not flash to empty and "replay" is possible. |
+| `keep-open` | `yes` | The last file of the queue stops on its last frame instead of unloading, so the window does not flash to empty and "replay" is possible. `always` (every item stops) while "Play the next file automatically" is off (DEC-063). |
 | `force-window` | `no` | There is no engine window. |
 | `autocreate-playlist` | `same` (setting off → `no`) | Folder siblings become the queue (D10). |
 | `save-position-on-quit` | `yes` (setting off → `no`) | Resume, §7.4. |
@@ -232,7 +232,7 @@ Paths are passed as absolute paths. A second instance resolves relative paths ag
 | Action | Command |
 |---|---|
 | Play/pause | `set pause yes|no` (toggle from state, not `cycle`, so repeated clicks cannot desynchronise) |
-| Replay at end | `seek 0 absolute` then `set pause no` |
+| Replay at end | `seek 0 absolute` then `set pause no`; after the last item of a queue of several, `playlist-play-index 0` (DEC-063) |
 | Step back / forward | `seek -10 relative` / `seek 30 relative`; arrow keys `seek ±5 relative` |
 | Seek bar click and drag | While dragging: `seek <t> absolute+keyframes`, **coalesced**: at most one seek outstanding; remember only the newest target and send it when `PLAYBACK_RESTART` arrives. On release: one `seek <t> absolute` (exact). |
 | Frame step | `frame-step` / `frame-back-step` |

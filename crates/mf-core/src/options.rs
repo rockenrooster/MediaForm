@@ -13,6 +13,8 @@ pub struct EngineConfig {
     pub screenshot_dir: PathBuf,
     pub hwdec: bool,
     pub queue_folder: bool,
+    /// Play the next item when one ends (DEC-063).
+    pub autoplay: bool,
     pub resume: bool,
     pub volume: f64,
     pub muted: bool,
@@ -31,6 +33,7 @@ impl EngineConfig {
             screenshot_dir,
             hwdec: true,
             queue_folder: true,
+            autoplay: true,
             resume: true,
             volume: 100.0,
             muted: false,
@@ -62,6 +65,12 @@ fn yes_no(b: bool) -> &'static str {
     if b { "yes" } else { "no" }
 }
 
+/// The engine's `keep-open` for "Play the next file automatically" (DEC-063): "yes" holds only the queue's last item on
+/// its last frame; "always" holds every item, so the queue never moves on by itself. Also set at run time.
+pub fn keep_open(autoplay: bool) -> &'static str {
+    if autoplay { "yes" } else { "always" }
+}
+
 /// The options set between `mpv_create` and `mpv_initialize`, in order.
 pub fn startup_options(cfg: &EngineConfig) -> Vec<OptionSpec> {
     let mut v = vec![
@@ -84,7 +93,7 @@ pub fn startup_options(cfg: &EngineConfig) -> Vec<OptionSpec> {
         opt("vo", "libmpv", true),
         opt("hwdec", if cfg.hwdec { "auto" } else { "no" }, false),
         opt("idle", "yes", true),
-        opt("keep-open", "yes", false),
+        opt("keep-open", keep_open(cfg.autoplay), false),
         opt("force-window", "no", false),
         opt(
             "autocreate-playlist",
@@ -221,6 +230,11 @@ mod tests {
         assert_eq!(get("hwdec").as_deref(), Some("no"));
         assert_eq!(get("autocreate-playlist").as_deref(), Some("no"));
         assert_eq!(get("vo").as_deref(), Some("libmpv"));
+        assert_eq!(get("keep-open").as_deref(), Some("yes"));
+        cfg.autoplay = false;
+        let o = startup_options(&cfg);
+        let get = |n: &str| o.iter().find(|s| s.name == n).map(|s| s.value.clone());
+        assert_eq!(get("keep-open").as_deref(), Some("always"));
     }
 
     #[test]

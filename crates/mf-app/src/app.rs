@@ -56,6 +56,9 @@ const Z_VIDEO: u32 = 10;
 const Z_PHOTO: u32 = 11;
 const Z_ART_BG: u32 = 12;
 const Z_ART: u32 = 14;
+/// The replay card (DEC-063) over the dimmed picture, under the bars.
+const Z_END_DIM: u32 = 16;
+const Z_END: u32 = 17;
 const Z_EMPTY: u32 = 20;
 const Z_CHROME: u32 = 30;
 const Z_MINI: u32 = 35;
@@ -76,6 +79,9 @@ struct Layers {
     photo: Layer,
     art_bg: Layer,
     art: Layer,
+    /// The replay card (DEC-063) and the dimming under it: a few pixels stretched across the window, like `drop`.
+    end_dim: Layer,
+    end: Layer,
     empty: Layer,
     chrome: IDCompositionVisual2,
     /// The bars' gradient scrims: a few pixels wide, stretched across the window by the compositor, so that showing
@@ -576,15 +582,20 @@ impl App {
         let (w, h) = (self.size.0.max(1), self.size.1.max(1));
         let _ = self.layers.bg.set_size(&self.gfx, 8, 8);
         let _ = self.layers.drop.set_size(&self.gfx, 8, 8);
+        let _ = self.layers.end_dim.set_size(&self.gfx, 8, 8);
         // SAFETY: composition calls on the UI thread.
         unsafe {
             let m = windows::Foundation::Numerics::Matrix3x2::scale(w as f32 / 8.0, h as f32 / 8.0);
             let nearest =
                 windows::Win32::Graphics::DirectComposition::DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
-            let _ = self.layers.bg.visual.SetTransform2(&m);
-            let _ = self.layers.bg.visual.SetBitmapInterpolationMode(nearest);
-            let _ = self.layers.drop.visual.SetTransform2(&m);
-            let _ = self.layers.drop.visual.SetBitmapInterpolationMode(nearest);
+            for v in [
+                &self.layers.bg.visual,
+                &self.layers.drop.visual,
+                &self.layers.end_dim.visual,
+            ] {
+                let _ = v.SetTransform2(&m);
+                let _ = v.SetBitmapInterpolationMode(nearest);
+            }
         }
         // The audio view: a quarter-size blurred backdrop scaled up by the compositor, and the cover block. The large
         // layers that are often hidden (audio view, mini player, empty view) only record their size here; `flush`
@@ -814,6 +825,10 @@ impl App {
         if photo && self.photo_upload && self.gfx.has_renderer() {
             self.upload_photo();
         }
+        let end = {
+            let c = ctx!(self);
+            views::end_card(&c)
+        };
         let attach = [
             (
                 self.layers.bg.visual.clone(),
@@ -844,6 +859,8 @@ impl App {
                     && (self.cover.is_some() || !self.state.albumart),
                 Z_ART,
             ),
+            (self.layers.end_dim.visual.clone(), end.is_some(), Z_END_DIM),
+            (self.layers.end.visual.clone(), end.is_some(), Z_END),
             (self.layers.empty.visual.clone(), !has_media && !mini, Z_EMPTY),
             (self.layers.chrome.clone(), chrome_on, Z_CHROME),
             (self.layers.mini.visual.clone(), mini, Z_MINI),
@@ -914,7 +931,38 @@ impl App {
                 .drop
                 .draw(|p| p.fill(rect(0.0, 0.0, 8.0, 8.0), Color::black(0.55)));
         }
+        if all || self.layers.end_dim.dirty {
+            // White under the card's text stays at or below #737373 (contrast 4.7:1).
+            let _ = self
+                .layers
+                .end_dim
+                .draw(|p| p.fill(rect(0.0, 0.0, 8.0, 8.0), Color::black(0.55)));
+        }
         let c = ctx!(self);
+        if let Some(e) = &end {
+            let (ew, eh) = (
+                (e.rect.right - e.rect.left).max(1.0) as u32,
+                (e.rect.bottom - e.rect.top).max(1.0) as u32,
+            );
+            if (ew, eh) != (self.layers.end.w, self.layers.end.h) {
+                let _ = self.layers.end.set_size(&self.gfx, ew, eh);
+            }
+            self.layers.end.set_offset(e.rect.left, e.rect.top);
+            if all || self.layers.end.dirty {
+                let (ox, oy) = (e.rect.left, e.rect.top);
+                let _ = self.layers.end.draw(|p| {
+                    // Drawn in window coordinates, like the empty view.
+                    // SAFETY: transform changes inside BeginDraw/EndDraw.
+                    unsafe {
+                        let mut cur = windows::Foundation::Numerics::Matrix3x2::default();
+                        p.dc.GetTransform(&mut cur);
+                        let t = windows::Foundation::Numerics::Matrix3x2::translation(-ox, -oy);
+                        p.dc.SetTransform(&(t * cur));
+                    }
+                    views::draw_end(p, &c, e);
+                });
+            }
+        }
         if self.cover.is_some() && (all || self.layers.art_bg.dirty) {
             let (bw, bh) = (self.layers.art_bg.w as f32, self.layers.art_bg.h as f32);
             let _ = self
@@ -1105,6 +1153,7 @@ impl App {
         for l in [
             &mut self.layers.top,
             &mut self.layers.bottom,
+            &mut self.layers.end,
             &mut self.layers.empty,
             &mut self.layers.flyout,
             &mut self.layers.sheet,
@@ -1167,7 +1216,11 @@ impl App {
         let show = self.bars_should_show();
         if show != self.ix.bars_visible {
             self.ix.bars_visible = show;
-            let reduced = !animations_enabled();
+            // Bars that come back without recent input (playback ended by itself) appear at once: a fade started while
+            // nothing else in the window moved stayed at its start, so they were not seen (DEC-063; seen off-screen).
+            let unprompted =
+                show && self.ix.last_activity.elapsed() >= Duration::from_millis(tokens::BARS_IDLE_HIDE);
+            let reduced = !animations_enabled() || unprompted;
             let chrome = self.layers.chrome.clone();
             // The bars also move 8 on their axis (plans/02-ui.md §3.4).
             let d = self.px(8.0);
@@ -1448,6 +1501,15 @@ impl App {
                     if let Some(p) = self.player.as_mut() {
                         p.request_position();
                     }
+                    // The queue moved on by itself: a video names what plays now, since its bars are usually hidden
+                    // (DEC-063). The audio view shows the title anyway; "Resumed from" and its button stay.
+                    if std::mem::take(&mut self.state.auto_started)
+                        && self.state.kind != MediaKind::Audio
+                        && self.mode != Mode::Mini
+                        && self.ix.toast.as_ref().is_none_or(|t| t.action.is_none())
+                    {
+                        self.toast(format!("Now playing: {}", self.state.display_title()));
+                    }
                     changed = true;
                 }
                 Effect::Failed { message } => {
@@ -1466,7 +1528,13 @@ impl App {
                     }
                     relayout = true;
                 }
-                Effect::QueueEnded => changed = true,
+                Effect::QueueEnded => {
+                    // The position is not polled while the bars are hidden: the seek bar shows the end.
+                    if let Some(p) = self.player.as_mut() {
+                        p.request_position();
+                    }
+                    changed = true;
+                }
                 Effect::LogLine { level, text } => mf_core::log::write(&level, &text),
                 Effect::CommandFailed { reply, error } => {
                     mf_core::log::warn(&format!("command {reply} failed ({error})"));
@@ -1732,7 +1800,14 @@ impl App {
         }
         match cmd {
             Cmd::TogglePause => {
-                if self.state.phase == Phase::Ended {
+                if self.state.queue_finished() {
+                    // The queue of several played to its end: it starts again from its first item (DEC-063).
+                    self.leave_current();
+                    if let Some(p) = self.player.as_mut() {
+                        p.play_index(0);
+                    }
+                    self.center_ack(glyph::PLAY);
+                } else if self.state.phase == Phase::Ended {
                     if let Some(p) = self.player.as_mut() {
                         p.seek_absolute(0.0, true);
                         p.set_pause(false);
@@ -2467,6 +2542,11 @@ impl App {
                 on: s.queue_folder,
             },
             SettingRow::Toggle {
+                label: "Play the next file automatically",
+                key: SettingKey::Autoplay,
+                on: s.autoplay,
+            },
+            SettingRow::Toggle {
                 label: "Open files in the window already open",
                 key: SettingKey::SingleWindow,
                 on: s.single_window,
@@ -2696,6 +2776,13 @@ impl App {
                 let on = self.settings.queue_folder;
                 if let Some(p) = self.player.as_mut() {
                     p.set_str("autocreate-playlist", if on { "same" } else { "no" });
+                }
+            }
+            SettingKey::Autoplay => {
+                self.settings.autoplay = !self.settings.autoplay;
+                let on = self.settings.autoplay;
+                if let Some(p) = self.player.as_mut() {
+                    p.set_str("keep-open", mf_core::options::keep_open(on));
                 }
             }
             SettingKey::SingleWindow => self.settings.single_window = !self.settings.single_window,
@@ -3446,6 +3533,7 @@ impl App {
             LayerId::Flyout,
             LayerId::Sheet,
             LayerId::Toast,
+            LayerId::End,
             LayerId::Mini,
             LayerId::Top,
             LayerId::Bottom,
@@ -3844,7 +3932,8 @@ impl App {
             Id::Back10 => self.run(Cmd::SeekBy(-10.0)),
             Id::PlayPause | Id::MiniPlay => self.run(Cmd::TogglePause),
             Id::Fwd30 => self.run(Cmd::SeekBy(30.0)),
-            Id::Next | Id::MiniNext => self.run(Cmd::Next),
+            Id::Next | Id::MiniNext | Id::EndNext => self.run(Cmd::Next),
+            Id::EndReplay => self.run(Cmd::TogglePause),
             Id::Tracks => self.run(Cmd::Flyout(FlyoutKind::Tracks)),
             Id::Speed => self.run(Cmd::Flyout(FlyoutKind::Speed)),
             Id::Queue => self.run(Cmd::Sheet(SheetKind::Queue)),
@@ -5048,6 +5137,8 @@ impl App {
             &l.photo,
             &l.art_bg,
             &l.art,
+            &l.end_dim,
+            &l.end,
             &l.empty,
             &l.top,
             &l.bottom,
@@ -5107,6 +5198,7 @@ impl App {
                 "current-ao",
                 "seekable",
                 "partially-seekable",
+                "keep-open",
             ] {
                 let v = p.blocking_allowed("development dump", |h| h.get_property(name).ok());
                 let j = match v {
@@ -5131,6 +5223,11 @@ impl App {
             Some([(r.right - r.left) as u32, (r.bottom - r.top) as u32])
         } else {
             None
+        };
+        // The replay card's caption, while it shows (DEC-063).
+        let end_card = {
+            let c = ctx!(self);
+            views::end_card(&c).map(|e| e.text)
         };
         let mut wr = RECT::default();
         // SAFETY: plain queries on our own window.
@@ -5199,6 +5296,7 @@ impl App {
             "thumb_time": self.thumb_img.as_ref().map(|t| t.time),
             "thumb_latencies_ms": self.thumb_latencies,
             "toast": self.ix.toast.as_ref().map(|t| t.text.clone()),
+            "end_card": end_card,
             "banner": self.banner.as_ref().map(|b| b.version.clone()),
             "tooltip": self.ix.tooltip.as_ref().map(|t| t.1.clone()),
             "failed": self.failed,
@@ -5525,6 +5623,8 @@ pub fn run(args: Args) -> i32 {
             photo: Layer::new(&gfx)?,
             art_bg: Layer::new(&gfx)?,
             art: Layer::new(&gfx)?,
+            end_dim: Layer::new(&gfx)?,
+            end: Layer::new(&gfx)?,
             empty: Layer::new(&gfx)?,
             chrome: gfx.visual()?,
             top_scrim: Layer::new(&gfx)?,
