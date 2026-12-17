@@ -4,7 +4,7 @@
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 done: MediaForm runs on its own engine,
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
-M7 done in its automated parts: v0.1.0.10 is published on GitHub with the installer, the portable zip and the signed
+M7 done in its automated parts: v0.1.0.11 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
 demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is built:
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
@@ -27,7 +27,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 67 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 69 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064; 68-69: folders and screenshots, DEC-065); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -72,7 +72,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   declared done after these (their clean-clone re-verifications have passed).
 - **O8** done: the signing key exists (private copy in `keys\`, git-ignored, in the owner's own backups) and is the
   repository secret `MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`. **O9** done: the repository is public and the owner
-  had v0.1.0.0 to v0.1.0.10 released from 2026-12-10 to 16 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
+  had v0.1.0.0 to v0.1.0.11 released from 2026-12-10 to 16 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
   release workflow built, signed and published each; the published installer matches its manifest, whose signature
   verifies with the committed key). A release run takes about 1.5 minutes (dependencies cached from main by
   `build-cache.yml`). The owner allows a release without asking when a fix is proven (reproduced, a case failing
@@ -114,6 +114,32 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   5.5 ms/s of CPU instead of 16.1. Off-screen test instances no longer add their files to the owner's recent files.
   Cases 64-67 fail at 0a2ed34 and pass after; the whole suite passed 66/67 (53, photo timing, below). Release gate 5/5
   (2026-12-16-release-4dca902); the owner judges the hover on screen.
+- **The review** (DEC-065, the owner's request of 2026-12-16: a review of the whole program, and the release of what
+  it found with high confidence), released in v0.1.0.11: an opened or dropped folder queues its videos and music only
+  (`directory-filter-types=video,audio`; an album's `cover.jpg` had joined the queue and would hold it for good), and a
+  folder of photos alone opens in the photo view; screenshot names end in milliseconds and the toast follows the
+  engine's reply; at start MediaForm hardens its library search and error mode as mpv's own program does. Case 68 fails
+  at 4dca902 and passes after; case 69 and a unit test (a planted library) pass. The suite passed 68/69 before the
+  harness cleared old screenshots (69 met its own earlier file), then 68 and 69 passed twice each. Release gate 5/5
+  (2026-12-16-release-a92ef9c); the published manifest's signature verifies and its hash matches the installer.
+  `scripts\release.ps1` could never run (its `Git` helper called itself); fixed, not run by an agent (it is the
+  owner's).
+- **Found in the review and not changed** (for the owner to choose; none reproduced):
+  - After a failed open the UI thread asks the file system why (`errors::refine`: `metadata`, `File::open`). On an
+    unreachable share that can hold the window for the network timeout, against PLAN D8. Fix: ask off the UI thread.
+  - The photo list and the new photo-folder check read the folder on the UI thread; a large folder on a slow share
+    holds the window while it is read (measured only on local disks, M9).
+  - `Player::drain` stops at 4096 events and does not post another wake-up; the rest wait for the engine's next event
+    (a drop of thousands of files at once).
+  - `settings.json` is renamed into place without a flush to disk, so a power cut right after a save can leave it empty
+    (it is then set aside: recent files and placement lost); with "Open files in the window that is already open" off,
+    the window closed last overwrites the others' settings.
+  - The update check uses GitHub's unauthenticated API on every start (60 requests an hour per address, shared behind
+    a router); a refused check only leaves the dot off. A conditional request (ETag) would not count against it.
+  - The mini player keeps its height at width × aspect for every edge, so dragging only its top or bottom edge may not
+    resize it (not checked on screen).
+  - The media overlay shows no cover picture (plans/03 §2 lists a thumbnail); engine warnings are written to the log
+    from the UI thread one line at a time (a damaged file can produce many).
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.
