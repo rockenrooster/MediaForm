@@ -10,7 +10,7 @@ demos and looks, and the robustness rows that need hands. M9 (photos, the owner'
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
 in the scoreboard (2026-12-11-M9-922331e), it shipped in v0.1.0.5, and the registration test (G9.6) and the looks
 (G9.7) wait for the owner.
-**Updated:** 2026-12-16
+**Updated:** 2026-12-17
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
@@ -27,7 +27,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 69 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064; 68-69: folders and screenshots, DEC-065); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 70 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064; 68-69: folders and screenshots, DEC-065; 70: a share that does not answer, DEC-066); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -124,22 +124,20 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   (2026-12-16-release-a92ef9c); the published manifest's signature verifies and its hash matches the installer.
   `scripts\release.ps1` could never run (its `Git` helper called itself); fixed, not run by an agent (it is the
   owner's).
-- **Found in the review and not changed** (for the owner to choose; none reproduced):
-  - After a failed open the UI thread asks the file system why (`errors::refine`: `metadata`, `File::open`). On an
-    unreachable share that can hold the window for the network timeout, against PLAN D8. Fix: ask off the UI thread.
-  - The photo list and the new photo-folder check read the folder on the UI thread; a large folder on a slow share
-    holds the window while it is read (measured only on local disks, M9).
-  - `Player::drain` stops at 4096 events and does not post another wake-up; the rest wait for the engine's next event
-    (a drop of thousands of files at once).
-  - `settings.json` is renamed into place without a flush to disk, so a power cut right after a save can leave it empty
-    (it is then set aside: recent files and placement lost); with "Open files in the window that is already open" off,
-    the window closed last overwrites the others' settings.
-  - The update check uses GitHub's unauthenticated API on every start (60 requests an hour per address, shared behind
-    a router); a refused check only leaves the dot off. A conditional request (ETag) would not count against it.
-  - The mini player keeps its height at width × aspect for every edge, so dragging only its top or bottom edge may not
-    resize it (not checked on screen).
-  - The media overlay shows no cover picture (plans/03 §2 lists a thumbnail); engine warnings are written to the log
-    from the UI thread one line at a time (a damaged file can produce many).
+- **The review's other findings** (DEC-066, the owner's request of 2026-12-17: fix the seven DEC-065 left open), committed,
+  not released: nothing on the UI thread waits for the file system any more (an opened folder, the photos beside a
+  photo, why a file failed; a dead share held the window 272 s on this PC), and an open that replaces one still being
+  looked into goes ahead; failures name the file of their queue entry (a file that failed at once was called "The
+  file", or by the name of the one before); a full drain of engine events posts another wake-up; engine log lines go
+  out in one write per batch; settings are flushed before the rename and a save writes only this window's changes;
+  the update check reads `releases/latest/download/` instead of the API; the mini player's top and bottom edges
+  resize it; the media overlay shows the file's shell thumbnail. Case 70 and the overlay probe fail on v0.1.0.11 and
+  pass after; unit tests for the rest. The update drill (G7.1) was not run (next item); the route was checked against a
+  local host with throwaway keys. Not checked on screen: the mini player's edges, the overlay's picture.
+- **The update drill (G7.1) needs a PC without an installed MediaForm**: `scripts\update-drill.ps1` installs and
+  uninstalls under the released AppId, so on this PC its clean-up would remove the owner's installed copy's uninstall
+  entry and shortcuts. It now refuses to run where MediaForm is installed, as `scripts\test-installer.ps1` does; its
+  change for DEC-066 (the manifest at `releases/latest/download/`) has therefore not been run.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.

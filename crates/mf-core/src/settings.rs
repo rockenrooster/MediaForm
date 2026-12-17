@@ -1,6 +1,7 @@
 //! `settings.json` (plans/02-ui.md §7.3): every setting with its default, tolerant loading (an
 //! unreadable or newer file is set aside once and defaults are used), atomic saving.
 
+use std::io::Write;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -113,15 +114,29 @@ impl Settings {
         }
     }
 
-    /// Writes to a temporary file and renames it over the old one, so a crash never leaves half a file.
+    /// Writes to a temporary file, makes the disk hold it, and renames it over the old one, so neither a crash nor a
+    /// power cut leaves half a file or an empty one (a rename can reach the disk before the data it names).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("json.tmp");
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(&tmp, text)?;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
         std::fs::rename(&tmp, path)
+    }
+
+    /// Saves what this window changed since `base` (the settings it loaded, or held at its last save) over the file as
+    /// it is now. Windows open side by side ("Open files in the window that is already open" off) keep each other's
+    /// changes, where the last to save used to write all of its own; the recent list keeps what each opened.
+    pub fn save_changes(&self, base: &Settings, path: &Path) -> std::io::Result<()> {
+        match read(path) {
+            Some(disk) => merge(base, self, disk).save(path),
+            None => self.save(path),
+        }
     }
 
     /// Puts `path` first in the recent list (no duplicates, case-insensitive).
@@ -143,6 +158,46 @@ impl Settings {
         cfg.subs_automatic = self.subs_automatic;
         cfg.audio_device = self.audio_device.clone();
     }
+}
+
+/// The file as it is, when it reads; never sets it aside.
+fn read(path: &Path) -> Option<Settings> {
+    let s: Settings = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    (s.schema <= SCHEMA).then_some(s)
+}
+
+/// `disk` with every setting `mine` changed since `base`. The recent list: what `mine` opened since `base`, then what
+/// others opened since, then the rest of `mine`; what `mine` removed stays removed.
+fn merge(base: &Settings, mine: &Settings, disk: Settings) -> Settings {
+    use serde_json::Value;
+    let value = |s: &Settings| serde_json::to_value(s).ok();
+    let (Some(Value::Object(b)), Some(Value::Object(m)), Some(Value::Object(mut d))) =
+        (value(base), value(mine), value(&disk))
+    else {
+        return mine.clone();
+    };
+    for (k, v) in m {
+        if b.get(&k) != Some(&v) {
+            d.insert(k, v);
+        }
+    }
+    let Ok(mut out) = serde_json::from_value::<Settings>(Value::Object(d)) else {
+        return mine.clone();
+    };
+    if mine.recent != base.recent {
+        let has = |list: &[String], p: &str| list.iter().any(|q| q.to_lowercase() == p.to_lowercase());
+        let new_mine = mine.recent.iter().filter(|p| !has(&base.recent, p));
+        let new_theirs = disk.recent.iter().filter(|p| !has(&base.recent, p));
+        let rest = mine.recent.iter().filter(|p| has(&base.recent, p));
+        out.recent.clear();
+        for p in new_mine.chain(new_theirs).chain(rest) {
+            if !has(&out.recent, p) {
+                out.recent.push(p.clone());
+            }
+        }
+        out.recent.truncate(MAX_RECENT);
+    }
+    out
 }
 
 fn set_aside(path: &Path) -> LoadOutcome {
@@ -187,6 +242,33 @@ mod tests {
         assert!(partial.hwdec);
         // A file from before a setting existed gets its default.
         assert!(partial.autoplay);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn windows_side_by_side_keep_each_others_changes() {
+        let dir = std::env::temp_dir().join(format!("mf-settings-merge-{}", std::process::id()));
+        let p = dir.join("settings.json");
+        let mut start = Settings::default();
+        start.add_recent("C:\\old.mkv");
+        start.save(&p).unwrap();
+        let (base_a, base_b) = (Settings::load(&p).0, Settings::load(&p).0);
+        let (mut a, mut b) = (base_a.clone(), base_b.clone());
+        a.volume = 40.0;
+        a.add_recent("C:\\a.mkv");
+        b.hwdec = false;
+        b.add_recent("C:\\b.mkv");
+        b.recent.retain(|r| r != "C:\\old.mkv");
+        a.save_changes(&base_a, &p).unwrap();
+        b.save_changes(&base_b, &p).unwrap();
+        let (now, _) = Settings::load(&p);
+        // B saved last and wrote only what it changed: A's volume stays, and both windows' files are recent.
+        assert_eq!((now.volume, now.hwdec), (40.0, false));
+        assert_eq!(now.recent, ["C:\\b.mkv", "C:\\a.mkv"]);
+        // Nothing to merge with: the window's own settings, whole.
+        std::fs::remove_file(&p).unwrap();
+        a.save_changes(&base_a, &p).unwrap();
+        assert_eq!(Settings::load(&p).0, a);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

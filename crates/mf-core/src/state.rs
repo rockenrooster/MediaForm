@@ -168,8 +168,8 @@ pub struct PlayerState {
     pub vo_configured: bool,
     pub albumart: bool,
     pub metadata: Metadata,
-    /// The last failure, in plain words.
-    pub error: Option<String>,
+    /// The last failure: the engine's error code and the queue entry it was about (`failure` words it).
+    pub error: Option<(i32, i64)>,
     /// Incremented each time a new file starts loading.
     pub file_serial: u64,
     /// The file finished loading (`FILE_LOADED`) and playback has started at least once.
@@ -190,9 +190,10 @@ pub enum Effect {
     FileLoaded,
     /// Playback (re)started after load or seek.
     PlaybackRestarted,
-    /// The file could not be played.
+    /// The file could not be played: the engine's error code and the queue entry (`PlayerState::failure` words it).
     Failed {
-        message: String,
+        code: i32,
+        entry_id: i64,
     },
     /// The queue reached its end.
     QueueEnded,
@@ -221,6 +222,18 @@ pub enum Effect {
 }
 
 impl PlayerState {
+    /// The sentence for a failure and the file it is about: the file of the queue entry the engine named, or the current
+    /// path when the queue does not hold it.
+    pub fn failure(&self, code: i32, entry_id: i64) -> (String, String) {
+        let path = self
+            .queue
+            .iter()
+            .find(|e| e.id == entry_id)
+            .map(|e| e.path.clone())
+            .unwrap_or_else(|| self.path.clone());
+        (crate::errors::end_file_message(code, &path), path)
+    }
+
     pub fn new() -> PlayerState {
         PlayerState {
             volume: 100.0,
@@ -365,13 +378,16 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
         Event::EndFile {
             reason: EndReason::Error,
             error,
+            entry_id,
             ..
         } => {
-            let message = crate::errors::end_file_message(*error, &s.path);
-            s.error = Some(message.clone());
+            s.error = Some((*error, *entry_id));
             s.phase = Phase::Failed;
             s.ended_at_eof = false;
-            fx.push(Effect::Failed { message });
+            fx.push(Effect::Failed {
+                code: *error,
+                entry_id: *entry_id,
+            });
         }
         Event::EndFile { reason, .. } => s.ended_at_eof = *reason == EndReason::Eof,
         Event::Shutdown => fx.push(Effect::Shutdown),
@@ -632,9 +648,42 @@ mod tests {
                 insert_count: 0,
             },
         );
-        assert!(matches!(fx[0], Effect::Failed { .. }));
+        assert!(matches!(
+            fx[0],
+            Effect::Failed {
+                code: -13,
+                entry_id: 1
+            }
+        ));
         reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(true)));
         assert_eq!(s.phase, Phase::Failed);
+        assert_eq!(s.error, Some((-13, 1)));
+    }
+
+    #[test]
+    fn a_failure_names_the_file_of_its_queue_entry() {
+        // The engine reports the queue and the path only after its other events: a file that fails at once left the
+        // previous file's path, or none, when the failure was read.
+        let mut s = PlayerState::new();
+        reduce(&mut s, &prop(Prop::Path, Node::str("C:\\a.mp4")));
+        let entry = |id: i64, f: &str| {
+            Node::Map(vec![
+                ("id".into(), Node::Int64(id)),
+                ("filename".into(), Node::str(f)),
+            ])
+        };
+        reduce(
+            &mut s,
+            &prop(
+                Prop::Playlist,
+                Node::Array(vec![entry(1, "C:\\a.mp4"), entry(2, "C:\\b.mp4")]),
+            ),
+        );
+        let (message, path) = s.failure(-13, 2);
+        assert_eq!(path, "C:\\b.mp4");
+        assert!(message.contains("“b.mp4”"), "{message}");
+        // An entry the queue does not hold yet: the path, as before.
+        assert_eq!(s.failure(-13, 9).1, "C:\\a.mp4");
     }
 
     #[test]

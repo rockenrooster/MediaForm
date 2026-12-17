@@ -3,7 +3,7 @@
 //! window operations that send messages back are deferred (`win::defer`).
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -151,6 +151,17 @@ enum Reply {
     RecoverPosition,
 }
 
+/// What a worker learned from the file system for the UI thread, which never waits on it: a share that does not answer
+/// holds a call for the network's timeout (PLAN D8). Taken on `TASK_DONE` 5.
+enum Answer {
+    /// A failed file, once the file system says why: the engine's sentence and the better one.
+    Failure(String, String),
+    /// Open number `u64`, once its folders were looked into (`filetypes::expand_photo_folders`).
+    Opened(u64, Vec<String>, OpenMode),
+    /// The photos beside the photo opened alone, for photo view number `u64`.
+    Photos(u64, Vec<String>),
+}
+
 pub struct App {
     hwnd: HWND,
     gfx: Gfx,
@@ -175,8 +186,18 @@ pub struct App {
     title: String,
     paths: Paths,
     settings: Settings,
+    /// The settings as this window last loaded or saved them: a save writes only what changed since (another window
+    /// may have saved meanwhile).
+    settings_base: Settings,
     settings_dirty: bool,
     pending_open: Vec<String>,
+    /// Opens waiting, in order, behind the one whose folders are being looked into (`Answer::Opened`), and its number.
+    open_waiting: VecDeque<(Vec<String>, OpenMode)>,
+    open_asking: Option<(u64, OpenMode)>,
+    open_asks: u64,
+    answers: Arc<Mutex<Vec<Answer>>>,
+    /// Numbers the photo views, so the photos beside one arrive only to it.
+    photo_gen: u64,
     user_opened: HashSet<String>,
     failed: Option<String>,
     update_dot: bool,
@@ -1444,6 +1465,12 @@ impl App {
         if events.is_empty() {
             return;
         }
+        if events.len() >= mf_core::player::DRAIN_MAX && !self.wake_posted.swap(true, Ordering::SeqCst) {
+            // More are waiting, and the engine's wake-up comes only with a new event: drain again after the messages
+            // already queued (input, painting).
+            // SAFETY: posting to our own window.
+            let _ = unsafe { PostMessageW(Some(self.hwnd), msg::ENGINE_WAKE, WPARAM(0), LPARAM(0)) };
+        }
         let before = (
             self.state.phase,
             self.state.paused,
@@ -1458,6 +1485,8 @@ impl App {
         }
         let mut relayout = false;
         let mut changed = false;
+        // The engine's log lines go to the file in one write, not one each.
+        let mut log_lines = Vec::new();
         for fx in effects {
             match fx {
                 Effect::FileStarted => {
@@ -1533,9 +1562,10 @@ impl App {
                     }
                     changed = true;
                 }
-                Effect::Failed { message } => {
-                    let message = mf_core::errors::refine(message, &self.state.path);
+                Effect::Failed { code, entry_id } => {
+                    let (message, path) = self.state.failure(code, entry_id);
                     mf_core::log::warn(&message);
+                    self.explain_failure(&message, &path);
                     self.set_spinner(false);
                     let more = self
                         .state
@@ -1556,7 +1586,7 @@ impl App {
                     }
                     changed = true;
                 }
-                Effect::LogLine { level, text } => mf_core::log::write(&level, &text),
+                Effect::LogLine { level, text } => log_lines.push((level, text)),
                 Effect::CommandFailed { reply, error } => {
                     mf_core::log::warn(&format!("command {reply} failed ({error})"));
                     if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
@@ -1624,6 +1654,7 @@ impl App {
                 Effect::Shutdown => {}
             }
         }
+        mf_core::log::write_lines(&log_lines);
         let after = (
             self.state.phase,
             self.state.paused,
@@ -1646,8 +1677,10 @@ impl App {
         }
         // The last item failed and the engine went idle: the error view, not only a toast.
         if self.state.phase == Phase::Failed && self.state.idle && self.failed.is_none() {
-            if let Some(m) = self.state.error.clone() {
-                self.failed = Some(mf_core::errors::refine(m, &self.state.path));
+            if let Some((code, entry_id)) = self.state.error {
+                let (m, path) = self.state.failure(code, entry_id);
+                self.explain_failure(&m, &path);
+                self.failed = Some(m);
                 relayout = true;
             }
         }
@@ -2881,8 +2914,12 @@ impl App {
 
     fn save_settings(&mut self) {
         if self.settings_dirty {
-            if let Err(e) = self.settings.save(&self.paths.settings_file()) {
-                mf_core::log::warn(&format!("settings could not be saved: {e}"));
+            match self
+                .settings
+                .save_changes(&self.settings_base, &self.paths.settings_file())
+            {
+                Ok(()) => self.settings_base = self.settings.clone(),
+                Err(e) => mf_core::log::warn(&format!("settings could not be saved: {e}")),
             }
             self.settings_dirty = false;
         }
@@ -2890,12 +2927,53 @@ impl App {
 
     // ───────────────────────── opening files ─────────────────────────
 
+    /// Opens files and folders. A folder of photos opens in the photo view, and the engine queues only a folder's videos
+    /// and music, so a path that may be a folder is looked into first, off the UI thread (`Answer::Opened`). Adding to
+    /// the queue meanwhile waits behind it, in order; anything that replaces it goes ahead, so a folder on a share that
+    /// does not answer holds up nothing.
     fn open(&mut self, files: Vec<String>, mode: OpenMode) {
         if files.is_empty() {
             return;
         }
-        // A folder of photos opens in the photo view; the engine queues only a folder's videos and music.
-        let mut files = mf_core::filetypes::expand_photo_folders(files);
+        // A subtitle file joins the video that plays; it replaces nothing.
+        let subtitle = files.len() == 1 && crate::platform::is_subtitle(&files[0]);
+        if mode == OpenMode::Replace && !subtitle {
+            if let Some((_, OpenMode::Replace)) = self.open_asking.take() {
+                self.set_spinner(false);
+            }
+            self.open_waiting.clear();
+        }
+        self.open_waiting.push_back((files, mode));
+        self.next_open();
+    }
+
+    fn next_open(&mut self) {
+        while self.open_asking.is_none() {
+            let Some((files, mode)) = self.open_waiting.pop_front() else {
+                return;
+            };
+            if !files.iter().any(|f| mf_core::filetypes::may_be_folder(f)) {
+                self.open_now(files, mode);
+                continue;
+            }
+            self.open_asks += 1;
+            let id = self.open_asks;
+            self.open_asking = Some((id, mode));
+            // Something new is on its way: the spinner, after its delay, while a slow folder is read.
+            if mode == OpenMode::Replace {
+                self.set_spinner(true);
+            }
+            self.ask(move || {
+                Some(Answer::Opened(
+                    id,
+                    mf_core::filetypes::expand_photo_folders(files),
+                    mode,
+                ))
+            });
+        }
+    }
+
+    fn open_now(&mut self, mut files: Vec<String>, mode: OpenMode) {
         // Several files become exactly that set, in natural order of path (plans/01-engine.md §7.1).
         if files.len() > 1 {
             mf_core::natural::sort_unique(&mut files);
@@ -2935,6 +3013,76 @@ impl App {
         self.relayout();
     }
 
+    /// Runs `f` on a worker thread; what it learns comes back through `TASK_DONE` 5 (`take_answers`).
+    fn ask(&self, f: impl FnOnce() -> Option<Answer> + Send + 'static) {
+        let (h, slot) = (self.hwnd.0 as isize, self.answers.clone());
+        let _ = std::thread::Builder::new().name("mf-ask".into()).spawn(move || {
+            if let Some(a) = f() {
+                slot.lock().unwrap_or_else(|e| e.into_inner()).push(a);
+                // SAFETY: posting to our own window.
+                let _ =
+                    unsafe { PostMessageW(Some(HWND(h as *mut _)), msg::TASK_DONE, WPARAM(5), LPARAM(0)) };
+            }
+        });
+    }
+
+    /// Asks the file system why `path` failed (`errors::refine`). The engine's sentence shows at once and the better one
+    /// replaces it while it is still shown.
+    fn explain_failure(&self, message: &str, path: &str) {
+        let (engine, path) = (message.to_string(), path.to_string());
+        if path.is_empty() || path.contains("://") {
+            return;
+        }
+        self.ask(move || {
+            let better = mf_core::errors::refine(engine.clone(), &path);
+            (better != engine).then(|| {
+                mf_core::log::warn(&better);
+                Answer::Failure(engine, better)
+            })
+        });
+    }
+
+    fn take_answers(&mut self) {
+        let answers = std::mem::take(&mut *self.answers.lock().unwrap_or_else(|e| e.into_inner()));
+        for a in answers {
+            match a {
+                Answer::Failure(engine, better) => {
+                    if self.failed.as_deref() == Some(engine.as_str()) {
+                        self.failed = Some(better.clone());
+                    }
+                    if let Some(t) = self.ix.toast.as_mut().filter(|t| t.text == engine) {
+                        t.text = better;
+                        self.layers.toast.dirty = true;
+                    }
+                    self.relayout();
+                }
+                Answer::Opened(id, files, mode) => {
+                    // Not when something opened since replaced it.
+                    if self.open_asking.map(|(n, _)| n) != Some(id) {
+                        continue;
+                    }
+                    self.open_asking = None;
+                    if mode == OpenMode::Replace {
+                        self.set_spinner(false);
+                    }
+                    self.open_now(files, mode);
+                    self.next_open();
+                }
+                Answer::Photos(view, list) => {
+                    if view != self.photo_gen {
+                        continue;
+                    }
+                    if let Some(v) = self.photo.as_mut() {
+                        v.grow(list);
+                    }
+                    self.photo_requests();
+                    self.compute_title();
+                    self.relayout();
+                }
+            }
+        }
+    }
+
     // ───────────────────────── photos ─────────────────────────
 
     /// What every open resets, media or photos: the chance of a hand-over joining the first launch, a burst, a
@@ -2960,14 +3108,10 @@ impl App {
             return;
         }
         mf_core::natural::sort_unique(&mut files);
-        let (list, mut index) = if files.len() == 1 {
-            mf_core::filetypes::photos_beside(&files[0])
-        } else {
-            (files.clone(), 0)
-        };
-        if let Some(i) = keep.and_then(|k| list.iter().position(|f| f.eq_ignore_ascii_case(&k))) {
-            index = i;
-        }
+        let list = files.clone();
+        let index = keep
+            .and_then(|k| list.iter().position(|f| f.eq_ignore_ascii_case(&k)))
+            .unwrap_or(0);
         self.settings.add_recent(&files[0]);
         self.settings_dirty = true;
         self.reset_open_state();
@@ -2989,6 +3133,13 @@ impl App {
         }
         let box_bytes = self.size.0 as usize * self.size.1 as usize * 4;
         self.photo = Some(crate::photos::PhotoView::new(list, index, box_bytes));
+        self.photo_gen += 1;
+        if files.len() == 1 {
+            // The photos beside it are read off the UI thread (a share may not answer, PLAN D8): it shows alone until
+            // they arrive and the list grows around it.
+            let (view, path) = (self.photo_gen, files[0].clone());
+            self.ask(move || Some(Answer::Photos(view, mf_core::filetypes::photos_beside(&path).0)));
+        }
         self.photo_requests();
         self.show_photo();
         self.compute_title();
@@ -4565,11 +4716,7 @@ impl App {
                 } else {
                     9.0 / 16.0
                 };
-                let h = ((r.right - r.left) as f32 * aspect) as i32;
-                match wp.0 as u32 {
-                    WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT => r.top = r.bottom - h,
-                    _ => r.bottom = r.top + h,
-                }
+                win::keep_aspect(r, wp.0 as u32, aspect);
                 Some(LRESULT(1))
             }
             WM_PAINT => {
@@ -4800,6 +4947,15 @@ impl App {
                 Some(LRESULT(0))
             }
             msg::TASK_DONE => {
+                if wp.0 == 5 {
+                    self.take_answers();
+                }
+                if wp.0 == 6 {
+                    // The media overlay's picture was fetched.
+                    if let Some(s) = self.smtc.as_mut() {
+                        s.take_thumbnail();
+                    }
+                }
                 if wp.0 == 3 {
                     // An update check finished.
                     if let Some(r) = self.updater.as_ref().and_then(|u| u.last()) {
@@ -5534,9 +5690,15 @@ pub fn run(args: Args) -> i32 {
         Some(c) => (vec![c.path.clone()], false),
         None => args,
     };
-    // Started with photos (or a folder of them): they go to the photo view, not the engine (plans/05-photos.md §3.1);
-    // the window starts as it does without a file and shows them as soon as it exists.
-    let args = (mf_core::filetypes::expand_photo_folders(args.0), args.1);
+    // Started with a path that may be a folder: it opens through `open` once the window exists, so the folder is looked
+    // into off the UI thread (a share that does not answer must not hold the window back, PLAN D8).
+    let (args, look_first) = if args.0.iter().any(|f| mf_core::filetypes::may_be_folder(f)) {
+        ((Vec::new(), false), Some(args))
+    } else {
+        (args, None)
+    };
+    // Started with photos: they go to the photo view, not the engine (plans/05-photos.md §3.1); the window starts as it
+    // does without a file and shows them as soon as it exists.
     let (args, start_photos) =
         if !args.1 && !args.0.is_empty() && args.0.iter().all(|f| mf_core::filetypes::is_photo(f)) {
             ((Vec::new(), false), args.0)
@@ -5729,9 +5891,15 @@ pub fn run(args: Args) -> i32 {
         size,
         title: String::new(),
         paths,
+        settings_base: settings.clone(),
         settings,
         settings_dirty: false,
         pending_open: Vec::new(),
+        open_waiting: VecDeque::new(),
+        open_asking: None,
+        open_asks: 0,
+        answers: Arc::new(Mutex::new(Vec::new())),
+        photo_gen: 0,
         user_opened: args.0.iter().map(|f| f.to_lowercase()).collect(),
         failed: None,
         update_dot: false,
@@ -5810,6 +5978,15 @@ pub fn run(args: Args) -> i32 {
     app.update_frame_info();
     app.place_layers();
     app.relayout();
+    // Asked before the first frame, so a folder on a local disk is usually known before anything is drawn.
+    if let Some((files, append)) = look_first {
+        let mode = if append {
+            OpenMode::Append
+        } else {
+            OpenMode::Replace
+        };
+        app.open(files, mode);
+    }
     if !start_photos.is_empty() {
         app.open_photos(start_photos.clone(), None);
         // Other photos of the same Explorer selection may hand over in the next moment (DEC-043).

@@ -1,6 +1,6 @@
 //! `mfcheck update-host --root <dir> --port <n> [--throttle <bytes per second>] [--log <file>]`: the update drill's
 //! stand-in for the release host (plans/03-platform-release.md §11). Serves the files under `root` over plain HTTP on
-//! 127.0.0.1 only, path for path (`/api.github.com/repos/…/releases/latest`, `/github.com/…/MediaForm-Setup.exe`),
+//! 127.0.0.1 only, path for path (`/github.com/…/releases/latest/download/…`, `/github.com/…/MediaForm-Setup.exe`),
 //! logs every request, and can slow large files down so that a drill can cut a download off half-way.
 
 use std::io::{BufRead, BufReader, Write};

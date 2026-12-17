@@ -651,6 +651,24 @@ impl PhotoView {
         self.list.get(self.index).map(String::as_str).unwrap_or("")
     }
 
+    /// The photos beside the one opened alone arrived: the list becomes them, and the photo stays shown, at its place
+    /// and under the name it was opened by (what it holds is kept by that name). A view that holds more than one photo,
+    /// or a list without its photo, is left as it is.
+    pub fn grow(&mut self, mut list: Vec<String>) {
+        if self.list.len() != 1 {
+            return;
+        }
+        let Some(i) = list.iter().position(|f| f.eq_ignore_ascii_case(&self.list[0])) else {
+            return;
+        };
+        list[i] = std::mem::take(&mut self.list[0]);
+        self.list = list;
+        self.index = i;
+        if let Some(s) = self.shown.as_mut() {
+            s.0 = i;
+        }
+    }
+
     pub fn error(&self, i: usize) -> Option<&str> {
         let p = self.list.get(i)?;
         self.errors.iter().find(|(e, _)| e == p).map(|(_, m)| m.as_str())
@@ -1021,6 +1039,22 @@ mod tests {
         assert_eq!(v.cache.len(), 3);
         assert!(v.ready(0));
         assert!(!v.ready(1));
+    }
+
+    #[test]
+    fn the_photo_opened_alone_stays_when_its_folder_arrives() {
+        let mut v = PhotoView::new(vec!["d\\P2.jpg".into()], 0, 0);
+        v.take(vec![done("d\\P2.jpg", Quality::Full, 100, 100)]);
+        v.shown = Some((0, Some(Quality::Full), 100, 100));
+        let folder: Vec<String> = ["d\\p1.jpg", "d\\p2.jpg", "d\\p3.jpg"].map(String::from).into();
+        v.grow(folder);
+        assert_eq!((v.list.len(), v.index, v.shown.map(|s| s.0)), (3, 1, Some(1)));
+        // Still under the name it was opened by, so the picture decoded before the list arrived is still its own.
+        assert_eq!(v.path(), "d\\P2.jpg");
+        assert!(v.ready(1) && !v.ready(0));
+        // A view of several photos is a chosen set: it does not grow.
+        v.grow(vec!["d\\p9.jpg".into()]);
+        assert_eq!(v.list.len(), 3);
     }
 
     #[test]

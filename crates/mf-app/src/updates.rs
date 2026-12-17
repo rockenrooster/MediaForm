@@ -42,9 +42,7 @@ impl WinPlatform {
     /// `https://github.com/x` becomes `<drill>/github.com/x` in a drill; everything else is unchanged.
     fn route(&self, url: &str) -> String {
         match (&self.drill, url.strip_prefix("https://")) {
-            (Some(base), Some(rest))
-                if rest.starts_with("github.com/") || rest.starts_with("api.github.com/") =>
-            {
+            (Some(base), Some(rest)) if rest.starts_with("github.com/") => {
                 format!("{}/{rest}", base.trim_end_matches('/'))
             }
             _ => url.to_string(),
@@ -79,7 +77,7 @@ pub fn service_for(paths: &mf_core::Paths) -> Option<mf_core::update::UpdateServ
     let current = mf_core::update::Version::parse(env!("APP_VERSION")).unwrap_or_default();
     Some(mf_core::update::UpdateService::new(
         std::sync::Arc::new(platform),
-        mf_core::update::latest_release_api(),
+        mf_core::update::latest_release_files(),
         key,
         current,
         paths.updates(),
@@ -147,11 +145,7 @@ pub fn run_now(paths: &mf_core::Paths, print: &dyn Fn(&str)) -> i32 {
 impl Platform for WinPlatform {
     fn get(&self, url: &str) -> Result<(u32, Vec<u8>), String> {
         self.client()?
-            .get_bytes(
-                &self.route(url),
-                Some("application/vnd.github+json"),
-                SMALL_RESPONSE_LIMIT,
-            )
+            .get_bytes(&self.route(url), None, SMALL_RESPONSE_LIMIT)
             .map_err(|e| e.0)
     }
 

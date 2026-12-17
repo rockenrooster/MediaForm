@@ -2,6 +2,7 @@
 //! (plans/03-platform-release.md §2). Created on the first loaded file, never on the start-up path.
 //! Its events arrive on thread-pool threads and only post a message to the UI thread.
 
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use mf_core::PlayerState;
@@ -12,7 +13,11 @@ use windows::Media::{
     SystemMediaTransportControls, SystemMediaTransportControlsButton,
     SystemMediaTransportControlsButtonPressedEventArgs, SystemMediaTransportControlsTimelineProperties,
 };
+use windows::Storage::FileProperties::{ThumbnailMode, ThumbnailType};
+use windows::Storage::StorageFile;
+use windows::Storage::Streams::RandomAccessStreamReference;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::{HSTRING, Ref};
@@ -27,12 +32,20 @@ pub const NEXT: usize = 4;
 pub const PREVIOUS: usize = 5;
 pub const SEEK: usize = 6;
 
+/// A file's picture for the overlay, from the worker that fetched it to the UI thread (`TASK_DONE` 6).
+type ThumbSlot = Arc<Mutex<Option<(String, RandomAccessStreamReference)>>>;
+
 pub struct Smtc {
     controls: SystemMediaTransportControls,
+    hwnd: isize,
     status: Option<MediaPlaybackStatus>,
     display: (String, String, String, bool),
     buttons: (bool, bool),
     timeline: (f64, f64, Instant),
+    /// The file the overlay's picture is for, the picture once fetched, and where the fetch leaves it.
+    thumb_for: String,
+    thumb: Option<RandomAccessStreamReference>,
+    thumb_slot: ThumbSlot,
 }
 
 fn span(seconds: f64) -> TimeSpan {
@@ -92,11 +105,60 @@ impl Smtc {
         ));
         Some(Smtc {
             controls,
+            hwnd: h,
             status: None,
             display: Default::default(),
             buttons: (false, false),
             timeline: (-1.0, -1.0, Instant::now()),
+            thumb_for: String::new(),
+            thumb: None,
+            thumb_slot: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// Fetches the file's shell thumbnail (240, plans/03-platform-release.md §2) on a worker thread: the shell may read
+    /// the file, which can be on a share that does not answer. A file without a picture of its own (the shell offers
+    /// only its type's icon) leaves the overlay without one.
+    fn fetch_thumbnail(&self, path: String) {
+        let (h, slot) = (self.hwnd, self.thumb_slot.clone());
+        let _ = std::thread::Builder::new()
+            .name("mf-smtc-picture".into())
+            .spawn(move || {
+                // SAFETY: COM for the Storage calls on this thread. Not uninitialised: the picture outlives the thread.
+                let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                let picture = (|| -> windows::core::Result<Option<RandomAccessStreamReference>> {
+                    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_str()))?.join()?;
+                    let thumb = file
+                        .GetThumbnailAsyncOverloadDefaultOptions(ThumbnailMode::SingleItem, 240)?
+                        .join()?;
+                    if thumb.Type()? != ThumbnailType::Image {
+                        return Ok(None);
+                    }
+                    RandomAccessStreamReference::CreateFromStream(&thumb).map(Some)
+                })();
+                if let Ok(Some(picture)) = picture {
+                    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, picture));
+                    // SAFETY: posting to our own window.
+                    let _ = unsafe {
+                        PostMessageW(Some(HWND(h as *mut _)), msg::TASK_DONE, WPARAM(6), LPARAM(0))
+                    };
+                }
+            });
+    }
+
+    /// The fetched picture arrived (`TASK_DONE` 6): shown if its file is still the one in the overlay.
+    pub fn take_thumbnail(&mut self) {
+        let Some((path, picture)) = self.thumb_slot.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
+        if path != self.thumb_for {
+            return;
+        }
+        if let Ok(d) = self.controls.DisplayUpdater() {
+            let _ = d.SetThumbnail(&picture);
+            let _ = d.Update();
+        }
+        self.thumb = Some(picture);
     }
 
     /// Brings the overlay in line with the player: once per change, the timeline every 5 s while playing.
@@ -123,6 +185,13 @@ impl Smtc {
             let _ = self.controls.SetIsPreviousEnabled(buttons.1);
             self.buttons = buttons;
         }
+        if st.path != self.thumb_for && !st.path.is_empty() {
+            self.thumb_for = st.path.clone();
+            self.thumb = None;
+            if !st.path.contains("://") {
+                self.fetch_thumbnail(st.path.clone());
+            }
+        }
         let audio = st.kind == MediaKind::Audio;
         let display = (
             st.display_title(),
@@ -145,6 +214,10 @@ impl Smtc {
                     if let Ok(v) = d.VideoProperties() {
                         let _ = v.SetTitle(&HSTRING::from(display.0.as_str()));
                     }
+                }
+                // `ClearAll` took the picture too.
+                if let Some(picture) = self.thumb.as_ref() {
+                    let _ = d.SetThumbnail(picture);
                 }
                 let _ = d.Update();
             }

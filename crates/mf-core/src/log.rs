@@ -1,6 +1,7 @@
 //! A small, size-capped log file shared by every thread (plans/01-engine.md §8): two files of
 //! `MAX_BYTES`, `mediaform.log` and `mediaform.1.log`. Paths may appear in it; it never leaves the PC.
 
+use std::fmt::Write as _;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,24 +38,37 @@ fn rotate(sink: &mut Sink) {
 
 /// Writes one line: time (UTC, seconds since the epoch with milliseconds), level, thread, text.
 pub fn write(level: &str, text: &str) {
+    write_lines(&[(level, text)]);
+}
+
+/// Writes lines of (level, text) with one write to the file, as `write` writes each.
+pub fn write_lines<L: AsRef<str>, T: AsRef<str>>(lines: &[(L, T)]) {
+    if lines.is_empty() {
+        return;
+    }
     let mut guard = SINK.lock().unwrap_or_else(|e| e.into_inner());
     let Some(sink) = guard.as_mut() else { return };
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let thread = std::thread::current();
-    let line = format!(
-        "{}.{:03} {level:5} [{}] {}\r\n",
-        now.as_secs(),
-        now.subsec_millis(),
-        thread.name().unwrap_or("?"),
-        text.trim_end()
-    );
-    if sink.written + line.len() as u64 > MAX_BYTES {
+    let mut text = String::new();
+    for (level, line) in lines {
+        let _ = write!(
+            text,
+            "{}.{:03} {:5} [{}] {}\r\n",
+            now.as_secs(),
+            now.subsec_millis(),
+            level.as_ref(),
+            thread.name().unwrap_or("?"),
+            line.as_ref().trim_end()
+        );
+    }
+    if sink.written + text.len() as u64 > MAX_BYTES {
         rotate(sink);
     }
     if let Some(f) = sink.file.as_mut()
-        && f.write_all(line.as_bytes()).is_ok()
+        && f.write_all(text.as_bytes()).is_ok()
     {
-        sink.written += line.len() as u64;
+        sink.written += text.len() as u64;
     }
 }
 

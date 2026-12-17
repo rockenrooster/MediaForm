@@ -124,3 +124,46 @@ pub fn dev_dpi() -> Option<u32> {
     let v: u32 = std::env::var("MEDIAFORM_DEV_DPI").ok()?.parse().ok()?;
     (96..=480).contains(&v).then_some(v)
 }
+
+/// The drag rectangle of a window that keeps the picture's aspect (`aspect`: height / width) while `edge` (a `WMSZ_*`
+/// value) is dragged: a top or bottom edge sets the width, a side or a corner the height; the edges not dragged stay.
+pub fn keep_aspect(r: &mut RECT, edge: u32, aspect: f32) {
+    use windows::Win32::UI::WindowsAndMessaging::{WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT};
+    let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+    match edge {
+        WMSZ_TOP | WMSZ_BOTTOM => r.right = r.left + (h / aspect).round() as i32,
+        WMSZ_TOPLEFT | WMSZ_TOPRIGHT => r.top = r.bottom - (w * aspect).round() as i32,
+        _ => r.bottom = r.top + (w * aspect).round() as i32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        WMSZ_BOTTOM, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_TOP, WMSZ_TOPLEFT,
+    };
+
+    #[test]
+    fn every_edge_resizes_and_keeps_the_aspect() {
+        let r = |l, t, rt, b| RECT {
+            left: l,
+            top: t,
+            right: rt,
+            bottom: b,
+        };
+        let drag = |mut x: RECT, edge| {
+            keep_aspect(&mut x, edge, 9.0 / 16.0);
+            (x.left, x.top, x.right, x.bottom)
+        };
+        // Dragging the bottom edge from 180 to 270 high widens the window to 480; it used to snap back to 180.
+        assert_eq!(drag(r(100, 100, 420, 370), WMSZ_BOTTOM), (100, 100, 580, 370));
+        assert_eq!(drag(r(100, 10, 420, 280), WMSZ_TOP), (100, 10, 580, 280));
+        assert_eq!(drag(r(0, 100, 480, 280), WMSZ_LEFT), (0, 100, 480, 370));
+        assert_eq!(
+            drag(r(100, 100, 580, 280), WMSZ_BOTTOMRIGHT),
+            (100, 100, 580, 370)
+        );
+        assert_eq!(drag(r(100, 100, 580, 280), WMSZ_TOPLEFT), (100, 10, 580, 280));
+    }
+}

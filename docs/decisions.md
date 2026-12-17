@@ -743,3 +743,53 @@ Found on the way: `scripts\release.ps1` (the owner's) could not run. Its helper 
 called itself, because PowerShell finds functions before programs whatever the case, so the first git call of the
 script overflowed the call depth (reproduced with the same one-line function). It is now `Invoke-Git`; the releases so
 far were made by hand with the same steps (gate, VERSION, changelog, commit, tag, push).
+
+**DEC-066 — Nothing on the UI thread waits for the file system; the review's other findings.** The owner, 2026-12-17,
+asked for the seven findings that DEC-065 left in docs/STATUS.md to be fixed.
+
+- *The file system off the UI thread* (case 70). Asking Windows about a path on a share that does not answer waits for
+  the network: on this PC `Test-Path \\192.0.2.1\x` took 272 s, twice. The UI thread did that in three places: an
+  opened or dropped folder was looked into (`expand_photo_folders`, DEC-065), a photo opened alone read its folder
+  (`photos_beside`), and a failed file was asked why (`errors::refine`). Each now runs on a short-lived thread whose
+  answer comes back as `TASK_DONE` 5 (`app.rs::ask`). Only a path that may be a folder (no extension MediaForm opens)
+  is looked into. An open that adds to the queue waits behind one being looked into, in order; an open that replaces
+  it goes ahead and the older answer is dropped, so a folder on a dead share holds up nothing (the spinner shows,
+  after its usual delay, while a replacing open waits). A folder given at start opens the same way once the window
+  exists. A photo opened alone shows at once, and its list grows around it when the folder arrives, under the name it
+  was opened by, so its decoded picture stays. The engine's sentence for a failed file shows at once; the file system's
+  (not found, empty, access denied, in use) replaces it while it is still shown. Case 70 on v0.1.0.11: the window did
+  not answer within 5 s of dropping `\\192.0.2.1\mf-unreachable`. After: it answers, a photo from that share opens
+  alone, and an album dropped next plays.
+- *Failures named the wrong file, or none* (found by case 70; unit test `a_failure_names_the_file_of_its_queue_entry`).
+  The engine reports changed properties only after its other events (the pinned `client.h`: "the change events are
+  returned only once the event queue becomes empty"), so a file that failed at once was worded with the path of the
+  file before it, or with none ("The file could not be opened", which v0.1.0.11 showed for a missing file), and the
+  file system was asked about that path. The failure now carries the engine's queue entry, and its sentence names that
+  entry's file once the whole batch of events has been read.
+- *The engine's events* (`player::DRAIN_MAX`). One drain takes at most 4096 events, and the engine signals only new
+  ones, so with more waiting the rest stayed until something else happened. A full drain now posts another wake-up,
+  behind the messages already queued. Not reproduced (it takes thousands of files dropped at once).
+- *The engine's log lines* are written to the file in one write per batch of events instead of one write each.
+- *Settings* (unit test `windows_side_by_side_keep_each_others_changes`). The temporary file is flushed to the disk
+  before it is renamed over the old one, so a power cut can no longer leave an empty file (which is set aside: recent
+  files and placement lost). A save writes what this window changed since it last loaded or saved, over the file as it
+  is now: windows open side by side ("Open files in the window that is already open" off) keep each other's changes,
+  and the recent list keeps what each opened (what one removed stays removed). Not checked with a power cut.
+- *The update check* (the updater's unit tests; a local stand-in). It reads the latest release's manifest and signature
+  from `github.com/rockenrooster/MediaForm/releases/latest/download/` instead of GitHub's API, which answers 60
+  anonymous requests an hour per address while every start checks (DEC-053). Only the signed manifest names the
+  release: its tag must be a MediaForm version and agree with its version, the installer must come from that tag's
+  release, and size and hash are checked while downloading and before running, as before; the release page link is
+  made from the tag. Engine releases are never marked latest (plans/03 §8). The real GitHub serves the route (checked
+  with curl: the manifest after two redirects, 404 for a name the release lacks). Checked end to end with a
+  development instance against `mfcheck update-host` and throwaway keys, nothing installed: an older version is not
+  offered, a newer one signed with another key is refused without asking for the installer, and a newer one whose
+  installer does not match is downloaded and refused. The update drill (G7.1) was not run: it installs and uninstalls
+  under the released AppId, and the owner's installed copy (0.1.0.11) has the same uninstall entry, which the drill
+  would remove; it now refuses to run where MediaForm is installed, as `scripts\test-installer.ps1` does.
+- *The mini player* (unit test `every_edge_resizes_and_keeps_the_aspect`). It set its height from its width for every
+  edge, so dragging only the top or bottom edge snapped back; those edges now set the width. Not checked on screen.
+- *The media overlay's picture* (the G4.2 probe now asks for it). plans/03 §2 lists the file's shell thumbnail (240);
+  none was set. A worker fetches it (`StorageFile.GetThumbnailAsync`, single item) and the UI thread shows it while
+  the file still plays (`TASK_DONE` 6); a file whose shell offers only its type's icon shows none. The probe fails on
+  v0.1.0.11 ("the overlay shows no cover picture within 5 s") and passes after (a picture of 262 294 bytes).

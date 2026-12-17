@@ -25,6 +25,10 @@ where things are.
   window is shown (DEC-017).
 - **Thumbnail worker** (`thumbs.rs`): a second, software-rendering core that exists only while the seek bar is
   hovered and 5 s after.
+- **File-system askers** (`app.rs::ask`, `smtc.rs`): short-lived threads for every question the UI thread must not
+  wait on, because a share that does not answer holds a call for minutes (DEC-066): what an opened folder holds, the
+  photos beside a photo opened alone, why a file failed, the media overlay's picture. Answers come back as
+  `TASK_DONE` 5 (6 for the picture) and are dropped when something newer replaced what they were for.
 - Engine callbacks only post messages (`msg.rs`); so do the media-overlay events (`smtc.rs`).
 
 ## The window
@@ -47,7 +51,8 @@ and the interaction state.
 
 `mf-core::state::reduce(state, event) -> effects` is pure and unit-tested; the app applies effects (opening,
 resume notices, failures, the media overlay, taskbar, power requests). `settings.json` is read tolerantly and
-written atomically.
+written atomically (flushed to the disk before the rename); a save writes only what this window changed since it
+last loaded or saved, over the file as it is now, so windows open side by side keep each other's changes (DEC-066).
 
 ## Windows integration
 

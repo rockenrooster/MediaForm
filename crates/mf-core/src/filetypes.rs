@@ -104,13 +104,19 @@ pub fn photos_beside(path: &str) -> (Vec<String>, usize) {
     (list, i)
 }
 
+/// A path `expand_photo_folders` has to look at: no extension MediaForm opens, so most likely a folder. Asking the
+/// file system may wait for a network's timeout, so callers on the UI thread ask on another one.
+pub fn may_be_folder(path: &str) -> bool {
+    kind_of(path).is_none() && !is_subtitle(path) && !path.contains("://")
+}
+
 /// An opened folder queues its videos and music (the engine's `directory-filter-types`). A folder that holds photos and
 /// nothing else to play (no videos, no music, no folders) becomes its photos instead, in natural order, for the photo
-/// view. Other paths stay as they are; only paths without a known extension are looked at.
+/// view. Other paths stay as they are; only paths that `may_be_folder` are looked at.
 pub fn expand_photo_folders(paths: Vec<String>) -> Vec<String> {
     let mut out = Vec::with_capacity(paths.len());
     for p in paths {
-        let photos = (kind_of(&p).is_none() && std::path::Path::new(&p).is_dir())
+        let photos = (may_be_folder(&p) && std::path::Path::new(&p).is_dir())
             .then(|| photos_only(&p))
             .flatten();
         match photos {
@@ -209,6 +215,11 @@ mod tests {
         // The photo folder becomes its photos; a folder with music, or with folders, stays for the engine.
         assert_eq!(names, ["b2.png", "b10.jpg", "album", "nested", "01.mp3"]);
         assert_eq!(out[4], file);
+        // Only folders are looked at: files MediaForm opens, subtitles and addresses never.
+        assert!(may_be_folder(&s(&photos)) && may_be_folder("C:\\a.b\\noext"));
+        for p in ["x.mkv", "x.srt", "IMG.HEIC", "https://example.com/live"] {
+            assert!(!may_be_folder(p), "{p}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

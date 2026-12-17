@@ -216,6 +216,7 @@ A container runtime is needed. The reference machine has WSL but no Docker or Po
 | Repository | `rockenrooster/FastTaskMgr` | `rockenrooster/MediaForm` |
 | Channel | Tags `rust-v…`, never marked latest; looks up recent tags | The repository's latest release, tags `vX.Y.Z.W`. Engine releases (`engine-…`) are published with `--latest=false`, and any release whose tag is not a four-part version is ignored. |
 | Assets | `FastTaskMgrRust-Setup.exe` and its manifest and signature | `MediaForm-Setup.exe`, `MediaForm-Setup.exe.manifest.json`, `MediaForm-Setup.exe.manifest.sig` |
+| Check | Asks the releases API, then fetches the assets it lists | Fetches the manifest and its signature from `github.com/rockenrooster/MediaForm/releases/latest/download/`, no API: anonymous API calls are limited to 60 an hour per address and every start checks (DEC-053, DEC-066). Only the signed manifest names the release; the release page link is made from its tag. |
 | Signature | RSA SHA-256 PKCS#1 v1.5, verified with Windows CNG | The same algorithm with **MediaForm's own key** (§9) |
 | Install scope | Machine-wide, elevated | Per user, no elevation |
 | After the update | Relaunch | Relaunch and continue: before starting the installer, write `updates\continue.json` (path, position, paused); the next start consumes and deletes it |

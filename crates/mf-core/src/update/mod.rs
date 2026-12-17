@@ -136,147 +136,106 @@ struct Manifest {
     created_utc: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct Release {
-    #[serde(default)]
-    tag_name: Option<String>,
-    #[serde(default)]
-    html_url: Option<String>,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    prerelease: bool,
-    #[serde(default)]
-    assets: Option<Vec<Asset>>,
+/// Where the files of the release marked latest are: GitHub redirects `releases/latest/download/<asset>` to it. Not the
+/// REST API, which answers 60 anonymous requests an hour per address while every start checks (DEC-053, DEC-066).
+/// Engine releases are never marked latest (plans/03-platform-release.md §8).
+pub fn latest_release_files() -> String {
+    format!("https://github.com/{REPOSITORY_OWNER}/{REPOSITORY_NAME}/releases/latest/download/")
 }
 
-#[derive(Debug, Deserialize)]
-struct Asset {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    browser_download_url: String,
-    #[serde(default)]
-    size: i64,
-}
-
-pub fn latest_release_api() -> String {
-    format!("https://api.github.com/repos/{REPOSITORY_OWNER}/{REPOSITORY_NAME}/releases/latest")
-}
-
-/// Asks for the repository's latest release and decides what, if anything, may be installed.
-pub fn check_release(p: &dyn Platform, api_url: &str, current: Version, public_key_pem: &str) -> CheckResult {
+/// Fetches the latest release's manifest and signature from `files_url` and decides what, if anything, may be
+/// installed. Only the signed manifest says which release it is.
+pub fn check_release(
+    p: &dyn Platform,
+    files_url: &str,
+    current: Version,
+    public_key_pem: &str,
+) -> CheckResult {
     let fail = |m: String| CheckResult::without_release(current, format!("The update check failed: {m}"));
-    let release: Release = match p.get(api_url) {
-        Ok((404, _)) => {
-            return CheckResult::without_release(current, "No MediaForm release was found.".into());
-        }
-        Ok((s, body)) if (200..300).contains(&s) => match serde_json::from_slice(&body) {
-            Ok(r) => r,
-            Err(e) => return fail(e.to_string()),
-        },
-        Ok((s, _)) => return fail(format!("the release server answered with status {s}.")),
-        Err(e) => return fail(e),
+    let get = |name: &str| match p.get(&format!("{files_url}{name}")) {
+        Ok((s, body)) if (200..300).contains(&s) => Ok(body),
+        Ok((404, _)) => Err(None),
+        Ok((s, _)) => Err(Some(format!("the release server answered with status {s}"))),
+        Err(e) => Err(Some(e)),
     };
-    let Some(tag) = release
-        .tag_name
-        .clone()
-        .filter(|_| !release.draft && !release.prerelease)
-    else {
-        return CheckResult::without_release(current, "No MediaForm release was found.".into());
+    let bytes = match get(MANIFEST_ASSET_NAME) {
+        Ok(b) => b,
+        Err(None) => return CheckResult::without_release(current, "No MediaForm release was found.".into()),
+        Err(Some(e)) => return fail(format!("{e}.")),
     };
-    let Some(latest) = tag_version(&tag) else {
-        return CheckResult::without_release(current, "No MediaForm release was found.".into());
+    // Unverified, and read only to say whether a release that cannot be trusted would have been newer.
+    let claimed = serde_json::from_slice::<Manifest>(&bytes)
+        .ok()
+        .and_then(|m| tag_version(&m.tag));
+    let trusted = match get(MANIFEST_SIGNATURE_ASSET_NAME) {
+        Ok(signature) => trusted_manifest(p, &bytes, &signature, public_key_pem),
+        Err(None) => Err("its signature is missing".into()),
+        Err(Some(e)) => Err(e),
     };
-    let assets = release.assets.unwrap_or_default();
-    let select = |name: &str| assets.iter().find(|a| a.name.eq_ignore_ascii_case(name));
-    let (setup, manifest_asset, signature_asset) = (
-        select(SETUP_ASSET_NAME),
-        select(MANIFEST_ASSET_NAME),
-        select(MANIFEST_SIGNATURE_ASSET_NAME),
-    );
-    let is_update_available = latest > current;
-    let mut result = CheckResult {
-        current_version: current,
-        latest_version: Some(latest),
-        is_update_available,
-        can_download: false,
-        can_install: false,
-        release_url: release.html_url,
-        download_url: None,
-        size_bytes: setup.map_or(0, |a| a.size),
-        sha256: None,
-        message: "MediaForm is up to date.".into(),
-    };
-    match (setup, manifest_asset, signature_asset) {
-        (Some(setup), Some(m), Some(s)) => {
-            match trusted_manifest(p, m, s, &tag, latest, setup, public_key_pem) {
-                Ok(manifest) => {
-                    result.sha256 = Some(manifest.sha256.trim().to_lowercase());
-                    result.download_url = Some(manifest.download_url);
-                    result.size_bytes = manifest.size_bytes;
-                    result.can_install = latest >= current;
-                    result.can_download = is_update_available;
-                    if is_update_available {
-                        result.message = format!("MediaForm {latest} is available.");
-                    }
-                }
-                // Fail closed: a newer release with untrusted metadata is reported, never offered.
-                Err(reason) if is_update_available => {
-                    result.message = format!("An update was found, but it could not be verified: {reason}.")
-                }
-                Err(_) => {}
+    let mut result = CheckResult::without_release(current, "MediaForm is up to date.".into());
+    match trusted {
+        Ok((manifest, latest)) => {
+            result.latest_version = Some(latest);
+            result.is_update_available = latest > current;
+            result.release_url = Some(format!(
+                "https://github.com/{REPOSITORY_OWNER}/{REPOSITORY_NAME}/releases/tag/{}",
+                manifest.tag
+            ));
+            result.sha256 = Some(manifest.sha256.trim().to_lowercase());
+            result.download_url = Some(manifest.download_url);
+            result.size_bytes = manifest.size_bytes;
+            result.can_install = latest >= current;
+            result.can_download = result.is_update_available;
+            if result.is_update_available {
+                result.message = format!("MediaForm {latest} is available.");
             }
         }
-        _ if is_update_available => {
-            result.message = "An update was found, but its signed files are missing.".into();
+        // Fail closed: a newer release with untrusted metadata is reported, never offered.
+        Err(reason) if claimed.is_some_and(|v| v > current) => {
+            result.latest_version = claimed;
+            result.is_update_available = true;
+            result.message = format!("An update was found, but it could not be verified: {reason}.");
         }
-        _ => {}
+        Err(_) if claimed.is_none() => {
+            result.message = "No MediaForm release was found.".into();
+        }
+        Err(_) => {}
     }
     result
 }
 
+/// The manifest and the version it names, once its signature verifies and every field checks out.
 fn trusted_manifest(
     p: &dyn Platform,
-    manifest_asset: &Asset,
-    signature_asset: &Asset,
-    tag: &str,
-    version: Version,
-    setup: &Asset,
+    bytes: &[u8],
+    signature: &[u8],
     public_key_pem: &str,
-) -> Result<Manifest, String> {
-    let download = |url: &str| match p.get(url) {
-        Ok((s, body)) if (200..300).contains(&s) => Ok(body),
-        Ok((s, _)) => Err(format!("the release server answered with status {s}")),
-        Err(e) => Err(e),
-    };
-    let bytes = download(&manifest_asset.browser_download_url)?;
-    let signature = download(&signature_asset.browser_download_url)?;
+) -> Result<(Manifest, Version), String> {
     // The signature is checked before a single manifest value is trusted.
-    if !p.verify(&bytes, &signature, public_key_pem) {
+    if !p.verify(bytes, signature, public_key_pem) {
         return Err("the manifest signature is invalid".into());
     }
     let manifest: Manifest =
-        serde_json::from_slice(&bytes).map_err(|_| "the manifest is empty".to_string())?;
-    validate_manifest(&manifest, tag, version, setup)?;
-    Ok(manifest)
+        serde_json::from_slice(bytes).map_err(|_| "the manifest is empty".to_string())?;
+    let version = validate_manifest(&manifest)?;
+    Ok((manifest, version))
 }
 
-fn validate_manifest(m: &Manifest, tag: &str, version: Version, setup: &Asset) -> Result<(), String> {
+fn validate_manifest(m: &Manifest) -> Result<Version, String> {
     if m.schema_version != 1 {
         return Err("the manifest schema version is unsupported".into());
     }
-    if m.tag != tag {
-        return Err("the manifest tag does not match the release".into());
-    }
+    let Some(version) = tag_version(&m.tag) else {
+        return Err("the manifest tag is not a MediaForm release".into());
+    };
     if Version::parse(&m.version) != Some(version) {
-        return Err("the manifest version does not match the release".into());
+        return Err("the manifest version does not match its tag".into());
     }
     if m.asset_name != SETUP_ASSET_NAME {
         return Err("the manifest asset name is wrong".into());
     }
-    if m.size_bytes <= 0 || m.size_bytes != setup.size {
-        return Err("the manifest size does not match the release".into());
+    if m.size_bytes <= 0 {
+        return Err("the manifest size is wrong".into());
     }
     if !is_sha256_hex(m.sha256.trim()) {
         return Err("the manifest SHA-256 is malformed".into());
@@ -284,10 +243,10 @@ fn validate_manifest(m: &Manifest, tag: &str, version: Version, setup: &Asset) -
     if !looks_like_timestamp(&m.created_utc) {
         return Err("the manifest time stamp is malformed".into());
     }
-    if m.download_url != setup.browser_download_url || !is_expected_download_url(&m.download_url, tag) {
+    if !is_expected_download_url(&m.download_url, &m.tag) {
         return Err("the manifest download address is wrong".into());
     }
-    Ok(())
+    Ok(version)
 }
 
 fn is_sha256_hex(text: &str) -> bool {
@@ -382,7 +341,7 @@ struct State {
 /// UI thread and listen for status changes.
 pub struct UpdateService {
     platform: Arc<dyn Platform>,
-    api_url: String,
+    files_url: String,
     public_key_pem: String,
     current: Version,
     updates_dir: PathBuf,
@@ -392,14 +351,14 @@ pub struct UpdateService {
 impl UpdateService {
     pub fn new(
         platform: Arc<dyn Platform>,
-        api_url: String,
+        files_url: String,
         public_key_pem: String,
         current: Version,
         updates_dir: PathBuf,
     ) -> Self {
         UpdateService {
             platform,
-            api_url,
+            files_url,
             public_key_pem,
             current,
             updates_dir,
@@ -438,7 +397,7 @@ impl UpdateService {
         }
         let r = Arc::new(check_release(
             self.platform.as_ref(),
-            &self.api_url,
+            &self.files_url,
             self.current,
             &self.public_key_pem,
         ));
@@ -552,7 +511,11 @@ mod tests {
         h
     }
 
-    const API: &str = "https://api.github.com/repos/rockenrooster/MediaForm/releases/latest";
+    const FILES: &str = "https://github.com/rockenrooster/MediaForm/releases/latest/download/";
+
+    fn manifest_url() -> String {
+        format!("{FILES}{MANIFEST_ASSET_NAME}")
+    }
 
     fn setup_url(tag: &str) -> String {
         format!("https://github.com/rockenrooster/MediaForm/releases/download/{tag}/{SETUP_ASSET_NAME}")
@@ -567,18 +530,9 @@ mod tests {
         edit(&mut manifest);
         let m = serde_json::to_vec(&manifest).unwrap();
         let sig = format!("sig:{}", m.len()).into_bytes();
-        let rel = serde_json::json!({
-            "tag_name": tag, "html_url": "https://github.com/x", "draft": false, "prerelease": false,
-            "assets": [
-                { "name": SETUP_ASSET_NAME, "browser_download_url": setup_url(tag), "size": setup.len() },
-                { "name": MANIFEST_ASSET_NAME, "browser_download_url": "https://m", "size": m.len() },
-                { "name": MANIFEST_SIGNATURE_ASSET_NAME, "browser_download_url": "https://s", "size": sig.len() }
-            ]
-        });
         let mut responses = HashMap::new();
-        responses.insert(API.to_string(), (200, serde_json::to_vec(&rel).unwrap()));
-        responses.insert("https://m".to_string(), (200, m));
-        responses.insert("https://s".to_string(), (200, sig));
+        responses.insert(manifest_url(), (200, m));
+        responses.insert(format!("{FILES}{MANIFEST_SIGNATURE_ASSET_NAME}"), (200, sig));
         let mut files = HashMap::new();
         files.insert(setup_url(tag), setup.to_vec());
         Fake { responses, files }
@@ -600,14 +554,20 @@ mod tests {
     #[test]
     fn a_newer_signed_release_is_offered_and_downloads() {
         let f = release("v0.2.0.0", b"installer", |_| {});
-        let r = check_release(&f, API, v("0.1.0.0"), "good");
+        let r = check_release(&f, FILES, v("0.1.0.0"), "good");
         assert!(
             r.can_download && r.can_install && r.is_update_available,
             "{}",
             r.message
         );
         let dir = std::env::temp_dir().join(format!("mf-update-test-{}", std::process::id()));
-        let s = UpdateService::new(Arc::new(f), API.into(), "good".into(), v("0.1.0.0"), dir.clone());
+        let s = UpdateService::new(
+            Arc::new(f),
+            FILES.into(),
+            "good".into(),
+            v("0.1.0.0"),
+            dir.clone(),
+        );
         s.check();
         let path = s.download().expect("download");
         assert_eq!(std::fs::read(&path).unwrap(), b"installer");
@@ -618,54 +578,74 @@ mod tests {
     #[test]
     fn the_current_release_is_installable_but_no_downgrade_is_offered() {
         let f = release("v0.1.0.0", b"x", |_| {});
-        let r = check_release(&f, API, v("0.1.0.0"), "good");
+        let r = check_release(&f, FILES, v("0.1.0.0"), "good");
         assert!(r.can_install && !r.can_download && !r.is_update_available);
-        let r = check_release(&f, API, v("0.2.0.0"), "good");
+        let r = check_release(&f, FILES, v("0.2.0.0"), "good");
         assert!(!r.can_install && !r.can_download);
     }
 
     #[test]
     fn untrusted_metadata_is_reported_but_never_offered() {
         let current = v("0.1.0.0");
-        let wrong_key = check_release(&release("v0.2.0.0", b"x", |_| {}), API, current, "other key");
+        let wrong_key = check_release(&release("v0.2.0.0", b"x", |_| {}), FILES, current, "other key");
         assert!(!wrong_key.can_download && wrong_key.message.contains("could not be verified"));
         let edits: Vec<Box<dyn Fn(&mut serde_json::Value)>> = vec![
             Box::new(|m| m["tag"] = "v0.3.0.0".into()),
             Box::new(|m| m["version"] = "0.3.0.0".into()),
             Box::new(|m| m["assetName"] = "Other.exe".into()),
-            Box::new(|m| m["sizeBytes"] = 999.into()),
+            Box::new(|m| m["sizeBytes"] = 0.into()),
             Box::new(|m| m["sha256"] = "zz".into()),
             Box::new(|m| m["createdUtc"] = "yesterday".into()),
             Box::new(|m| m["downloadUrl"] = "https://example.com/MediaForm-Setup.exe".into()),
             Box::new(|m| m["schemaVersion"] = 2.into()),
         ];
         for e in edits {
-            let r = check_release(&release("v0.2.0.0", b"x", e), API, current, "good");
+            let r = check_release(&release("v0.2.0.0", b"x", e), FILES, current, "good");
             assert!(!r.can_download && !r.can_install, "accepted: {}", r.message);
         }
         // A changed byte in the signed manifest breaks the signature.
         let mut f = release("v0.2.0.0", b"x", |_| {});
-        f.responses.get_mut("https://m").unwrap().1.push(b' ');
-        assert!(!check_release(&f, API, current, "good").can_download);
+        f.responses.get_mut(&manifest_url()).unwrap().1.push(b' ');
+        assert!(!check_release(&f, FILES, current, "good").can_download);
     }
 
     #[test]
     fn server_problems_become_sentences_and_other_tags_are_ignored() {
         let mut f = release("v0.2.0.0", b"x", |_| {});
-        f.responses.insert(API.into(), (500, vec![]));
+        f.responses.insert(manifest_url(), (500, vec![]));
         assert!(
-            check_release(&f, API, v("0.1.0.0"), "good")
+            check_release(&f, FILES, v("0.1.0.0"), "good")
                 .message
                 .contains("status 500")
         );
-        f.responses.insert(API.into(), (404, vec![]));
+        f.responses.insert(manifest_url(), (404, vec![]));
         assert!(
-            check_release(&f, API, v("0.1.0.0"), "good")
+            check_release(&f, FILES, v("0.1.0.0"), "good")
                 .message
                 .contains("No MediaForm release")
         );
         let engine = release("engine-0.42-mf1", b"x", |_| {});
-        assert!(!check_release(&engine, API, v("0.1.0.0"), "good").can_download);
+        assert!(!check_release(&engine, FILES, v("0.1.0.0"), "good").can_download);
+        // A newer manifest without its signature is reported, never offered.
+        let mut f = release("v0.2.0.0", b"x", |_| {});
+        f.responses
+            .insert(format!("{FILES}{MANIFEST_SIGNATURE_ASSET_NAME}"), (404, vec![]));
+        let r = check_release(&f, FILES, v("0.1.0.0"), "good");
+        assert!(
+            !r.can_download && r.message.contains("signature is missing"),
+            "{}",
+            r.message
+        );
+    }
+
+    #[test]
+    fn the_release_page_comes_from_the_signed_tag() {
+        let r = check_release(&release("v0.2.0.0", b"x", |_| {}), FILES, v("0.1.0.0"), "good");
+        assert_eq!(
+            r.release_url.as_deref(),
+            Some("https://github.com/rockenrooster/MediaForm/releases/tag/v0.2.0.0")
+        );
+        assert_eq!(FILES, latest_release_files());
     }
 
     #[test]
@@ -673,7 +653,13 @@ mod tests {
         let mut f = release("v0.2.0.0", b"installer", |_| {});
         f.files.insert(setup_url("v0.2.0.0"), b"installeR".to_vec());
         let dir = std::env::temp_dir().join(format!("mf-update-test-t-{}", std::process::id()));
-        let s = UpdateService::new(Arc::new(f), API.into(), "good".into(), v("0.1.0.0"), dir.clone());
+        let s = UpdateService::new(
+            Arc::new(f),
+            FILES.into(),
+            "good".into(),
+            v("0.1.0.0"),
+            dir.clone(),
+        );
         assert!(s.download().is_err(), "no check yet");
         s.check();
         assert!(s.download().is_err());

@@ -100,8 +100,9 @@ Photos have their own keys (zoom, turn, slideshow): see the [user guide](docs/us
 
 ## Privacy
 
-MediaForm sends nothing anywhere except one update check each time it starts to GitHub (`api.github.com`, with the
-user agent `MediaForm/<version>` and nothing about you or your PC), which you can switch off in Settings. Recent files,
+MediaForm sends nothing anywhere except one update check each time it starts to GitHub (it reads the latest release's
+signed manifest from `github.com`, with the user agent `MediaForm/<version>` and nothing about you or your PC), which you
+can switch off in Settings. Recent files,
 resume positions and logs stay in `%APPDATA%\MediaForm`.
 
 ## How light it is

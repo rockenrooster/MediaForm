@@ -11,6 +11,10 @@ use crate::props::{ALL, Prop};
 /// Reply ids at or above this value belong to commands; below it, to observed properties.
 const FIRST_REPLY: u64 = 1000;
 
+/// The most events one `drain` returns, so a flood (thousands of queued files) leaves room for input and painting.
+/// A caller that got this many asks again: the engine signals only new events, not ones still waiting.
+pub const DRAIN_MAX: usize = 4096;
+
 pub struct Player {
     handle: Handle,
     next_reply: u64,
@@ -67,12 +71,12 @@ impl Player {
         self.handle.clone()
     }
 
-    /// All events waiting now (never blocks).
+    /// The events waiting now, at most `DRAIN_MAX` (never blocks).
     pub fn drain(&mut self) -> Vec<Event> {
         let mut out = Vec::new();
         while let Some(ev) = self.handle.wait_event(0.0) {
             out.push(ev);
-            if out.len() >= 4096 {
+            if out.len() >= DRAIN_MAX {
                 break;
             }
         }

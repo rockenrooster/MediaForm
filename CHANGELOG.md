@@ -4,6 +4,13 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- A folder or a photo on a network share that does not answer no longer freezes the window (it could for minutes), and whatever you open meanwhile opens at once.
+- When a file cannot be played, the message names the right file and says when it was not found, is empty, or could not be read; before, a file that failed at once was often called "The file", or given the name of the file before it.
+- The Windows media overlay shows the cover picture of what plays.
+- The mini player can be resized by dragging its top or bottom edge.
+- Settings survive a power cut right after they were saved. With "Open files in the window that is already open" off, each window keeps the changes the others made, and recent files from all of them.
+- The update check reads the latest release's signed manifest directly instead of asking GitHub's API, which allows 60 requests an hour per network and could make the check fail.
+
 ## 0.1.0.11 - 2026-12-16
 
 - Opening or dropping a folder plays its videos and music. Before, pictures in it, such as an album's cover.jpg, joined the queue, and playback stopped on the picture for good.

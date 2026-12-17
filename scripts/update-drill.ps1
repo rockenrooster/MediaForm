@@ -21,6 +21,10 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
+# The drill installs and uninstalls under the released AppId: on a PC where MediaForm is installed, its clean-up would
+# remove the installed copy's uninstall entry and shortcuts (DEC-066).
+$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C526CFF-4677-4054-BDC4-4DCDFF987AC8}_is1"
+if (Test-Path $uninstallKey) { throw "MediaForm is installed on this PC; the drill would remove its uninstall entry. Run it where MediaForm is not installed." }
 $work = Join-Path ([IO.Path]::GetTempPath()) "mediaform-drill"
 $hostRoot = Join-Path $work "host"
 $appDir = Join-Path $work "app"
@@ -117,12 +121,10 @@ function Publish([string]$Version, [string]$Installer, [switch]$TamperManifest, 
         # One byte in the middle, after hashing; the size stays the same.
         $fs = [IO.File]::Open($setup, "Open", "ReadWrite"); try { $fs.Position = [long]($size / 2); $b = $fs.ReadByte(); $fs.Position = [long]($size / 2); $fs.WriteByte([byte](($b + 1) % 256)) } finally { $fs.Dispose() }
     }
-    $assets = @("MediaForm-Setup.exe", "MediaForm-Setup.exe.manifest.json", "MediaForm-Setup.exe.manifest.sig") | ForEach-Object {
-        [ordered]@{ name = $_; browser_download_url = "$base/$_"; size = (Get-Item (Join-Path $dir $_)).Length }
-    }
-    $api = Join-Path $hostRoot "api.github.com\repos\rockenrooster\MediaForm\releases"
-    New-Item -ItemType Directory -Force $api | Out-Null
-    [ordered]@{ tag_name = $tag; html_url = "https://github.com/rockenrooster/MediaForm/releases/tag/$tag"; draft = $false; prerelease = $false; assets = @($assets) } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $api "latest") -Encoding utf8NoBOM
+    # What GitHub serves at releases/latest/download for the release marked latest (DEC-066).
+    $latest = Join-Path $hostRoot "github.com\rockenrooster\MediaForm\releases\latest\download"
+    New-Item -ItemType Directory -Force $latest | Out-Null
+    Copy-Item (Join-Path $dir "MediaForm-Setup.exe.manifest.json"), (Join-Path $dir "MediaForm-Setup.exe.manifest.sig") $latest
 }
 
 function Clear-DrillData { foreach ($d in $roaming, $local) { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue } }
@@ -280,7 +282,6 @@ finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
     Pop-Location
 }
-$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C526CFF-4677-4054-BDC4-4DCDFF987AC8}_is1"
 Report "clean-up" (-not (Test-Path $uninstallKey) -and -not (Test-Path $appDir)) "uninstall entry removed: $(-not (Test-Path $uninstallKey)); program folder removed: $(-not (Test-Path $appDir))"
 $out = Join-Path $root "scoreboard\local\update-drill.txt"
 New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
