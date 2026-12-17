@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.12 - 2026-12-17
+
 - A folder or a photo on a network share that does not answer no longer freezes the window (it could for minutes), and whatever you open meanwhile opens at once.
 - When a file cannot be played, the message names the right file and says when it was not found, is empty, or could not be read; before, a file that failed at once was often called "The file", or given the name of the file before it.
 - The Windows media overlay shows the cover picture of what plays.
