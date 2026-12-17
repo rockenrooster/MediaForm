@@ -265,6 +265,7 @@ Runs entirely in temporary folders with a development instance, a local HTTP lis
 | Download interrupted (process killed) | No partial file left after the next start; a retry succeeds |
 | A development instance with no override | No request is made |
 | Settings and a resume position present before the update | Identical afterwards; the file that was playing continues |
+| MediaForm installed on the PC | Its uninstall entry, Start-menu shortcut and file-type registration are the same afterwards: the drill's installers are built with `/DDrill` (an AppId of their own, no shortcuts, no file-type steps; DEC-067) |
 
 All eight pass for gate G7.1.
 

@@ -1,6 +1,8 @@
 ; MediaForm installer (PLAN M7.2): per user, no administrator rights, silent-capable for the updater. It closes a
 ; running MediaForm and starts it again afterwards, and registers the file types by calling the program, which
 ; also removes them on uninstall. The AppId never changes once a build has been released (PLAN §4.4, DEC-020).
+; /DDrill (scripts\update-drill.ps1 only) makes the update drill's installers: an AppId of their own, no shortcuts and
+; no file-type steps, so installing and uninstalling them never touches an installed MediaForm (DEC-067).
 #define AppName "MediaForm"
 #define ExeName "MediaForm.exe"
 #ifndef AppVersion
@@ -14,7 +16,13 @@
 #endif
 
 [Setup]
+#ifdef Drill
+AppId={{5928F6A1-AF9F-4AEA-A384-9332ADB9C898}
+UninstallDisplayName={#AppName} (update drill)
+#else
 AppId={{7C526CFF-4677-4054-BDC4-4DCDFF987AC8}
+UninstallDisplayName={#AppName}
+#endif
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=MediaForm
@@ -28,7 +36,6 @@ OutputDir={#OutputDir}
 OutputBaseFilename=MediaForm-Setup
 SetupIconFile=..\assets\MediaForm.ico
 UninstallDisplayIcon={app}\{#ExeName}
-UninstallDisplayName={#AppName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -59,13 +66,17 @@ Source: "{#SourceDir}\THIRD-PARTY-ENGINE.txt"; DestDir: "{app}"; Flags: ignoreve
 ; The shader cache a fresh install starts with (DEC-035).
 Source: "{#SourceDir}\shader-cache\*"; DestDir: "{app}\shader-cache"; Flags: ignoreversion skipifsourcedoesntexist
 
+#ifndef Drill
 [Icons]
 ; The shortcut carries the app user model id so the media overlay and taskbar show MediaForm's name and icon.
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#ExeName}"; AppUserModelID: "MediaForm.App"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; AppUserModelID: "MediaForm.App"; Tasks: desktopicon
+#endif
 
 [Run]
+#ifndef Drill
 Filename: "{app}\{#ExeName}"; Parameters: "--register"; Flags: runhidden waituntilterminated; Tasks: filetypes; StatusMsg: "Registering file types..."
+#endif
 Filename: "{app}\{#ExeName}"; Description: "Start {#AppName}"; Flags: nowait postinstall skipifsilent
 ; After a silent install (the updater) MediaForm starts again and continues where playback was. /NOLAUNCH (for
 ; deployment tools and the installer test) leaves it closed.
@@ -82,5 +93,7 @@ begin
       Result := False;
 end;
 
+#ifndef Drill
 [UninstallRun]
 Filename: "{app}\{#ExeName}"; Parameters: "--unregister"; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterFileTypes"
+#endif

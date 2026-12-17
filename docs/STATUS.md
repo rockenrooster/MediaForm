@@ -132,15 +132,16 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   out in one write per batch; settings are flushed before the rename and a save writes only this window's changes;
   the update check reads `releases/latest/download/` instead of the API; the mini player's top and bottom edges
   resize it; the media overlay shows the file's shell thumbnail. Case 70 and the overlay probe fail on v0.1.0.11 and
-  pass after; unit tests for the rest. The update drill (G7.1) was not run (next item); the route was checked against a
-  local host with throwaway keys. Not checked on screen: the mini player's edges, the overlay's picture. Release gate
+  pass after; unit tests for the rest. The route was checked against a local host with throwaway keys, and the update
+  drill passed with it once DEC-067 let it run here (next item). Not checked on screen: the mini player's edges, the overlay's picture. Release gate
   5/5 (2026-12-17-release-dc88501; its one cold portable run took 640 ms to the first frame, where five runs each gave
   medians of 198 and 207 ms against 181 and 211 for v0.1.0.11); the published manifest's signature verifies, its hash
   matches the installer, and `releases/latest/download/` serves it.
-- **The update drill (G7.1) needs a PC without an installed MediaForm**: `scripts\update-drill.ps1` installs and
-  uninstalls under the released AppId, so on this PC its clean-up would remove the owner's installed copy's uninstall
-  entry and shortcuts. It now refuses to run where MediaForm is installed, as `scripts\test-installer.ps1` does; its
-  change for DEC-066 (the manifest at `releases/latest/download/`) has therefore not been run.
+- **The update drill runs beside an installed MediaForm** (DEC-067): its installers have an AppId of their own, no
+  shortcuts and no file-type steps (`installer\MediaForm.iss /DDrill`), and it checks that the installed copy's
+  uninstall entry, Start-menu shortcut and file-type registration are the same afterwards. G7.1 10/10 at f938d87 with
+  0.1.0.12 installed (scoreboard/2026-12-17-update-drill-f938d87); this is also the first drill run of the update route
+  of DEC-066.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.

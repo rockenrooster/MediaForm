@@ -793,3 +793,18 @@ asked for the seven findings that DEC-065 left in docs/STATUS.md to be fixed.
   none was set. A worker fetches it (`StorageFile.GetThumbnailAsync`, single item) and the UI thread shows it while
   the file still plays (`TASK_DONE` 6); a file whose shell offers only its type's icon shows none. The probe fails on
   v0.1.0.11 ("the overlay shows no cover picture within 5 s") and passes after (a picture of 262 294 bytes).
+
+**DEC-067 — The update drill installs under an identity of its own.** The owner, 2026-12-17, after DEC-066 found that
+the drill would harm an installed MediaForm. The drill built its installers from the release script unchanged: the
+released AppId, the Start-menu shortcut `MediaForm.lnk`, and `--unregister` on uninstall. On a PC with MediaForm
+installed, the drill's copy took over the installed copy's uninstall entry and shortcut, and the drill's clean-up
+deleted both; `--unregister` would also have removed the file-type registration, had the drill's copy not been a
+development instance (those never touch the registry). The drill ran on this PC only before the owner installed
+MediaForm. `installer\MediaForm.iss` now takes `/DDrill`, which only `scripts\update-drill.ps1` passes: the AppId
+{5928F6A1-AF9F-4AEA-A384-9332ADB9C898}, the uninstall name "MediaForm (update drill)", no shortcuts, no file-type
+steps. Without the define the script preprocesses to the release installer as before, line for line apart from
+comments; the released AppId stays (DEC-020). The drill reports a tenth line, "installed copy untouched": the installed
+copy's uninstall entry, Start-menu shortcut and file-type registration before and after (the registered program's path
+only as a digest, since it holds the profile folder). DEC-066's guard (refuse to run where MediaForm is installed) is
+gone. First run here, with 0.1.0.12 installed: 10 of 10 (scoreboard/2026-12-17-update-drill-f938d87), the update from N
+to N+1 in 4.8 s, and the installed copy the same before and after.

@@ -8,8 +8,9 @@ stand-in for the release host.
 - Signs the manifests with a throwaway RSA key made in memory for this run, and a second one for "signed with another
   key". Only the public half is written, to the drill's temporary folder; the owner's signing key is never read or
   made (DEC-027).
-- Installs N silently into a temporary folder (no file types, no desktop shortcut) and runs every copy as the
-  development instance "drill", off-screen and silent, pointed at the local host (`mfcheck update-host`).
+- Installs N silently into a temporary folder and runs every copy as the development instance "drill", off-screen and
+  silent, pointed at the local host (`mfcheck update-host`). The installers are built with /DDrill: an AppId of their
+  own, no shortcuts, no file-type steps, so an installed MediaForm is never touched (DEC-067); the drill checks that.
 - Uninstalls and deletes everything it made, also when a scenario fails.
 Prints one PASS/FAIL line per scenario and writes them to scoreboard\local\update-drill.txt. Exit code 1 on any
 failure.
@@ -21,10 +22,22 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
-# The drill installs and uninstalls under the released AppId: on a PC where MediaForm is installed, its clean-up would
-# remove the installed copy's uninstall entry and shortcuts (DEC-066).
-$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C526CFF-4677-4054-BDC4-4DCDFF987AC8}_is1"
-if (Test-Path $uninstallKey) { throw "MediaForm is installed on this PC; the drill would remove its uninstall entry. Run it where MediaForm is not installed." }
+# The drill's installers have an AppId of their own (installer\MediaForm.iss, /DDrill; DEC-067).
+$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{5928F6A1-AF9F-4AEA-A384-9332ADB9C898}_is1"
+# An installed MediaForm must come out of the drill as it went in: its uninstall entry, its Start-menu shortcut and the
+# file-type registration.
+function Get-InstalledState {
+    $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C526CFF-4677-4054-BDC4-4DCDFF987AC8}_is1"
+    $lnk = Join-Path ([Environment]::GetFolderPath("Programs")) "MediaForm.lnk"
+    $reg = "HKCU:\Software\MediaForm"
+    @(
+        $(if (Test-Path $k) { "entry " + (Get-ItemProperty $k).DisplayVersion } else { "no entry" }),
+        $(if (Test-Path $lnk) { "shortcut " + (Get-FileHash $lnk).Hash.Substring(0, 12) } else { "no shortcut" }),
+        # The registered program's path holds the user's profile folder: only a digest of it is reported.
+        $(if (Test-Path $reg) { "file types " + (Get-FileHash -InputStream ([IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes([string](Get-ItemProperty $reg).RegisteredExe)))).Hash.Substring(0, 12) } else { "no file types" })
+    ) -join "; "
+}
+$installedBefore = Get-InstalledState
 $work = Join-Path ([IO.Path]::GetTempPath()) "mediaform-drill"
 $hostRoot = Join-Path $work "host"
 $appDir = Join-Path $work "app"
@@ -160,7 +173,7 @@ try {
     $bi | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $distN1 "build-info.json") -Encoding utf8NoBOM
     $iss = Join-Path $root "installer\MediaForm.iss"
     foreach ($b in @(@{ v = $versionN; d = $distN; o = "setup-N" }, @{ v = $versionN1; d = $distN1; o = "setup-N1" })) {
-        & $iscc /Q "/DAppVersion=$($b.v)" "/DSourceDir=$($b.d)" "/DOutputDir=$(Join-Path $work $b.o)" $iss
+        & $iscc /Q /DDrill "/DAppVersion=$($b.v)" "/DSourceDir=$($b.d)" "/DOutputDir=$(Join-Path $work $b.o)" $iss
         if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $($b.v)" }
     }
     $setupN = Join-Path $work "setup-N\MediaForm-Setup.exe"; $setupN1 = Join-Path $work "setup-N1\MediaForm-Setup.exe"
@@ -283,6 +296,8 @@ finally {
     Pop-Location
 }
 Report "clean-up" (-not (Test-Path $uninstallKey) -and -not (Test-Path $appDir)) "uninstall entry removed: $(-not (Test-Path $uninstallKey)); program folder removed: $(-not (Test-Path $appDir))"
+$installedAfter = Get-InstalledState
+Report "installed copy untouched" ($installedAfter -eq $installedBefore) "before: $installedBefore; after: $installedAfter"
 $out = Join-Path $root "scoreboard\local\update-drill.txt"
 New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
 $results | Set-Content $out -Encoding utf8NoBOM
