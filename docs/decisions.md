@@ -738,3 +738,8 @@ that fails before and passes after:
 
 Nothing on the measured start-up path changed beyond three kernel calls; B1 and B2 were not measured again. Findings of
 the review that were not changed are listed in docs/STATUS.md.
+
+Found on the way: `scripts\release.ps1` (the owner's) could not run. Its helper `function Git { & git @args; … }`
+called itself, because PowerShell finds functions before programs whatever the case, so the first git call of the
+script overflowed the call depth (reproduced with the same one-line function). It is now `Invoke-Git`; the releases so
+far were made by hand with the same steps (gate, VERSION, changelog, commit, tag, push).
