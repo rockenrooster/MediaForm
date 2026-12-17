@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.10 - 2026-12-16
+
 - The seek bar can be used as soon as a file starts playing. Before, it could stay grey and ignore the mouse for a while (with music files, always) until something else happened, such as a pause.
 - Moving the mouse onto the hidden controls shows the seek bar's time and preview at once, and the bar shows where playback is now instead of jumping there a moment later. Paused after the controls had hidden, the bar shows where playback stopped.
 - Leaving a long video with Next, Previous or by closing the window while the controls were hidden remembers where you were again; before, the spot could be forgotten. Previous restarts the current file past its first 3 seconds also when the controls were hidden, and the Windows media overlay keeps the right time.

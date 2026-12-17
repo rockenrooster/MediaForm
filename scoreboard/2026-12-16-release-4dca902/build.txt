@@ -1,0 +1,5 @@
+   Compiling mf-app v0.0.0 (<repo>\crates\mf-app)
+    Finished `release` profile [optimized] target(s) in 28.59s
+dist\win-x64 ready: MediaForm.exe 0.96 MB (budget B14 1.5 MB), version 0.1.0.9, commit 4dca9023c2
+zip: <repo>\dist\MediaForm-0.1.0.9-windows-x64.zip (21.5 MB)
+installer: <repo>\dist\MediaForm-Setup.exe (17 MB)
