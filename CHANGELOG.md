@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.11 - 2026-12-16
+
 - Opening or dropping a folder plays its videos and music. Before, pictures in it, such as an album's cover.jpg, joined the queue, and playback stopped on the picture for good.
 - A folder that holds only photos opens in the photo viewer.
 - Screenshots of several frames within the same second are all saved, for example when stepping frame by frame; before, only the first was. The message after a screenshot now says whether it was saved.

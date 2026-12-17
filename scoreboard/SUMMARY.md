@@ -1,5 +1,6 @@
 # Gate runs (newest first)
 
+- 2026-12-16 22:51 release at a92ef9c (first run): 5 passed, 0 failed, 0 owner -> [2026-12-16-release-a92ef9c](2026-12-16-release-a92ef9c/summary.md)
 - 2026-12-16 21:10 release at 4dca902 (first run): 5 passed, 0 failed, 0 owner -> [2026-12-16-release-4dca902](2026-12-16-release-4dca902/summary.md)
 - 2026-12-15 06:58 release at 1ecc9e0 (first run): 5 passed, 0 failed, 0 owner -> [2026-12-15-release-1ecc9e0](2026-12-15-release-1ecc9e0/summary.md)
 - 2026-12-13 18:05 release at f437222 (first run): 5 passed, 0 failed, 0 owner -> [2026-12-13-release-f437222](2026-12-13-release-f437222/summary.md)
