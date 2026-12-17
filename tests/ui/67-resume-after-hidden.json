@@ -1,0 +1,11 @@
+{ "launch": { "args": ["{corpus}/ui/ten-minutes.mp4"], "dpi": 96, "size": [960, 540], "settings": { "resume": true, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "duration": { "min": 599 }, "renderer": true, "client.0": 960 }, "timeout": 8000 },
+  { "key": "]" }, { "key": "]" }, { "key": "]" }, { "key": "]" }, { "key": "]" }, { "wait": { "speed": 4 } },
+  { "move": [480, 200] },
+  { "wait": { "bars_visible": false }, "timeout": 5000 },
+  { "sleep": 16000 },
+  { "print": ["position", "counters.time-pos"] },
+  { "restart": true },
+  { "wait": { "position": { "min": 60 }, "toast": { "contains": "Resumed from 1:" } }, "timeout": 8000, "why": "closed after a minute or more with the bars hidden, the file opens where it was" },
+  { "print": ["position", "toast"] }
+] }

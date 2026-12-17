@@ -1,0 +1,8 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "dpi": 96, "size": [960, 540], "settings": { "resume": false, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "controls.seek.enabled": true, "client.0": 960, "controls.seek.y": 448 }, "timeout": 8000 },
+  { "move": [480, 200] },
+  { "wait": { "bars_visible": false }, "timeout": 5000 },
+  { "move": [480, 464], "why": "one movement onto the hidden seek bar (its centre at 96 dpi and 960×540)" },
+  { "wait": { "bars_visible": true, "hover": "seek", "tooltip": { "not": null } }, "timeout": 300, "why": "the movement that brings the bars back also hovers the seek bar: its knob and time show at once, not on the next movement" },
+  { "click": "seek", "at": [0.5, 0.5] }, { "wait": { "position": { "min": 55, "max": 65 } } }
+] }

@@ -9,7 +9,7 @@ use mf_core::filetypes::{self, Kind};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
-    CoTaskMemFree,
+    CoTaskMemFree, CoUninitialize,
 };
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
@@ -166,10 +166,20 @@ pub fn pick_subtitle(hwnd: HWND) -> Option<String> {
     dialog(hwnd, false, true).into_iter().next()
 }
 
+/// Adds a file to the shell's recent list on a thread of its own: the call takes about 70 ms, which held the window up
+/// (input and the engine's news, the seek bar's among them) just as a file started to play.
 pub fn add_recent_doc(path: &str) {
     let w = mf_win::to_wide(path);
-    // SAFETY: a NUL-terminated path for the shell's recent list.
-    unsafe { SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(w.as_ptr() as *const _)) };
+    std::thread::spawn(move || {
+        // SAFETY: COM for this thread only, ended on it; a NUL-terminated path for the shell's recent list.
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(w.as_ptr() as *const _));
+            if com.is_ok() {
+                CoUninitialize();
+            }
+        }
+    });
 }
 
 pub fn show_in_folder(path: &str) {

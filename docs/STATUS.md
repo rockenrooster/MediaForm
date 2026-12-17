@@ -10,7 +10,7 @@ demos and looks, and the robustness rows that need hands. M9 (photos, the owner'
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
 in the scoreboard (2026-12-11-M9-922331e), it shipped in v0.1.0.5, and the registration test (G9.6) and the looks
 (G9.7) wait for the owner.
-**Updated:** 2026-12-15
+**Updated:** 2026-12-16
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
@@ -27,7 +27,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 63 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 67 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -105,11 +105,21 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   when the queue moves on to a video by itself. Found on the way: bars that came back at the end of a video without any
   input were not drawn (seen off-screen); they now appear at once, and case 60 checks their pixels. Cases 60-63. The
   owner judges the card's looks and how the end feels on screen.
+- **The seek bar and the position** (DEC-064, the owner's report of 2026-12-16), not released: the seek bar works as
+  soon as a file has loaded (it could stay grey for a while, for sound files always, until a pause or similar laid the
+  bars out); a movement that brings the bars back hovers the seek bar at once; the position is asked for once a second
+  while playback runs unseen and at once whenever its rate changes (leaving a long video with the bars hidden lost its
+  resume point, previous did not restart, a pause showed where playback was when the bars hid, the media overlay's
+  timeline went back); the recent-files call (about 70 ms) left the UI thread. A minimised window playing sound uses
+  5.5 ms/s of CPU instead of 16.1. Off-screen test instances no longer add their files to the owner's recent files.
+  Cases 64-67 fail at 0a2ed34 and pass after; the whole suite passed 66/67 (53, photo timing, below). The release gate
+  was not run; the owner judges the hover on screen.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.
 - **Photo timing cases 52 and 56 are unsteady on this PC** (2026-12-14 and 15): 52 (held browsing) failed with gaps of
   540 to 1247 ms against 150, also with the build of v0.1.0.7, and passed alone (67 ms); 56 (first photo) failed twice,
   then passed. A hung test encode (ffmpeg, AMD AV1, started 2026-12-12) was running all along; not confirmed as the
-  cause. Rerun both when the PC is quiet.
+  cause. Rerun both when the PC is quiet. 53 (held HEIC browsing) is unsteady the same way: on 2026-12-16 it failed
+  once in the whole suite (342 ms against 300) and once in 4 runs alone, on 0a2ed34 as on the DEC-064 build.
 - **M8:** the owner's library scan, sign-off and version 1.0.

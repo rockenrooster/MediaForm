@@ -207,7 +207,7 @@ The event pump: the wake-up callback posts one `WM_APP` message to the main wind
 
 ### 6.3 Position
 
-`time-pos` is **not** observed: it changes every frame and would wake the UI thread sixty times a second for nothing. While something on screen shows the position (transport bar visible, mini player hover, audio view) a 100 ms timer requests it with `mpv_get_property_async`; when nothing shows it, the timer is stopped. SMTC's timeline is updated every 5 s and on seek and pause.
+`time-pos` is **not** observed: it changes every frame and would wake the UI thread sixty times a second for nothing. While something on screen shows the position (transport bar visible, mini player hover, audio view) a 100 ms timer requests it with `mpv_get_property_async`; while playback runs and nothing shows it (bars hidden over video, the window minimised) it is requested once a second, because the resume policy, previous and SMTC read it then (DEC-064); while paused, not at all. Each change of rate also requests it at once. SMTC's timeline is updated every 5 s and on seek and pause.
 
 ### 6.4 No blocking calls (D8)
 

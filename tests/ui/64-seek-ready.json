@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/audio/stereo.mp3"], "settings": { "resume": false, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "duration": { "min": 2.5 }, "counters.seekable": true }, "timeout": 8000 },
+  { "wait": { "controls.seek.enabled": true, "controls.prev.enabled": false }, "timeout": 1000, "why": "the seek bar can be used as soon as the file is known to be seekable, not only after a pause or another change lays the bars out again (it stayed dead for sound files)" },
+  { "drop": ["{corpus}/audio/stereo.flac"] },
+  { "wait": { "path": { "contains": "stereo.flac" }, "phase": "Playing", "duration": { "min": 2.5 }, "counters.seekable": true }, "timeout": 8000 },
+  { "wait": { "controls.seek.enabled": true }, "timeout": 1000, "why": "the same for a file opened into the running window" },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "click": "seek", "at": [0.25, 0.5] }, { "wait": { "position": { "min": 0.5, "max": 1.0 } } }
+] }

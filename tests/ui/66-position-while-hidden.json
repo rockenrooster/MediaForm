@@ -1,0 +1,13 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "dpi": 96, "size": [960, 540], "settings": { "resume": false, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "client.0": 960 }, "timeout": 8000 },
+  { "move": [480, 200] },
+  { "wait": { "bars_visible": false }, "timeout": 5000 },
+  { "sleep": 3000 },
+  { "key": "Space" },
+  { "wait": { "paused": true, "bars_visible": true, "position": { "min": 4.5 } }, "timeout": 500, "why": "paused after the bars were hidden, the seek bar shows where playback stopped, not where it was when they hid" },
+  { "key": "Space" }, { "wait": { "paused": false } },
+  { "wait": { "bars_visible": false }, "timeout": 5000 },
+  { "sleep": 2500 },
+  { "key": "P" },
+  { "wait": { "counters.time-pos": { "max": 2.0 }, "queue": 1 }, "timeout": 2000, "why": "previous past the first 3 s starts the file again: the position is known while the bars are hidden" }
+] }

@@ -192,7 +192,8 @@ pub struct App {
     cover: Option<views::Cover>,
     cover_asked: bool,
     pending_replies: Vec<(u64, Reply)>,
-    position_timer: bool,
+    /// The position timer's interval in ms, 0 while stopped.
+    position_timer: u32,
     hide_timer: bool,
     spinner_phase: f32,
     dirty_all: bool,
@@ -1282,20 +1283,34 @@ impl App {
         }
     }
 
+    /// The position is asked for every 100 ms while something shows it, and once a second while playback runs unseen
+    /// (bars hidden over video, the window minimised): what reads it then (the resume policy when leaving a file,
+    /// previous restarting a file past its first 3 s, the media overlay's timeline) was otherwise left with the
+    /// position from when the bars hid.
     fn sync_position_timer(&mut self) {
-        let want = self.has_media()
+        let playing = self.has_media()
             && !self.state.paused
-            && matches!(self.state.phase, Phase::Playing | Phase::Loading)
-            && (self.ix.bars_visible || self.mode == Mode::Mini);
-        if want != self.position_timer {
-            self.position_timer = want;
-            // SAFETY: timers on our own window.
+            && matches!(self.state.phase, Phase::Playing | Phase::Loading);
+        let shown = !self.minimized && (self.ix.bars_visible || self.mode == Mode::Mini);
+        let every = match (playing, shown) {
+            (false, _) => 0,
+            (true, true) => 100,
+            (true, false) => 1000,
+        };
+        if every != self.position_timer {
+            self.position_timer = every;
+            // SAFETY: timers on our own window (a new interval replaces the old).
             unsafe {
-                if want {
-                    SetTimer(Some(self.hwnd), msg::TIMER_POSITION, 100, None);
+                if every > 0 {
+                    SetTimer(Some(self.hwnd), msg::TIMER_POSITION, every, None);
                 } else {
                     let _ = KillTimer(Some(self.hwnd), msg::TIMER_POSITION);
                 }
+            }
+            // Also asked for at once: bars that come back show where playback is now, not where it was up to a second
+            // ago until the timer's first tick (after their 120 ms fade), and a pause shows where it stopped.
+            if let Some(p) = self.player.as_mut() {
+                p.request_position();
             }
         }
     }
@@ -1482,7 +1497,11 @@ impl App {
                     if self.user_opened.remove(&path.to_lowercase()) {
                         self.settings.add_recent(&path);
                         self.settings_dirty = true;
-                        crate::platform::add_recent_doc(&path);
+                        // Off-screen test instances leave the owner's recent files and jump list alone, as they leave
+                        // the media overlay (every interface run opened its test files into them).
+                        if !self.offscreen {
+                            crate::platform::add_recent_doc(&path);
+                        }
                     }
                     if let Some(p) = self.player.as_mut() {
                         let id = p.request("file-format");
@@ -1634,6 +1653,12 @@ impl App {
         if relayout {
             self.relayout();
         } else if changed {
+            // The controls carry state of their own: the seek bar works only once the file is known to be seekable
+            // and long, previous and next follow the queue and its chapters. They are laid out again with every
+            // change, or a seek bar whose facts arrived after the last full layout stayed dead (an audio file's
+            // always did) until something else happened to lay the bars out.
+            let c = ctx!(self);
+            self.controls = views::layout(&c);
             self.mark_ui();
         }
         if let Some(s) = self.smtc.as_mut() {
@@ -3658,6 +3683,9 @@ impl App {
                 self.mark_ui();
             }
         }
+        // Bars that this movement brings back are hovered by it: the seek bar under the pointer shows its knob and time
+        // at once, not on the next movement.
+        self.update_bars();
         match self.ix.drag {
             Some(Drag::Seek(_)) | Some(Drag::MiniSeek(_)) => {
                 let mini = matches!(self.ix.drag, Some(Drag::MiniSeek(_)));
@@ -4441,6 +4469,7 @@ impl App {
                 let minimized = wp.0 as u32 == SIZE_MINIMIZED;
                 self.minimized = minimized;
                 self.sync_shell();
+                self.sync_position_timer();
                 if !self.offscreen {
                     self.maximized = wp.0 as u32 == SIZE_MAXIMIZED;
                 }
@@ -5700,7 +5729,7 @@ pub fn run(args: Args) -> i32 {
         cover: None,
         cover_asked: false,
         pending_replies: Vec::new(),
-        position_timer: false,
+        position_timer: 0,
         hide_timer: false,
         spinner_phase: 0.0,
         dirty_all: true,

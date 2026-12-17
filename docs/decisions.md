@@ -674,3 +674,35 @@ off-screen window, not checked on screen). Bars that come back without recent in
 at once; after a movement, a key or a media key they still fade in. The seek bar also
 asks for the position once at the end, since it is not polled while the bars are hidden. Cases 60 (with a pixel check
 that the bars are drawn), 61, 62 and 63.
+
+**DEC-064 — The seek bar is ready when the file is, and the position is known while nothing shows it.** The owner,
+2026-12-16: the seek bar sometimes could not be used for a while after a file opened. Found and fixed, each with a case
+that fails at 0a2ed34 and passes after:
+- *The dead seek bar* (case 64). The controls carry state (the seek bar is enabled once the file is seekable and has a
+  length; previous and next follow the queue and its chapters), but after an engine change the app laid them out again
+  only when one of six facts changed (phase, pause, queue length, kind, cover, path). `seekable` and `duration` arrive
+  in a batch after `FILE_LOADED`, so whether a full layout came after them was a race: video files won it through a
+  passing change of kind while their tracks were listed; sound files never did, and their seek bar stayed grey and
+  ignored the pointer until a pause, the end of a toast or a resize laid the bars out. The controls are now laid out
+  again on every engine change (a list of rectangles; nothing is drawn beyond what the change already redraws).
+- *A movement that brings the bars back hovers them* (case 65): the seek bar under the pointer shows its knob, time and
+  thumbnail at once, not on the next movement.
+- *The position while nothing shows it* (cases 66, 67; changes plans/01-engine.md §6.3). It was asked for only while the
+  bars or the mini player showed it, but more reads it: the resume policy when a file is left by next, previous,
+  another open or closing (case 67: at 70.6 s the app held the 6.4 s from when the bars hid, so the saved position was
+  deleted), previous restarting a file past its first 3 s (case 66), the media overlay's timeline (set back to the old
+  position whenever the engine reported anything), and the seek bar of a pause after the bars had hidden (case 66).
+  Now the timer asks every 100 ms while something shows the position, once a second while playback runs unseen (bars
+  hidden over video, or the window minimised), and not while paused; every change of rate also asks at once, so bars
+  that come back show where playback is now rather than where it was until the timer's first tick after their 120 ms
+  fade (checked with a scratch case; too tight in time for the suite). Cost: a minimised window playing sound no longer
+  redraws its bar ten times a second, 16.1 → 5.5 ms of CPU per second (measure-app steady, 10 s, 2–3 runs each; the
+  1 Hz poll is about 0.6 ms/s of that, through the bar's redraw). Video with hidden bars draws nothing for the 1 Hz
+  reply; B5 was not re-measured.
+- *The recent-files call off the UI thread.* `SHAddToRecentDocs` took 69–75 ms on the UI thread at every opened
+  file's load (8 opens), holding up input and the engine's events just as playback began. It now runs on a thread of
+  its own, in its own COM apartment. Off-screen test instances no longer make it at all, as they already left the
+  media overlay alone: every interface run had added its test files to the owner's recent files and jump list (12
+  shortcuts from this session's runs before the change, none after).
+
+Not checked on screen (off-screen runs only): the hover's looks and the overlay's timeline.
