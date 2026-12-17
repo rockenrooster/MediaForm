@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/ui/ten-minutes.mp4"], "settings": { "resume": false, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "video_frames_presented": { "min": 5 } }, "timeout": 8000 },
+  { "key": "Space" }, { "wait": { "phase": "Paused" } },
+  { "key": "Ctrl+S" }, { "wait": { "toast": "Screenshot saved to Pictures\\MediaForm" }, "timeout": 5000 },
+  { "wait": { "toast": null }, "timeout": 5000 },
+  { "key": "Ctrl+S" }, { "wait": { "toast": "The screenshot could not be saved" }, "timeout": 5000 },
+  { "wait": { "toast": null }, "timeout": 5000 },
+  { "key": "." }, { "sleep": 500 },
+  { "key": "Ctrl+S" }, { "wait": { "toast": "Screenshot saved to Pictures\\MediaForm" }, "timeout": 5000 }
+] }

@@ -414,7 +414,12 @@ fn clear_data(env: &Env) {
     for p in [env.roaming.join("settings.json"), env.roaming.join("state.json")] {
         let _ = std::fs::remove_file(p);
     }
-    for d in [env.roaming.join("watch_later"), env.local.join("watch_later")] {
+    // Screenshots too: the engine refuses a name that exists (case 69).
+    for d in [
+        env.roaming.join("watch_later"),
+        env.local.join("watch_later"),
+        env.roaming.join("screenshots"),
+    ] {
         let _ = std::fs::remove_dir_all(d);
     }
 }

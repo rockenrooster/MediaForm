@@ -104,6 +104,45 @@ pub fn photos_beside(path: &str) -> (Vec<String>, usize) {
     (list, i)
 }
 
+/// An opened folder queues its videos and music (the engine's `directory-filter-types`). A folder that holds photos and
+/// nothing else to play (no videos, no music, no folders) becomes its photos instead, in natural order, for the photo
+/// view. Other paths stay as they are; only paths without a known extension are looked at.
+pub fn expand_photo_folders(paths: Vec<String>) -> Vec<String> {
+    let mut out = Vec::with_capacity(paths.len());
+    for p in paths {
+        let photos = (kind_of(&p).is_none() && std::path::Path::new(&p).is_dir())
+            .then(|| photos_only(&p))
+            .flatten();
+        match photos {
+            Some(list) => out.extend(list),
+            None => out.push(p),
+        }
+    }
+    out
+}
+
+/// The photos of `dir` when it holds nothing else MediaForm opens; `None` otherwise or when it cannot be read.
+fn photos_only(dir: &str) -> Option<Vec<String>> {
+    let mut photos = Vec::new();
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let Ok(t) = e.file_type() else { continue };
+        if t.is_dir() {
+            return None;
+        }
+        let p = e.path().to_string_lossy().into_owned();
+        match kind_of(&p) {
+            Some(Kind::Image) => photos.push(p),
+            Some(_) => return None,
+            None => {}
+        }
+    }
+    if photos.is_empty() {
+        return None;
+    }
+    crate::natural::sort_unique(&mut photos);
+    Some(photos)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +180,35 @@ mod tests {
         assert_eq!(names, ["a.png", "b2.JPG", "b10.jpg", "c.heic"]);
         assert_eq!(i, 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_of_photos_alone_becomes_its_photos() {
+        let root = std::env::temp_dir().join(format!("mf-photo-folders-{}", std::process::id()));
+        let (photos, album, nested) = (root.join("photos"), root.join("album"), root.join("nested"));
+        for d in [&photos, &album, &nested.join("sub")] {
+            let _ = std::fs::create_dir_all(d);
+        }
+        for (d, n) in [
+            (&photos, "b10.jpg"),
+            (&photos, "b2.png"),
+            (&photos, "desktop.ini"),
+            (&album, "01.mp3"),
+            (&album, "cover.jpg"),
+            (&nested, "a.jpg"),
+        ] {
+            let _ = std::fs::write(d.join(n), b"x");
+        }
+        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        let file = s(&album.join("01.mp3"));
+        let out = expand_photo_folders(vec![s(&photos), s(&album), s(&nested), file.clone()]);
+        let names: Vec<&str> = out
+            .iter()
+            .map(|f| f.rsplit(['\\', '/']).next().unwrap_or(""))
+            .collect();
+        // The photo folder becomes its photos; a folder with music, or with folders, stays for the engine.
+        assert_eq!(names, ["b2.png", "b10.jpg", "album", "nested", "01.mp3"]);
+        assert_eq!(out[4], file);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -105,6 +105,7 @@ Set with `mpv_set_option_string` between `mpv_create` and `mpv_initialize`, in t
 | `keep-open` | `yes` | The last file of the queue stops on its last frame instead of unloading, so the window does not flash to empty and "replay" is possible. `always` (every item stops) while "Play the next file automatically" is off (DEC-063). |
 | `force-window` | `no` | There is no engine window. |
 | `autocreate-playlist` | `same` (setting off → `no`) | Folder siblings become the queue (D10). |
+| `directory-filter-types` | `video,audio` | An opened folder queues its videos and music, never its pictures, archives or playlists (DEC-065). |
 | `save-position-on-quit` | `yes` (setting off → `no`) | Resume, §7.4. |
 | `watch-later-dir` | `<data>\watch_later` | Resume positions live with our settings (D11). |
 | `watch-later-options` | `start` | Only the position is remembered; volume, tracks and the rest come from settings. |
@@ -112,7 +113,7 @@ Set with `mpv_set_option_string` between `mpv_create` and `mpv_initialize`, in t
 | `audio-client-name` | `MediaForm` | The name in Windows' volume mixer. |
 | `volume`, `mute` | from settings | |
 | `volume-max` | `100` | A plain 0–100 slider. |
-| `screenshot-dir`, `screenshot-format`, `screenshot-template` | `<Pictures>\MediaForm`, `png`, `%F-%wH.%wM.%wS` | |
+| `screenshot-dir`, `screenshot-format`, `screenshot-template` | `<Pictures>\MediaForm`, `png`, `%F-%wH.%wM.%wS.%wT` | Milliseconds: the engine refuses a name that exists, so frames of one second need their own (DEC-065). |
 | `sub-auto` | `fuzzy` | Subtitle files named like the video are loaded. |
 | `image-display-duration` | `inf` | An image stays until the user moves on. |
 | `load-unsafe-playlists`, `use-filedir-conf` | `no` | Already the defaults; set explicitly because media folders are untrusted. |
@@ -221,7 +222,7 @@ In `mf-core`, the synchronous wrappers (`set_option`, `get_property`, `command`)
 |---|---|
 | Open one file (command line, dialog, double-click, drop of one file) | `loadfile <path> replace`. With `autocreate-playlist=same` the engine queues the folder's files of the same kind; playback starts at the opened file. |
 | Open several files, or a burst of launches (`plans/03-platform-release.md` §1) | First: `loadfile <p0> replace` with `autocreate-playlist` forced to `no` for this load (a per-file option in `loadfile`'s options argument; if the engine does not honour it per file, set the property to `no` before the load and restore it after `FILE_LOADED`); the rest: `loadfile <pN> append`. The queue is exactly what was opened, in natural order of path. G1.3 tests this. |
-| Open a folder | `loadfile <dir> replace`: the engine expands it using `directory-filter-types`. |
+| Open a folder | `loadfile <dir> replace`: the engine expands it using `directory-filter-types=video,audio` (set at start-up; its default also takes pictures, archives and playlists). A folder that holds photos and nothing else to play opens in the photo view instead (DEC-065). |
 | Drop while playing | Same as open (replace). Holding Shift appends: `loadfile <p> append`. |
 | Add subtitle file | `sub-add <path> select`. A dropped `.srt`, `.ass`, `.ssa`, `.sub`, `.vtt`, `.sup` or `.idx` while a video is loaded is treated as this, not as a file to play. |
 

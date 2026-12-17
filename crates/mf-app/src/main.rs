@@ -27,6 +27,7 @@ use mf_core::{Paths, Settings};
 /// `MediaForm.exe [--append] [paths…]`, `--register`, `--unregister` (plans/03-platform-release.md §5.1).
 /// Unknown switches are an error (exit code 2); anything else is a path, even with a single leading dash.
 fn main() {
+    harden_process();
     let mut files = Vec::new();
     let mut append = false;
     let mut action = None;
@@ -93,6 +94,31 @@ fn main() {
     }));
 }
 
+/// What mpv's own program does first on Windows (`osdep/main-fn-win.c` at the pinned commit), for the same engine:
+/// libraries are never looked for in the current directory, which is the opened file's folder when Explorer starts a
+/// program (a library planted beside a video would otherwise load into MediaForm), and Windows shows no "insert a disk"
+/// boxes (a recent file on an emptied card reader or disc drive fails quietly instead).
+fn harden_process() {
+    use windows::Win32::System::LibraryLoader::SetDllDirectoryW;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetSearchPathMode(flags: u32) -> i32;
+        fn GetErrorMode() -> u32;
+        fn SetErrorMode(mode: u32) -> u32;
+    }
+    // The values of the `windows` crate's BASE_SEARCH_PATH_* and SEM_* constants.
+    const BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE: u32 = 0x1;
+    const BASE_SEARCH_PATH_PERMANENT: u32 = 0x8000;
+    const SEM_FAILCRITICALERRORS: u32 = 0x1;
+    const SEM_NOOPENFILEERRORBOX: u32 = 0x8000;
+    // SAFETY: process-wide settings with constant arguments; a failure leaves Windows' default.
+    unsafe {
+        let _ = SetDllDirectoryW(windows::core::w!(""));
+        SetSearchPathMode(BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE | BASE_SEARCH_PATH_PERMANENT);
+        SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    }
+}
+
 /// Above Normal, so that the engine's demuxing, decoding and audio threads and the render thread keep up while ordinary
 /// programs load every core (DEC-060). Idle and paused threads cost nothing at any priority.
 /// ponytail: child processes inherit it (a browser opened from About when none runs); lower around those launches if
@@ -155,5 +181,45 @@ fn self_check() -> i32 {
             print_out(&format!("self-check: {e}"));
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::FreeLibrary;
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
+    use windows::core::HSTRING;
+
+    /// Explorer starts a program in the opened file's folder. A library planted there under a name the program asks
+    /// for by name alone loads before `harden_process` and not after. (This test process's current directory and
+    /// library search are changed for good; no other test here depends on either.)
+    #[test]
+    fn a_library_planted_in_the_current_directory_is_not_loaded() {
+        let dir = std::env::temp_dir().join(format!("mf-planted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
+            .join("System32")
+            .join("version.dll");
+        for name in ["mf-planted-a.dll", "mf-planted-b.dll"] {
+            std::fs::copy(&system, dir.join(name)).expect("copy");
+        }
+        let home = std::env::current_dir().expect("current directory");
+        std::env::set_current_dir(&dir).expect("enter");
+        // SAFETY: loading a copy of a system library by name; freed below.
+        let before = unsafe { LoadLibraryW(&HSTRING::from("mf-planted-a.dll")) };
+        super::harden_process();
+        // SAFETY: as above.
+        let after = unsafe { LoadLibraryW(&HSTRING::from("mf-planted-b.dll")) };
+        std::env::set_current_dir(home).expect("leave");
+        for m in [&before, &after].into_iter().flatten() {
+            // SAFETY: a module loaded above.
+            let _ = unsafe { FreeLibrary(*m) };
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(before.is_ok(), "the current directory is searched by default");
+        assert!(
+            after.is_err(),
+            "after hardening the current directory is not searched"
+        );
     }
 }

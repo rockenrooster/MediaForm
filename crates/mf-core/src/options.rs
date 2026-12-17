@@ -104,6 +104,10 @@ pub fn startup_options(cfg: &EngineConfig) -> Vec<OptionSpec> {
         // shorter built-in lists (which leave out asf, vob and dv, for example).
         opt("video-exts", crate::filetypes::VIDEO.join(","), false),
         opt("audio-exts", crate::filetypes::AUDIO.join(","), false),
+        // An opened or dropped folder queues its videos and music only. The engine's default also takes pictures,
+        // archives and playlists: an album's cover.jpg became a queue item that held the picture for good
+        // (image-display-duration=inf). Photos have their own view (plans/05-photos.md; filetypes::expand_photo_folders).
+        opt("directory-filter-types", "video,audio", false),
         opt("save-position-on-quit", yes_no(cfg.resume), false),
         opt("resume-playback", yes_no(cfg.resume), false),
         opt("watch-later-dir", cfg.watch_later_dir.to_string_lossy(), false),
@@ -119,7 +123,9 @@ pub fn startup_options(cfg: &EngineConfig) -> Vec<OptionSpec> {
         opt("volume-max", "100", false),
         opt("screenshot-dir", cfg.screenshot_dir.to_string_lossy(), false),
         opt("screenshot-format", "png", false),
-        opt("screenshot-template", "%F-%wH.%wM.%wS", false),
+        // With milliseconds: the engine never overwrites and, without `%n` in the template, refuses a name that
+        // exists, so two frames of the same second (stepping frame by frame) kept only the first.
+        opt("screenshot-template", "%F-%wH.%wM.%wS.%wT", false),
         opt("sub-auto", if cfg.sub_auto { "fuzzy" } else { "no" }, false),
         opt("image-display-duration", "inf", false),
         opt("load-unsafe-playlists", "no", false),
@@ -231,6 +237,8 @@ mod tests {
         assert_eq!(get("autocreate-playlist").as_deref(), Some("no"));
         assert_eq!(get("vo").as_deref(), Some("libmpv"));
         assert_eq!(get("keep-open").as_deref(), Some("yes"));
+        assert_eq!(get("directory-filter-types").as_deref(), Some("video,audio"));
+        assert!(get("screenshot-template").is_some_and(|t| t.contains("%wT")));
         cfg.autoplay = false;
         let o = startup_options(&cfg);
         let get = |n: &str| o.iter().find(|s| s.name == n).map(|s| s.value.clone());

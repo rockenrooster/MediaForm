@@ -4,6 +4,11 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- Opening or dropping a folder plays its videos and music. Before, pictures in it, such as an album's cover.jpg, joined the queue, and playback stopped on the picture for good.
+- A folder that holds only photos opens in the photo viewer.
+- Screenshots of several frames within the same second are all saved, for example when stepping frame by frame; before, only the first was. The message after a screenshot now says whether it was saved.
+- MediaForm no longer looks for program libraries in the folder of the file it opens, and Windows no longer shows "insert a disk" messages for files on an empty card reader or disc drive.
+
 ## 0.1.0.10 - 2026-12-16
 
 - The seek bar can be used as soon as a file starts playing. Before, it could stay grey and ignore the mouse for a while (with music files, always) until something else happened, such as a pause.

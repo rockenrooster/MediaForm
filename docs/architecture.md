@@ -65,8 +65,8 @@ runs a milestone's gates into a scoreboard entry. `scripts\update-drill.ps1` ins
 and updates it from `mfcheck update-host` (DEC-027); `scripts\test-installer.ps1` and `scripts\test-robustness.ps1`
 cover the installer and the failure paths.
 
-Development instances (`MEDIAFORM_DEV=<name>`) have their own folders and single-instance slot and never touch the
-registry or check for updates. Switches that only they honour:
+Development instances (`MEDIAFORM_DEV=<name>`) have their own folders and single-instance slot (screenshots go to
+`screenshots` in their data folder) and never touch the registry or check for updates. Switches that only they honour:
 
 | Switch | Effect |
 |---|---|

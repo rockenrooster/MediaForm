@@ -143,6 +143,8 @@ enum Cmd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reply {
     Cover,
+    /// The toast says what the engine did: it saves nothing when the name exists already.
+    Screenshot,
     ResumeCheck,
     FileFormat,
     LossPosition,
@@ -1557,6 +1559,12 @@ impl App {
                 Effect::LogLine { level, text } => mf_core::log::write(&level, &text),
                 Effect::CommandFailed { reply, error } => {
                     mf_core::log::warn(&format!("command {reply} failed ({error})"));
+                    if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
+                        let (_, what) = self.pending_replies.remove(i);
+                        if what == Reply::Screenshot {
+                            self.toast("The screenshot could not be saved");
+                        }
+                    }
                 }
                 Effect::PropertyReply { reply, name, value } => {
                     if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
@@ -1578,7 +1586,7 @@ impl App {
                                 }
                             }
                             // Answered as a command result, never as a property.
-                            Reply::Cover => {}
+                            Reply::Cover | Reply::Screenshot => {}
                             // The position the engine had when the video device was lost, and again once it was
                             // back: the latest one in the same file is where it opens again (the position held here
                             // is not kept up while the bars are hidden).
@@ -1606,6 +1614,9 @@ impl App {
                         if matches!(what, Reply::Cover) {
                             self.take_cover(&value);
                             relayout = true;
+                        }
+                        if matches!(what, Reply::Screenshot) {
+                            self.toast("Screenshot saved to Pictures\\MediaForm");
                         }
                     }
                 }
@@ -1980,9 +1991,9 @@ impl App {
             Cmd::Screenshot => {
                 if self.picture_shown() {
                     if let Some(p) = self.player.as_mut() {
-                        p.command(&["screenshot", "video"]);
+                        let id = p.command(&["screenshot", "video"]);
+                        self.pending_replies.push((id, Reply::Screenshot));
                     }
-                    self.toast("Screenshot saved to Pictures\\MediaForm");
                 }
             }
             Cmd::CycleSub | Cmd::CycleAudio => self.cycle_track(cmd == Cmd::CycleSub),
@@ -2879,10 +2890,12 @@ impl App {
 
     // ───────────────────────── opening files ─────────────────────────
 
-    fn open(&mut self, mut files: Vec<String>, mode: OpenMode) {
+    fn open(&mut self, files: Vec<String>, mode: OpenMode) {
         if files.is_empty() {
             return;
         }
+        // A folder of photos opens in the photo view; the engine queues only a folder's videos and music.
+        let mut files = mf_core::filetypes::expand_photo_folders(files);
         // Several files become exactly that set, in natural order of path (plans/01-engine.md §7.1).
         if files.len() > 1 {
             mf_core::natural::sort_unique(&mut files);
@@ -4848,9 +4861,11 @@ impl App {
                         }
                     }
                     // The exact Pictures folder (it may be redirected) is only known after the shell loads.
-                    if let (Some(dir), Some(p)) =
-                        (crate::platform::pictures_dir_exact(), self.player.as_mut())
-                    {
+                    if let (None, Some(dir), Some(p)) = (
+                        &self.paths.dev,
+                        crate::platform::pictures_dir_exact(),
+                        self.player.as_mut(),
+                    ) {
                         p.set_str("screenshot-dir", &dir.to_string_lossy());
                     }
                 }
@@ -5488,11 +5503,12 @@ pub fn run(args: Args) -> i32 {
     install_panic_message(&paths);
     crate::gfx::set_contrast(read_contrast(paths.dev.is_some()));
     mf_core::log::info(&format!("MediaForm {} starting", env!("APP_VERSION")));
-    let mut cfg = EngineConfig::new(
-        paths.watch_later(),
-        paths.shader_cache(),
-        crate::platform::pictures_dir(),
-    );
+    // Development instances keep their screenshots in their own data folder, away from the owner's Pictures.
+    let screenshots = match &paths.dev {
+        Some(_) => paths.data.join("screenshots"),
+        None => crate::platform::pictures_dir(),
+    };
+    let mut cfg = EngineConfig::new(paths.watch_later(), paths.shader_cache(), screenshots);
     settings.engine_config(&mut cfg);
     // Automated runs (off-screen development instances) are silent unless a test asks for sound (DEC-023).
     if paths.dev.is_some()
@@ -5518,8 +5534,9 @@ pub fn run(args: Args) -> i32 {
         Some(c) => (vec![c.path.clone()], false),
         None => args,
     };
-    // Started with photos: they go to the photo view, not the engine (plans/05-photos.md §3.1); the window starts
-    // as it does without a file and shows them as soon as it exists.
+    // Started with photos (or a folder of them): they go to the photo view, not the engine (plans/05-photos.md §3.1);
+    // the window starts as it does without a file and shows them as soon as it exists.
+    let args = (mf_core::filetypes::expand_photo_folders(args.0), args.1);
     let (args, start_photos) =
         if !args.1 && !args.0.is_empty() && args.0.iter().all(|f| mf_core::filetypes::is_photo(f)) {
             ((Vec::new(), false), args.0)

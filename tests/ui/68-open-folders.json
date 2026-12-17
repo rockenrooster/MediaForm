@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/ui/album"] }, "steps": [
+  { "wait": { "phase": "Playing", "kind": "Audio", "queue": 2 }, "timeout": 8000 },
+  { "sleep": 500 },
+  { "expect": { "queue": 2, "queue_items.0": "01 first.mp3", "queue_items.1": "02 second.mp3" } },
+  { "drop": ["{corpus}/ui/photo-folder"] },
+  { "wait": { "photo.count": 2, "photo.index": 0, "photo.name": "a.jpg", "photo.shown_quality": "full", "phase": "Idle" }, "timeout": 5000 },
+  { "key": "Right" }, { "wait": { "photo.shown_index": 1, "photo.name": "b.jpg" }, "timeout": 3000 },
+  { "drop": ["{corpus}/ui/album"] },
+  { "wait": { "photo": null, "phase": "Playing", "queue": 2 }, "timeout": 8000 }
+] }

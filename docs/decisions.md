@@ -706,3 +706,35 @@ that fails at 0a2ed34 and passes after:
   shortcuts from this session's runs before the change, none after).
 
 Not checked on screen (off-screen runs only): the hover's looks and the overlay's timeline.
+
+**DEC-065 — Folders queue their videos and music; screenshots say what happened; libraries are never looked for in the
+current folder.** The owner, 2026-12-16, asked for a review of the whole program for performance, compatibility,
+reliability, bugs and the interface, and for the release of what it found with high confidence. Each fix has a check
+that fails before and passes after:
+- *Folders* (case 68; changes plans/01-engine.md §4 and §7.1). The engine expanded an opened or dropped folder with its
+  default `directory-filter-types`, `video,audio,image,archive,playlist` (the manual at the pinned commit): the case's
+  album folder (two tracks and `cover.jpg`) became a queue of 3 at 4dca902, and with `image-display-duration=inf` the
+  queue would stop on the cover for good; a folder of photos played in the engine, not in the photo view. The plan named
+  the option; it was never set. Now `directory-filter-types=video,audio`, and a folder that holds photos and nothing
+  else MediaForm plays (no videos, no music, no folders) opens its photos in the photo view, from the command line, a
+  drop, the Open folder dialog or a hand-over (`filetypes::expand_photo_folders`; only paths without a known extension
+  are looked at, so opening files costs nothing more). A folder with sub-folders still goes to the engine, which opens
+  them as it reaches them: a series folder with `poster.jpg` and a folder per season plays the seasons.
+- *Screenshots* (case 69). The template `%F-%wH.%wM.%wS` named every frame of one second alike; the engine never
+  overwrites, and without `%n` in the template it refuses a name that exists (`player/screenshot.c`, `gen_fname`, at
+  the pinned commit). Stepping frame by frame and taking each kept only the first, while the toast said "Screenshot
+  saved" every time. The template now ends in milliseconds (`%wT`), and the toast follows the engine's reply:
+  "Screenshot saved to Pictures\MediaForm", or "The screenshot could not be saved" (taking the same frame twice is the
+  second). Development instances keep their screenshots in their own data folder, so the case leaves the owner's
+  Pictures alone (case 69 was therefore not run on the old build; the old code toasted before any reply came).
+- *Library search and error boxes* (unit test `a_library_planted_in_the_current_directory_is_not_loaded`). On Windows
+  mpv's own program starts with `SetDllDirectoryW(L"")`, `SetSearchPathMode(safe | permanent)` and
+  `SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX)` (`osdep/main-fn-win.c` at the pinned commit). MediaForm
+  hosts the same engine and did none of it. Explorer starts a program in the opened file's folder, so a library planted
+  beside a video, under a name something in the process asks for by name alone, would load into MediaForm: the test
+  plants a copy of `version.dll` in the current folder; it loads by name before and not after. MediaForm now makes the
+  same three calls first; the error mode keeps whatever bits it inherited. Windows no longer shows its "insert a disk"
+  box for a file on an emptied card reader or disc drive.
+
+Nothing on the measured start-up path changed beyond three kernel calls; B1 and B2 were not measured again. Findings of
+the review that were not changed are listed in docs/STATUS.md.
