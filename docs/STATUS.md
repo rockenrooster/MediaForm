@@ -4,7 +4,7 @@
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 done: MediaForm runs on its own engine,
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
-M7 done in its automated parts: v0.1.0.12 is published on GitHub with the installer, the portable zip and the signed
+M7 done in its automated parts: v0.1.0.13 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
 demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is built:
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
@@ -72,7 +72,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   declared done after these (their clean-clone re-verifications have passed).
 - **O8** done: the signing key exists (private copy in `keys\`, git-ignored, in the owner's own backups) and is the
   repository secret `MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`. **O9** done: the repository is public and the owner
-  had v0.1.0.0 to v0.1.0.12 released from 2026-12-10 to 17 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
+  had v0.1.0.0 to v0.1.0.13 released from 2026-12-10 to 21 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
   release workflow built, signed and published each; the published installer matches its manifest, whose signature
   verifies with the committed key). A release run takes about 1.5 minutes (dependencies cached from main by
   `build-cache.yml`). The owner allows a release without asking when a fix is proven (reproduced, a case failing
@@ -142,18 +142,20 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   uninstall entry, Start-menu shortcut and file-type registration are the same afterwards. G7.1 10/10 at f938d87 with
   0.1.0.12 installed (scoreboard/2026-12-17-update-drill-f938d87); this is also the first drill run of the update route
   of DEC-066.
-- **What real use showed** (DEC-068, the owner's request of 2026-12-21: more optimisations, ideas and bug fixes), committed,
-  not released. From the installed copy's own log, each reproduced first: one file no longer queues the folders beside
+- **What real use showed** (DEC-068, the owner's request of 2026-12-21: more optimisations, ideas and bug fixes), released
+  in v0.1.0.13. From the installed copy's own log, each reproduced first: one file no longer queues the folders beside
   it (playback ran on into them); an opened folder queues its whole tree, and a very large queue goes to the engine as
   one list (6,001 files: about a second, not all in after 50 s before); an animated GIF no longer brings the folder's
   pictures along; a failure says when a file is still downloading and offers Try again; a folder is no longer called
   empty or in use; a large Explorer selection stays one queue on a busy PC. New: Ctrl+C copies the frame, cover or
   photo, and dropped shortcuts are followed. The log is quiet while all is well. Cases 71, 73 to 77 fail on v0.1.0.12 and
-  pass after; 72 (a season goes on where it was left) passes on both. The 69 cases without a time in them pass. The PC
-  was 55 to 70 % busy with other work, so the timed ones are to be run again when it is quiet: 32 (B10) missed its
-  limit with v0.1.0.12 as well; 52, 53 and 56 passed once and then 53 and 56 were too slow; 39 and 76 still split a
-  selection when Windows held a launch up for more than a second (76: 3 of 3 against 0 of 3 for v0.1.0.12, alternating).
-  Not checked by hand: pasting a copied picture.
+  pass after; 72 (a season goes on where it was left) passes on both. The 69 cases without a time in them pass (51
+  once ran out of its 3 s in a parallel run and then passed 17 of 17). Release gate 5/5 (2026-12-21-release-44173ca);
+  the published manifest's signature verifies, its hash matches the installer, and `releases/latest/download/` serves
+  it. **To run again when the PC is quiet:** 32, 39, 52, 53, 56 and 76. The PC was 55 to 80 % busy with other work, and
+  v0.1.0.12 missed the same limits; alternating runs of both builds showed no difference beyond the noise (HEIC gap 418
+  to 632 ms against 422 to 680), and 76 passed 3 of 3 against 0 of 3 for v0.1.0.12. Not checked by hand: pasting a
+  copied picture.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.
