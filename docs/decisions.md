@@ -817,6 +817,8 @@ starts in eleven days; nothing of it is kept here), and each finding was reprodu
   folders beside it: the engine's `directory-mode` adds sub-folders in this case too (`scan_dir` in
   `demux/demux_playlist.c` at the pinned commit). After the last file, playback ran on into them, or failed at each one
   that held nothing to play, in place of the Replay card. A single file now loads with `directory-mode=ignore`.
+  An animated GIF, which plays in the engine but is a picture to it, brought the folder's pictures along, and playback
+  stayed on the first of them for good (case 77); a file of a type MediaForm does not queue now comes alone.
 - *Opened folders* (case 71, case 72, a unit test). The sub-folders of an opened folder were queue entries of their own,
   opened when reached: the count was wrong, and one without media ended in a failure. MediaForm now reads the whole
   tree itself, on the worker of DEC-066: each folder's own files first, then its sub-folders, in natural order; names
@@ -849,6 +851,8 @@ starts in eleven days; nothing of it is kept here), and each finding was reprodu
   before the first frame in 11 of 12 starts, against DEC-017. Making it afterwards left the first frame where it was
   (53.0 ms after loading before, 54.3 ms after; 12 runs each, interleaved, on a busy PC) and the controls came 40 ms
   later. The mix-up is fixed (a unit test), and the device is now made on purpose as soon as a file has loaded.
+  A song's cover was asked for only at its first frame, if the song was known as sound by then; the two are told in
+  either order, so it is now asked for when both are there.
 
 The harness can run independent cases side by side (`mfcheck ui run … --instance <name>`), has a `copy` step, and
 expands `{1..3000}` in dropped names. `.codegraph/` is ignored by git: `release.ps1` adds everything it finds.

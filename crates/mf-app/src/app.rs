@@ -286,6 +286,8 @@ pub struct App {
     mini_hover: bool,
     cover: Option<views::Cover>,
     cover_asked: bool,
+    /// This file's first frame was presented (`ask_cover`).
+    first_frame: bool,
     pending_replies: Vec<(u64, Reply)>,
     /// The position timer's interval in ms, 0 while stopped.
     position_timer: u32,
@@ -1538,6 +1540,21 @@ impl App {
         self.flush();
     }
 
+    /// Sound with a cover: takes the picture once, and the view is drawn without the engine (M5.3). The engine has drawn
+    /// it once its first frame was presented; that this file is sound, and the picture its cover, is told separately and
+    /// may come after it.
+    fn ask_cover(&mut self) {
+        let cover = self.state.kind == MediaKind::Audio && self.state.albumart;
+        if !cover || !self.first_frame || self.cover_asked {
+            return;
+        }
+        if let Some(p) = self.player.as_mut() {
+            self.cover_asked = true;
+            let id = p.command(&["screenshot-raw", "video", "bgra"]);
+            self.pending_replies.push((id, Reply::Cover));
+        }
+    }
+
     fn drain_engine(&mut self) {
         self.wake_posted.store(false, Ordering::SeqCst);
         let Some(player) = self.player.as_mut() else {
@@ -1576,6 +1593,7 @@ impl App {
                     // The layout below shows the engine's picture again if this file has one.
                     self.cover = None;
                     self.cover_asked = false;
+                    self.first_frame = false;
                     self.video.expect_first_frame();
                     self.failed = None;
                     self.set_spinner(true);
@@ -1790,6 +1808,7 @@ impl App {
         {
             self.ensure_renderer();
         }
+        self.ask_cover();
         if relayout {
             self.relayout();
         } else if changed {
@@ -1829,14 +1848,8 @@ impl App {
                     ));
                 }
                 VideoEvent::FirstFrame { at } => {
-                    // Audio with a cover: take the picture once and draw the view ourselves (M5.3).
-                    if self.state.kind == MediaKind::Audio && self.state.albumart && !self.cover_asked {
-                        self.cover_asked = true;
-                        if let Some(p) = self.player.as_mut() {
-                            let id = p.command(&["screenshot-raw", "video", "bgra"]);
-                            self.pending_replies.push((id, Reply::Cover));
-                        }
-                    }
+                    self.first_frame = true;
+                    self.ask_cover();
                     if let Some(t) = self.handover_at.take() {
                         if self.paths.dev.is_some() {
                             dev::timing_line(
@@ -6071,6 +6084,7 @@ pub fn run(args: Args) -> i32 {
         mini_hover: false,
         cover: None,
         cover_asked: false,
+        first_frame: false,
         pending_replies: Vec::new(),
         position_timer: 0,
         hide_timer: false,
