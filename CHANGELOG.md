@@ -4,6 +4,15 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- Opening a file no longer queues the folders beside it. After the last file, playback ran on into them, or ended with a message such as "“Extras” is empty" instead of the Replay button.
+- Opening a folder queues the videos and music of all its sub-folders at once, each folder's own files first. Hidden folders, such as a drive's recycle bin, stay out. Folders that hold only photos open in the photo viewer, sub-folders included.
+- Very large folders and selections open at once. 6,000 files were not all in the queue after 50 seconds; now it takes about one.
+- A file that is still downloading says so, with a Try again button (or Space) that plays it once it is complete.
+- Ctrl+C copies the video frame, the album cover or the photo on screen (also under More).
+- A shortcut dropped on MediaForm opens what it points to.
+- Many files selected in Explorer stay one queue on a busy PC; the later ones could replace the earlier ones.
+- After a file could not be played, the play button no longer shows a pause sign.
+
 ## 0.1.0.12 - 2026-12-17
 
 - A folder or a photo on a network share that does not answer no longer freezes the window (it could for minutes), and whatever you open meanwhile opens at once.

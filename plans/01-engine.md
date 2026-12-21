@@ -105,7 +105,7 @@ Set with `mpv_set_option_string` between `mpv_create` and `mpv_initialize`, in t
 | `keep-open` | `yes` | The last file of the queue stops on its last frame instead of unloading, so the window does not flash to empty and "replay" is possible. `always` (every item stops) while "Play the next file automatically" is off (DEC-063). |
 | `force-window` | `no` | There is no engine window. |
 | `autocreate-playlist` | `same` (setting off → `no`) | Folder siblings become the queue (D10). |
-| `directory-filter-types` | `video,audio` | An opened folder queues its videos and music, never its pictures, archives or playlists (DEC-065). |
+| `directory-filter-types` | `video,audio` | For a folder the engine opens itself (a tree too large to read in 2 s): its videos and music, never its pictures, archives or playlists (DEC-065, DEC-068). |
 | `save-position-on-quit` | `yes` (setting off → `no`) | Resume, §7.4. |
 | `watch-later-dir` | `<data>\watch_later` | Resume positions live with our settings (D11). |
 | `watch-later-options` | `start` | Only the position is remembered; volume, tracks and the rest come from settings. |
@@ -220,9 +220,9 @@ In `mf-core`, the synchronous wrappers (`set_option`, `get_property`, `command`)
 
 | Action | Engine command |
 |---|---|
-| Open one file (command line, dialog, double-click, drop of one file) | `loadfile <path> replace`. With `autocreate-playlist=same` the engine queues the folder's files of the same kind; playback starts at the opened file. |
+| Open one file (command line, dialog, double-click, drop of one file) | `loadfile <path> replace -1 directory-mode=ignore`. With `autocreate-playlist=same` the engine queues the folder's files of the same kind; without the option it would queue the folder's sub-folders too (DEC-068). Playback starts at the opened file. |
 | Open several files, or a burst of launches (`plans/03-platform-release.md` §1) | First: `loadfile <p0> replace` with `autocreate-playlist` forced to `no` for this load (a per-file option in `loadfile`'s options argument; if the engine does not honour it per file, set the property to `no` before the load and restore it after `FILE_LOADED`); the rest: `loadfile <pN> append`. The queue is exactly what was opened, in natural order of path. G1.3 tests this. |
-| Open a folder | `loadfile <dir> replace`: the engine expands it using `directory-filter-types=video,audio` (set at start-up; its default also takes pictures, archives and playlists). A folder that holds photos and nothing else to play opens in the photo view instead (DEC-065). |
+| Open a folder | MediaForm reads the tree on a worker (`filetypes::expand`: videos and music, each folder's own files first, hidden folders left out, at most 2 s and 10,000 files, the rest as folders for the engine) and hands it over as one list: `loadlist file://<list> replace`, which starts at the file with a saved position. The list file is deleted when the engine answers. A tree of photos and nothing else to play opens in the photo view. More than 32 chosen files go the same way after the first (DEC-068). |
 | Drop while playing | Same as open (replace). Holding Shift appends: `loadfile <p> append`. |
 | Add subtitle file | `sub-add <path> select`. A dropped `.srt`, `.ass`, `.ssa`, `.sub`, `.vtt`, `.sup` or `.idx` while a video is loaded is treated as this, not as a file to play. |
 

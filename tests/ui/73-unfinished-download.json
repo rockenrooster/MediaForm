@@ -1,0 +1,9 @@
+{ "launch": {"args": []}, "steps": [
+  {"copy": ["{corpus}/ui/ten-minutes.mp4", "{data}/download.mp4"], "bytes": 3000000},
+  {"drop": ["{data}/download.mp4"]},
+  {"wait": {"failed": "“download.mp4” is incomplete. It may still be downloading.", "retry": true}, "timeout": 5000},
+  {"shot": "unfinished"},
+  {"copy": ["{corpus}/ui/ten-minutes.mp4", "{data}/download.mp4"]},
+  {"click": "retry"},
+  {"wait": {"phase": "Playing", "title": "download", "failed": null}, "timeout": 8000}
+] }

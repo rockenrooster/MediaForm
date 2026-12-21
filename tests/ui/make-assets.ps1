@@ -39,3 +39,32 @@ foreach ($j in @(@{ p = (Join-Path $album "cover.jpg"); s = "300x300" }, @{ p = 
 }
 "ready $album"
 "ready $photos"
+
+# Case 71: a file whose folder has sub-folders (with music, deeper music, a picture, nothing), and a season of two long
+# episodes.
+$sub = Join-Path $out "subfolders"
+foreach ($d in @("Extras\More", "Pictures", "Empty")) { New-Item -ItemType Directory -Force (Join-Path $sub $d) | Out-Null }
+foreach ($t in @(@{ n = "a.mp3"; s = 3 }, @{ n = "Extras\b.mp3"; s = 20 }, @{ n = "Extras\More\c.mp3"; s = 20 })) {
+    $p = Join-Path $sub $t.n
+    if (-not (Test-Path $p)) {
+        & ffmpeg -hide_banner -loglevel error -y -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=$($t.s)" -c:a libmp3lame -b:a 64k $p
+        if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed for $p" }
+    }
+}
+if (-not (Test-Path (Join-Path $sub "Pictures\c.jpg"))) { Copy-Item (Join-Path $photos "a.jpg") (Join-Path $sub "Pictures\c.jpg") }
+$season = Join-Path $out "season"
+New-Item -ItemType Directory -Force $season | Out-Null
+foreach ($e in 1, 2) { if (-not (Test-Path (Join-Path $season "episode $e.mp4"))) { Copy-Item $ten (Join-Path $season "episode $e.mp4") } }
+# A shortcut to the album's first song (case 71). It holds this PC's path, so it is made here and never committed.
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $out "first song.lnk"))
+$link.TargetPath = Join-Path $album "01 first.mp3"
+$link.Save()
+"ready $sub"
+"ready $season"
+# Case 77: an animated GIF among photos.
+$gif = Join-Path $out "gif"
+New-Item -ItemType Directory -Force (Join-Path $gif "Sub") | Out-Null
+foreach ($c in @(@{ f = (Join-Path $photos "a.jpg"); t = "a.jpg" }, @{ f = (Join-Path $photos "b.jpg"); t = "c.jpg" }, @{ f = (Join-Path (Split-Path $out -Parent) "video\anim.gif"); t = "b.gif" })) {
+    if (-not (Test-Path (Join-Path $gif $c.t))) { Copy-Item $c.f (Join-Path $gif $c.t) }
+}
+"ready $gif"

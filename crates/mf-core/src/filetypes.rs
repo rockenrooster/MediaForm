@@ -1,6 +1,10 @@
 //! The one table of file types (plans/03-platform-release.md §4.1, plans/05-photos.md §4). Registration, the Open
 //! dialog's filter and drop classification all read it.
 
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Video,
@@ -104,49 +108,145 @@ pub fn photos_beside(path: &str) -> (Vec<String>, usize) {
     (list, i)
 }
 
-/// A path `expand_photo_folders` has to look at: no extension MediaForm opens, so most likely a folder. Asking the
-/// file system may wait for a network's timeout, so callers on the UI thread ask on another one.
+/// A path `expand` has to look at: no extension MediaForm opens, so most likely a folder (or a shortcut). Asking the file
+/// system may wait for a network's timeout, so callers on the UI thread ask on another one.
 pub fn may_be_folder(path: &str) -> bool {
     kind_of(path).is_none() && !is_subtitle(path) && !path.contains("://")
 }
 
-/// An opened folder queues its videos and music (the engine's `directory-filter-types`). A folder that holds photos and
-/// nothing else to play (no videos, no music, no folders) becomes its photos instead, in natural order, for the photo
-/// view. Other paths stay as they are; only paths that `may_be_folder` are looked at.
-pub fn expand_photo_folders(paths: Vec<String>) -> Vec<String> {
-    let mut out = Vec::with_capacity(paths.len());
+/// What an open plays: the files the user chose, with the folders among them replaced by the files they hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Opening {
+    pub files: Vec<String>,
+    /// The ones the user chose themselves (the recent list takes only these).
+    pub chosen: Vec<String>,
+}
+
+impl Opening {
+    /// Some of the files come from a folder (`Player::open_list`).
+    pub fn from_folder(&self) -> bool {
+        self.files.len() != self.chosen.len()
+    }
+}
+
+impl From<Vec<String>> for Opening {
+    /// Files as they were chosen; nothing is looked into.
+    fn from(files: Vec<String>) -> Opening {
+        Opening {
+            chosen: files.clone(),
+            files,
+        }
+    }
+}
+
+/// How long and how far a folder's tree is read before the rest of it is left to the engine, folder by folder.
+const WALK_TIME: Duration = Duration::from_secs(2);
+const WALK_FILES: usize = 10_000;
+const WALK_DEPTH: usize = 20;
+
+/// Looks into the folders among `paths` (DEC-068). A folder becomes the videos and music of its whole tree, each folder's
+/// own files first and then its sub-folders, in natural order; a tree with photos and nothing else to play becomes its
+/// photos, for the photo view. A folder with neither stays: the engine fails it, and `errors::explain` says why. Only
+/// paths that `may_be_folder` are looked at.
+pub fn expand(paths: Vec<String>) -> Opening {
+    expand_within(paths, Instant::now() + WALK_TIME, WALK_FILES)
+}
+
+fn expand_within(paths: Vec<String>, until: Instant, most: usize) -> Opening {
+    let mut out = Opening::default();
     for p in paths {
-        let photos = (may_be_folder(&p) && std::path::Path::new(&p).is_dir())
-            .then(|| photos_only(&p))
-            .flatten();
-        match photos {
-            Some(list) => out.extend(list),
-            None => out.push(p),
+        let mut found = Walk {
+            until,
+            most,
+            media: Vec::new(),
+            photos: Vec::new(),
+            links: Vec::new(),
+            cut: false,
+        };
+        if may_be_folder(&p) && Path::new(&p).is_dir() {
+            found.folder(Path::new(&p), 0);
+        }
+        if found.media.iter().any(|f| kind_of(f).is_some()) {
+            out.files.append(&mut found.media);
+        } else if !found.cut && !found.photos.is_empty() {
+            crate::natural::sort_unique(&mut found.photos);
+            out.files.append(&mut found.photos);
+        } else {
+            out.files.push(p.clone());
+            out.chosen.push(p);
         }
     }
     out
 }
 
-/// The photos of `dir` when it holds nothing else MediaForm opens; `None` otherwise or when it cannot be read.
-fn photos_only(dir: &str) -> Option<Vec<String>> {
-    let mut photos = Vec::new();
-    for e in std::fs::read_dir(dir).ok()?.flatten() {
-        let Ok(t) = e.file_type() else { continue };
-        if t.is_dir() {
-            return None;
+struct Walk {
+    until: Instant,
+    most: usize,
+    /// Videos and music in playing order, and the folders not read once the walk was `cut`.
+    media: Vec<String>,
+    photos: Vec<String>,
+    /// Where the links followed so far lead: each is followed once, and never back up the tree.
+    links: Vec<PathBuf>,
+    cut: bool,
+}
+
+impl Walk {
+    fn folder(&mut self, dir: &Path, depth: usize) {
+        const HIDDEN: u32 = 0x2;
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let (mut files, mut folders) = (Vec::new(), Vec::new());
+        for e in entries.flatten() {
+            let Ok(kind) = e.file_type() else { continue };
+            // Names with a leading dot are left out, as the engine does (`._song.mp3` from a Mac is not a song).
+            if e.file_name().as_encoded_bytes().first() == Some(&b'.') {
+                continue;
+            }
+            let path = e.path();
+            let mut is_folder = kind.is_dir();
+            if kind.is_symlink() {
+                is_folder = std::fs::metadata(&path).is_ok_and(|m| m.is_dir());
+                if is_folder {
+                    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_default();
+                    let to = real(&path);
+                    if self.links.contains(&to) || real(dir).starts_with(&to) {
+                        continue;
+                    }
+                    self.links.push(to);
+                }
+            }
+            let name = path.to_string_lossy().into_owned();
+            if is_folder {
+                // Hidden folders stay out: a drive's recycle bin and its system folder. (The listing brings the
+                // attributes along; no file is opened for them.)
+                if !e.metadata().is_ok_and(|m| m.file_attributes() & HIDDEN != 0) {
+                    folders.push(name);
+                }
+                continue;
+            }
+            match kind_of(&name) {
+                Some(Kind::Image) => self.photos.push(name),
+                Some(_) => files.push(name),
+                None => {}
+            }
         }
-        let p = e.path().to_string_lossy().into_owned();
-        match kind_of(&p) {
-            Some(Kind::Image) => photos.push(p),
-            Some(_) => return None,
-            None => {}
+        files.sort_by(|a, b| crate::natural::cmp(a, b));
+        folders.sort_by(|a, b| crate::natural::cmp(a, b));
+        self.media.append(&mut files);
+        for f in folders {
+            if self.cut
+                || depth >= WALK_DEPTH
+                || self.media.len() >= self.most
+                || Instant::now() >= self.until
+            {
+                self.cut = true;
+                self.media.push(f);
+            } else {
+                self.folder(Path::new(&f), depth + 1);
+            }
         }
     }
-    if photos.is_empty() {
-        return None;
-    }
-    crate::natural::sort_unique(&mut photos);
-    Some(photos)
 }
 
 #[cfg(test)]
@@ -188,37 +288,99 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A tree of files under a fresh temporary folder, and the paths of `expand`'s result relative to it.
+    fn tree(name: &str, files: &[&str]) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("mf-{name}-{}", std::process::id()));
+        for f in files {
+            let p = root.join(f);
+            let _ = std::fs::create_dir_all(p.parent().unwrap());
+            let _ = std::fs::write(p, b"x");
+        }
+        root
+    }
+
+    fn under(root: &Path, o: &[String]) -> Vec<String> {
+        o.iter()
+            .map(|f| {
+                f.strip_prefix(&*root.to_string_lossy())
+                    .unwrap_or(f)
+                    .replace('\\', "/")
+            })
+            .collect()
+    }
+
     #[test]
-    fn a_folder_of_photos_alone_becomes_its_photos() {
-        let root = std::env::temp_dir().join(format!("mf-photo-folders-{}", std::process::id()));
-        let (photos, album, nested) = (root.join("photos"), root.join("album"), root.join("nested"));
-        for d in [&photos, &album, &nested.join("sub")] {
-            let _ = std::fs::create_dir_all(d);
-        }
-        for (d, n) in [
-            (&photos, "b10.jpg"),
-            (&photos, "b2.png"),
-            (&photos, "desktop.ini"),
-            (&album, "01.mp3"),
-            (&album, "cover.jpg"),
-            (&nested, "a.jpg"),
-        ] {
-            let _ = std::fs::write(d.join(n), b"x");
-        }
-        let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
-        let file = s(&album.join("01.mp3"));
-        let out = expand_photo_folders(vec![s(&photos), s(&album), s(&nested), file.clone()]);
-        let names: Vec<&str> = out
-            .iter()
-            .map(|f| f.rsplit(['\\', '/']).next().unwrap_or(""))
-            .collect();
-        // The photo folder becomes its photos; a folder with music, or with folders, stays for the engine.
-        assert_eq!(names, ["b2.png", "b10.jpg", "album", "nested", "01.mp3"]);
-        assert_eq!(out[4], file);
+    fn a_folder_becomes_what_its_whole_tree_plays() {
+        let root = tree(
+            "expand",
+            &[
+                "show/Movie.mkv",
+                "show/cover.jpg",
+                "show/._Movie.mkv",
+                "show/Extras/making of.mp4",
+                "show/Season 10/e1.mkv",
+                "show/Season 2/e10.mkv",
+                "show/Season 2/e9.mkv",
+                "show/Notes/readme.txt",
+                "photos/b10.jpg",
+                "photos/b2.png",
+                "photos/desktop.ini",
+                "photos/day two/a.jpg",
+                "nothing/readme.txt",
+                "song.mp3",
+            ],
+        );
+        let p = |n: &str| root.join(n).to_string_lossy().into_owned();
+        // A hidden folder, as a drive's recycle bin is, and a link that leads back to the opened folder.
+        let _ = std::fs::create_dir_all(root.join("show/$Bin"));
+        let _ = std::fs::write(root.join("show/$Bin/deleted.mp4"), b"x");
+        let run = |args: &[&str]| std::process::Command::new("cmd").arg("/c").args(args).output();
+        assert!(run(&["attrib", "+h", &p("show/$Bin").replace('/', "\\")]).is_ok_and(|o| o.status.success()));
+        let link = run(&[
+            "mklink",
+            "/J",
+            &p("show/Extras/back").replace('/', "\\"),
+            &p("show").replace('/', "\\"),
+        ]);
+        assert!(link.is_ok_and(|o| o.status.success()));
+        // The film first, then its sub-folders; no folder is left in the queue, nor the cover, nor the Mac's leftovers.
+        let show = expand(vec![p("show"), p("song.mp3")]);
+        assert_eq!(
+            under(&root, &show.files),
+            [
+                "/show/Movie.mkv",
+                "/show/Extras/making of.mp4",
+                "/show/Season 2/e9.mkv",
+                "/show/Season 2/e10.mkv",
+                "/show/Season 10/e1.mkv",
+                "/song.mp3",
+            ]
+        );
+        assert!(show.from_folder() && show.chosen == [p("song.mp3")]);
+        // Photos and nothing to play: the photos, sub-folders included.
+        let photos = expand(vec![p("photos")]);
+        assert_eq!(
+            under(&root, &photos.files),
+            ["/photos/b2.png", "/photos/b10.jpg", "/photos/day two/a.jpg"]
+        );
+        // Neither: the folder itself, for the engine to fail and `errors::explain` to word.
+        assert_eq!(expand(vec![p("nothing")]), Opening::from(vec![p("nothing")]));
+        // Out of time (or of room): what is not read yet stays as folders, in order, and nothing is lost.
+        let cut = expand_within(vec![p("show")], Instant::now(), WALK_FILES);
+        assert_eq!(
+            under(&root, &cut.files),
+            [
+                "/show/Movie.mkv",
+                "/show/Extras",
+                "/show/Notes",
+                "/show/Season 2",
+                "/show/Season 10",
+            ]
+        );
         // Only folders are looked at: files MediaForm opens, subtitles and addresses never.
-        assert!(may_be_folder(&s(&photos)) && may_be_folder("C:\\a.b\\noext"));
-        for p in ["x.mkv", "x.srt", "IMG.HEIC", "https://example.com/live"] {
-            assert!(!may_be_folder(p), "{p}");
+        assert!(may_be_folder(&p("show")) && may_be_folder("C:\\a.b\\noext"));
+        for f in ["x.mkv", "x.srt", "IMG.HEIC", "https://example.com/live"] {
+            assert!(!may_be_folder(f), "{f}");
         }
         let _ = std::fs::remove_dir_all(&root);
     }

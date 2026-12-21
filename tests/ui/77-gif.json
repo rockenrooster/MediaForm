@@ -1,0 +1,5 @@
+{ "launch": { "args": ["{corpus}/ui/gif/b.gif"] }, "steps": [
+  { "wait": { "phase": "Playing", "title": "b" }, "timeout": 8000 },
+  { "sleep": 300 }, { "expect": { "queue": 1 } },
+  { "wait": { "phase": "Ended", "title": "b" }, "timeout": 10000 }
+] }

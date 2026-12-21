@@ -9,7 +9,7 @@ use mf_core::filetypes::{self, Kind};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
-    CoTaskMemFree, CoUninitialize,
+    CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ,
 };
 use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
@@ -17,11 +17,11 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
-    IFileOpenDialog, SHARD_PATHW, SHAddToRecentDocs, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify,
-    SIGDN_FILESYSPATH, ShellExecuteW,
+    IFileOpenDialog, IShellLinkW, SHARD_PATHW, SHAddToRecentDocs, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
+    SHChangeNotify, SIGDN_FILESYSPATH, ShellExecuteW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{PCWSTR, w};
+use windows::core::{Interface, PCWSTR, w};
 
 use crate::gfx::Color;
 use crate::win;
@@ -267,6 +267,92 @@ pub fn copy_text(hwnd: HWND, text: &str) {
         }
         let _ = CloseClipboard();
     }
+}
+
+/// A picture as the clipboard's CF_DIB, from premultiplied BGRA: 24 bits a pixel, bottom row first, which every program
+/// reads; see-through parts lie on white.
+pub fn dib(w: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
+    let row = (w as usize * 3).next_multiple_of(4);
+    let size = row * h as usize;
+    let mut out = Vec::with_capacity(40 + size);
+    // BITMAPINFOHEADER: its size, width, height, one plane and 24 bits, no compression, the size of the pixels.
+    for v in [40, w, h, 1 | 24 << 16, 0, size as u32, 0, 0, 0, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for line in bgra.chunks_exact(w as usize * 4).take(h as usize).rev() {
+        for p in line.chunks_exact(4) {
+            let white = 255 - p[3];
+            out.extend_from_slice(&[
+                p[0].saturating_add(white),
+                p[1].saturating_add(white),
+                p[2].saturating_add(white),
+            ]);
+        }
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+    out
+}
+
+/// Puts a `dib` on the clipboard; false when Windows would not take it.
+pub fn copy_dib(hwnd: HWND, dib: &[u8]) -> bool {
+    const CF_DIB: u32 = 8;
+    // SAFETY: the clipboard protocol; the global block is handed to the clipboard on success.
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let mut done = false;
+        if let Ok(h) = GlobalAlloc(GMEM_MOVEABLE, dib.len()) {
+            let p = GlobalLock(h) as *mut u8;
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(dib.as_ptr(), p, dib.len());
+                let _ = GlobalUnlock(h);
+                done = SetClipboardData(CF_DIB, Some(HANDLE(h.0))).is_ok();
+            }
+        }
+        let _ = CloseClipboard();
+        done
+    }
+}
+
+/// Shortcuts (`.lnk`) among `files`, dropped or given, become the files they point to; one that leads nowhere stays as it
+/// is. For a worker thread: the shell reads each shortcut.
+pub fn follow_shortcuts(mut files: Vec<String>) -> Vec<String> {
+    let is_shortcut = |f: &str| {
+        f.len() > 4 && f.is_char_boundary(f.len() - 4) && f[f.len() - 4..].eq_ignore_ascii_case(".lnk")
+    };
+    if !files.iter().any(|f| is_shortcut(f)) {
+        return files;
+    }
+    // SAFETY: COM on this worker thread, ended below once its last object is gone.
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    for f in files.iter_mut().filter(|f| is_shortcut(f)) {
+        if let Some(target) = shortcut_target(f) {
+            *f = target;
+        }
+    }
+    if com.is_ok() {
+        // SAFETY: balances the call above.
+        unsafe { CoUninitialize() };
+    }
+    files
+}
+
+fn shortcut_target(path: &str) -> Option<String> {
+    let wide = mf_win::to_wide(path);
+    let mut target = vec![0u16; 1024];
+    // SAFETY: the shell's own shortcut object; the buffer outlives the call.
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        link.cast::<IPersistFile>()
+            .ok()?
+            .Load(PCWSTR(wide.as_ptr()), STGM_READ)
+            .ok()?;
+        link.GetPath(&mut target, std::ptr::null_mut(), 0).ok()?;
+    }
+    let n = target.iter().position(|c| *c == 0)?;
+    (n > 0).then(|| String::from_utf16_lossy(&target[..n]))
 }
 
 fn reg_string(root: HKEY, key: &str, value: &str) -> Option<String> {
@@ -610,5 +696,60 @@ pub fn registration_status() -> String {
         }
         Some(_) => "Registered for a copy of MediaForm in another folder".into(),
         None => "Not registered".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_for_the_clipboard() {
+        // Two rows of three: red, green, blue; then white, half-seen black, nothing at all.
+        let bgra = [
+            [0, 0, 255, 255],
+            [0, 255, 0, 255],
+            [255, 0, 0, 255],
+            [255, 255, 255, 255],
+            [0, 0, 0, 128],
+            [0, 0, 0, 0],
+        ]
+        .concat();
+        let d = dib(3, 2, &bgra);
+        assert_eq!(d.len(), 40 + 2 * 12);
+        assert_eq!((d[4], d[8], d[12], d[14]), (3, 2, 1, 24));
+        // The bottom row first, each padded to four bytes; what is see-through lies on white.
+        assert_eq!(d[40..52], [255, 255, 255, 127, 127, 127, 255, 255, 255, 0, 0, 0]);
+        assert_eq!(d[52..64], [0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn shortcuts_lead_to_their_files() {
+        let dir = std::env::temp_dir().join(format!("mf-shortcut-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let (song, link) = (dir.join("a song.mp3"), dir.join("Shortcut to a song.LNK"));
+        let _ = std::fs::write(&song, b"x");
+        // SAFETY: COM on this test's thread, and the shell's own shortcut object.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            let target = mf_win::to_wide(song.to_string_lossy().as_ref());
+            l.SetPath(PCWSTR(target.as_ptr())).unwrap();
+            let to = mf_win::to_wide(link.to_string_lossy().as_ref());
+            l.cast::<IPersistFile>()
+                .unwrap()
+                .Save(PCWSTR(to.as_ptr()), true)
+                .unwrap();
+        }
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let nowhere = s(&dir.join("gone.lnk"));
+        let out = follow_shortcuts(vec![s(&link), nowhere.clone(), "C:\\b.mkv".into()]);
+        assert!(
+            out[0].eq_ignore_ascii_case(&s(&song)) || out[0].ends_with("a song.mp3"),
+            "{}",
+            out[0]
+        );
+        assert_eq!(out[1..], [nowhere, "C:\\b.mkv".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

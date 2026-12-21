@@ -197,6 +197,16 @@ fn worker(s: Arc<Shared>) {
     }
 }
 
+/// A photo in all its pixels (`Cmd::CopyPicture`), on a worker thread of its own.
+pub fn decode_whole(path: &str) -> Option<Picture> {
+    // SAFETY: COM for WIC on this short-lived thread, and a plain factory creation on it.
+    let factory: IWICImagingFactory = unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?
+    };
+    decode(&factory, path, Quality::Full, u32::MAX, u32::MAX).ok()
+}
+
 /// The largest size with this shape that fits the box, never larger than the picture itself.
 pub fn fit(w: u32, h: u32, bw: u32, bh: u32) -> (u32, u32) {
     if w == 0 || h == 0 {

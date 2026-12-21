@@ -6,7 +6,11 @@
   for a folder). Several files become the queue, in name order.
 - A file opened while MediaForm is already open plays in that window. Selecting many files in Explorer and pressing
   Enter puts exactly those files in the queue. "Add to MediaForm queue" in Explorer's menu adds instead of replacing.
-- With **Queue the other files in the folder** on (Settings), one file brings the rest of its folder along.
+- With **Queue the other files in the folder** on (Settings), one file brings the rest of its folder along (not the
+  folders beside it).
+- A folder brings the videos and music of all its sub-folders, each folder's own files first, and goes on at the file
+  you stopped in. A folder of photos opens as photos.
+- A file that is still downloading or copying says so: **Try again**, or **Space**, plays it once it is complete.
 
 ## Playing
 
@@ -14,7 +18,8 @@ The controls appear when the mouse moves and fade after 1.75 seconds while a vid
 picture to pause, double-click it for full screen. The seek bar shows a preview of the frame under the pointer.
 **Subtitles and audio** (the CC button) lists the tracks and lets you add a subtitle file; dropping a subtitle file
 on a playing video adds it too. **Speed**, the **queue** (loop, shuffle, remove, clear) and **More** (always on top,
-screenshot, show in folder, Settings) are on the right. See the README for every key.
+screenshot, copy picture, show in folder, Settings) are on the right. **Ctrl+C** copies the frame, cover or photo on
+screen, to paste elsewhere. See the README for every key.
 
 ## When a file ends
 

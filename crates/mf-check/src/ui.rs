@@ -33,6 +33,19 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 const INSTANCE: &str = "uitest";
+
+/// The development instance the cases run as: `--instance <name>` lets independent cases run side by side, each run with
+/// data folders and a window of its own.
+fn instance() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        args.iter()
+            .position(|a| a == "--instance")
+            .and_then(|i| args.get(i + 1).cloned())
+            .unwrap_or_else(|| INSTANCE.to_string())
+    })
+}
 const COPY_DEV_DROP: usize = 0x4D46_0100;
 const COPY_DEV_COMMAND: usize = 0x4D46_0101;
 
@@ -66,14 +79,23 @@ pub fn repo_root() -> PathBuf {
 }
 
 fn expand(s: &str, env: &Env) -> String {
-    s.replace("{root}", &env.root.to_string_lossy()).replace(
-        "{corpus}",
-        &env.root
-            .join("tools")
-            .join("corpus")
-            .join("out")
-            .to_string_lossy(),
-    )
+    let corpus = env.root.join("tools").join("corpus").join("out");
+    s.replace("{root}", &env.root.to_string_lossy())
+        .replace("{corpus}", &corpus.to_string_lossy())
+        .replace("{data}", &env.roaming.to_string_lossy())
+}
+
+/// `song {1..3000}.mp3` is that many names.
+fn numbered(s: &str) -> Vec<String> {
+    let range = s.split_once('{').and_then(|(a, rest)| {
+        let (range, b) = rest.split_once('}')?;
+        let (from, to) = range.split_once("..")?;
+        Some((a, from.parse::<u32>().ok()?, to.parse::<u32>().ok()?, b))
+    });
+    match range {
+        Some((a, from, to, b)) => (from..=to).map(|n| format!("{a}{n}{b}")).collect(),
+        None => vec![s.to_string()],
+    }
 }
 
 fn lparam_xy(x: i32, y: i32) -> LPARAM {
@@ -107,7 +129,7 @@ impl Session {
                 cmd.arg(expand(s, env));
             }
         }
-        cmd.env("MEDIAFORM_DEV", INSTANCE)
+        cmd.env("MEDIAFORM_DEV", instance())
             .env("MEDIAFORM_DEV_OFFSCREEN", "1")
             .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"))
             .env_remove("MEDIAFORM_DEV_HC");
@@ -411,8 +433,8 @@ fn copy_data(s: &Session, kind: usize, lines: &[String]) {
 }
 
 fn clear_data(env: &Env) {
-    for p in [env.roaming.join("settings.json"), env.roaming.join("state.json")] {
-        let _ = std::fs::remove_file(p);
+    for f in ["settings.json", "state.json", "download.mp4", "clipboard.dib"] {
+        let _ = std::fs::remove_file(env.roaming.join(f));
     }
     // Screenshots too: the engine refuses a name that exists (case 69).
     for d in [
@@ -453,6 +475,7 @@ const OPS: &[&str] = &[
     "lose-device",
     "hold",
     "warm",
+    "copy",
 ];
 
 fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -> Result<(), String> {
@@ -644,8 +667,8 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .map(|f| {
-                        let p = expand(f, env);
+                    .flat_map(|f| numbered(&expand(f, env)))
+                    .map(|p| {
                         std::path::absolute(&p)
                             .map(|a| a.to_string_lossy().into_owned())
                             .unwrap_or(p)
@@ -654,6 +677,21 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             copy_data(s, COPY_DEV_DROP, &lines);
         }
         "lose-device" => copy_data(s, COPY_DEV_COMMAND, &["lose-device".to_string()]),
+        "copy" => {
+            // `"copy": [from, to]`, with `bytes` only the start of it: a download on its way, and then whole.
+            let path = |i: usize| {
+                arg[i]
+                    .as_str()
+                    .map(|p| expand(p, env))
+                    .ok_or("copy needs two paths")
+            };
+            let (from, to) = (path(0)?, path(1)?);
+            let mut data = std::fs::read(&from).map_err(|e| format!("copy {from}: {e}"))?;
+            if let Some(n) = st["bytes"].as_u64() {
+                data.truncate(n as usize);
+            }
+            std::fs::write(&to, data).map_err(|e| format!("copy to {to}: {e}"))?;
+        }
         "warm" => {
             // Reads every file of a folder once, so that timings measure MediaForm and not the drive (the corpus
             // lives on a slow pooled drive on the reference PC; plans/05-photos.md G9.1).
@@ -781,7 +819,7 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                     .filter_map(Value::as_str)
                     .map(|a| expand(a, env)),
             )
-            .env("MEDIAFORM_DEV", INSTANCE)
+            .env("MEDIAFORM_DEV", instance())
             .env("MEDIAFORM_DEV_OFFSCREEN", "1")
             .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"));
             let mut c = cmd.spawn().map_err(|e| e.to_string())?;
@@ -859,7 +897,7 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                 }
                 let mut cmd = Command::new(&env.exe);
                 cmd.args(&set)
-                    .env("MEDIAFORM_DEV", INSTANCE)
+                    .env("MEDIAFORM_DEV", instance())
                     .env("MEDIAFORM_DEV_OFFSCREEN", "1")
                     .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"))
                     .env_remove("MEDIAFORM_DEV_HANDOVER_DELAY_MS")
@@ -1005,6 +1043,7 @@ pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
                 exe = PathBuf::from(&args[i + 1]);
                 i += 1;
             }
+            "--instance" => i += 1,
             "--shots" if i + 1 < args.len() => {
                 shots = PathBuf::from(&args[i + 1]);
                 i += 1;
@@ -1021,12 +1060,14 @@ pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
         root,
         exe,
         shots,
-        roaming: appdata.join(format!("MediaForm.{INSTANCE}")),
-        local: localappdata.join(format!("MediaForm.{INSTANCE}")),
+        roaming: appdata.join(format!("MediaForm.{}", instance())),
+        local: localappdata.join(format!("MediaForm.{}", instance())),
     };
     let cases = collect(&files);
     if cases.is_empty() {
-        eprintln!("usage: mfcheck ui run <case.json | folder>... [--exe <MediaForm.exe>] [--shots <folder>]");
+        eprintln!(
+            "usage: mfcheck ui run <case.json | folder>... [--exe <MediaForm.exe>] [--shots <folder>] [--instance <name>]"
+        );
         return 2;
     }
     let started = SystemTime::now();
@@ -1180,8 +1221,8 @@ pub fn soak(args: &[String]) -> i32 {
     let env = Env {
         exe,
         shots: root.join("scoreboard").join("local").join("shots").join("ui"),
-        roaming: appdata.join(format!("MediaForm.{INSTANCE}")),
-        local: localappdata.join(format!("MediaForm.{INSTANCE}")),
+        roaming: appdata.join(format!("MediaForm.{}", instance())),
+        local: localappdata.join(format!("MediaForm.{}", instance())),
         root,
     };
     clear_data(&env);

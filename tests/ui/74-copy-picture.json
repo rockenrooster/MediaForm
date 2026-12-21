@@ -1,0 +1,12 @@
+{ "launch": {"args": ["{corpus}/ui/ten-minutes.mp4"], "settings": {"resume": false, "queue_folder": false}}, "steps": [
+  {"wait": {"phase": "Playing", "video_frames_presented": {"min": 5}}, "timeout": 8000},
+  {"key": "Space"},
+  {"wait": {"phase": "Paused"}},
+  {"key": "Ctrl+C"},
+  {"wait": {"toast": "Picture copied"}, "timeout": 3000},
+  {"wait": {"toast": null}, "timeout": 5000},
+  {"drop": ["{corpus}/ui/photo-folder/a.jpg"]},
+  {"wait": {"photo.name": "a.jpg", "photo.shown_quality": "full"}, "timeout": 5000},
+  {"key": "Ctrl+C"},
+  {"wait": {"toast": "Picture copied"}, "timeout": 3000}
+] }

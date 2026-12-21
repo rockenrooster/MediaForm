@@ -214,6 +214,8 @@ pub enum Id {
     Recent(u8),
     ClearRecent,
     OpenAnother,
+    /// Try again: the failed file may play now (it was still downloading, in use, or away).
+    Retry,
     FlyRow(u16),
     SheetClose,
     SheetRow(u16),
@@ -364,6 +366,7 @@ pub enum Action {
     Queue,
     OnTop,
     Screenshot,
+    CopyPicture,
     ShowInFolder,
     OpenFile,
     OpenFolder,

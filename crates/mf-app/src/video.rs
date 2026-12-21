@@ -475,11 +475,19 @@ fn render_thread(
     let mut has_frame = false;
     let mut stat_at = Instant::now();
     let (mut n_update, mut n_frame, mut n_present) = (0u64, 0u64, 0u64);
+    // While the window is hidden frames are consumed and not shown: said once, not every 5 s.
+    let mut hidden = false;
     loop {
         if stat_at.elapsed() >= Duration::from_secs(5) {
-            mf_core::log::info(&format!(
-                "video: last 5 s: {n_update} update signals, {n_frame} new frames, {n_present} presents"
-            ));
+            // Only when frames went unseen. A line every 5 s, all well, was half of a real log (4,682 lines in eleven
+            // days), and woke the disk each time.
+            let unseen = n_frame > n_present + 2;
+            if unseen && !(hidden && n_present == 0) {
+                mf_core::log::info(&format!(
+                    "video: last 5 s: {n_update} update signals, {n_frame} new frames, {n_present} presents"
+                ));
+            }
+            hidden = unseen && n_present == 0;
             (n_update, n_frame, n_present) = (0, 0, 0);
             stat_at = Instant::now();
         }

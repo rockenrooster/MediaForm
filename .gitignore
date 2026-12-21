@@ -17,6 +17,7 @@
 /keys/
 /scoreboard/local/
 /docs/LOCAL.md
+/.codegraph/
 Backup_pre-*/
 
 # Editors and OS

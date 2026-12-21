@@ -26,8 +26,9 @@ where things are.
 - **Thumbnail worker** (`thumbs.rs`): a second, software-rendering core that exists only while the seek bar is
   hovered and 5 s after.
 - **File-system askers** (`app.rs::ask`, `smtc.rs`): short-lived threads for every question the UI thread must not
-  wait on, because a share that does not answer holds a call for minutes (DEC-066): what an opened folder holds, the
-  photos beside a photo opened alone, why a file failed, the media overlay's picture. Answers come back as
+  wait on, because a share that does not answer holds a call for minutes (DEC-066): what an opened folder's
+  tree holds and where a shortcut leads, the photos beside a photo opened alone, why a file failed, a picture for the
+  clipboard, the media overlay's picture. Answers come back as
   `TASK_DONE` 5 (6 for the picture) and are dropped when something newer replaced what they were for.
 - Engine callbacks only post messages (`msg.rs`); so do the media-overlay events (`smtc.rs`).
 
@@ -56,7 +57,7 @@ last loaded or saved, over the file as it is now, so windows open side by side k
 
 ## Windows integration
 
-Single instance (`instance.rs`: mutex, message-only window, `WM_COPYDATA` hand-over carrying the launch's creation time, bursts grouped by launch time and folded into one queue, DEC-043);
+Single instance (`instance.rs`: mutex, message-only window, `WM_COPYDATA` hand-over carrying the launch's creation time, bursts grouped by launch time and folded into one queue, DEC-043, DEC-068);
 media overlay (`smtc.rs`); taskbar buttons (`taskbar.rs`); file types per user (`platform.rs`, recorded and undone
 exactly); updater (`updates.rs` over `mf_core::update`).
 

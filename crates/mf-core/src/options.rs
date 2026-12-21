@@ -106,7 +106,8 @@ pub fn startup_options(cfg: &EngineConfig) -> Vec<OptionSpec> {
         opt("audio-exts", crate::filetypes::AUDIO.join(","), false),
         // An opened or dropped folder queues its videos and music only. The engine's default also takes pictures,
         // archives and playlists: an album's cover.jpg became a queue item that held the picture for good
-        // (image-display-duration=inf). Photos have their own view (plans/05-photos.md; filetypes::expand_photo_folders).
+        // (image-display-duration=inf). Photos have their own view (plans/05-photos.md). MediaForm reads folders itself
+        // (filetypes::expand); this is for the ones it leaves to the engine.
         opt("directory-filter-types", "video,audio", false),
         opt("save-position-on-quit", yes_no(cfg.resume), false),
         opt("resume-playback", yes_no(cfg.resume), false),

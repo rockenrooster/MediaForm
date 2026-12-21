@@ -31,6 +31,8 @@ pub struct Ctx<'a> {
     pub recent: &'a [String],
     pub settings_rows: &'a [SettingRow],
     pub failed: Option<&'a str>,
+    /// Trying the failed file again may help: the view offers it.
+    pub retry: bool,
     pub has_media: bool,
     pub update_dot: bool,
     /// The update banner under the title bar, while an update is ready and not put off (DEC-055).
@@ -371,22 +373,21 @@ fn layout_banner(c: &Ctx, b: &Banner, v: &mut Vec<Control>) {
     }
 }
 
-/// The empty view's buttons row: the main action and Settings beside it, centred together.
+/// The empty view's buttons row, centred together: Try again when that may help, the main action, and Settings.
 fn empty_buttons(c: &Ctx, v: &mut Vec<Control>, main: Id, main_w: f32, y: f32) {
-    let (sw, gap) = (c.px(112.0), c.px(12.0));
-    let x = ((c.w - (main_w + gap + sw)) / 2.0).round();
-    v.push(Control::new(
-        main,
-        rect(x, y, main_w, c.px(36.0)),
-        LayerId::Empty,
-        "Ctrl+O",
-    ));
-    v.push(Control::new(
-        Id::SettingsOpen,
-        rect(x + main_w + gap, y, sw, c.px(36.0)),
-        LayerId::Empty,
-        "Settings (Ctrl+,)",
-    ));
+    let gap = c.px(12.0);
+    let retry = (c.failed.is_some() && c.retry).then_some((Id::Retry, c.px(112.0), "Try again (Space)"));
+    let row = [
+        retry,
+        Some((main, main_w, "Ctrl+O")),
+        Some((Id::SettingsOpen, c.px(112.0), "Settings (Ctrl+,)")),
+    ];
+    let total = row.iter().flatten().map(|b| b.1 + gap).sum::<f32>() - gap;
+    let mut x = ((c.w - total) / 2.0).round();
+    for (id, w, tip) in row.into_iter().flatten() {
+        v.push(Control::new(id, rect(x, y, w, c.px(36.0)), LayerId::Empty, tip));
+        x += w + gap;
+    }
 }
 
 fn layout_empty(c: &Ctx, v: &mut Vec<Control>) {
@@ -956,7 +957,7 @@ pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
                 let g = match c.st.phase {
                     Phase::Ended => glyph::REPLAY,
                     Phase::Playing | Phase::Loading if !c.st.paused => glyph::PAUSE,
-                    _ if !c.st.paused && c.st.phase != Phase::Idle => glyph::PAUSE,
+                    _ if !c.st.paused && !matches!(c.st.phase, Phase::Idle | Phase::Failed) => glyph::PAUSE,
                     _ => glyph::PLAY,
                 };
                 p.icon(g, &c.f.icon20, r, tokens::TEXT);
@@ -1355,6 +1356,9 @@ pub fn draw_empty(p: &Painter, c: &Ctx) {
     for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Empty) {
         let r = ctl.rect;
         match ctl.id {
+            Id::Retry => draw_button(p, c, ctl, "Try again", true),
+            // One accent button at a time: Try again is the first thing to do when it is there.
+            Id::OpenAnother if c.retry => draw_button(p, c, ctl, "Open another file", false),
             Id::OpenFile | Id::OpenAnother => {
                 let base = c.accent;
                 let fill = if c.pressed(ctl.id) {

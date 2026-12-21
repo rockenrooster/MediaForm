@@ -93,7 +93,8 @@ More in the [user guide](docs/user-guide.md).
 | C, V, A | Subtitles on/off, next subtitle track, next audio track |
 | Ctrl+O, Ctrl+Shift+O | Open file, open folder |
 | Q or Ctrl+L, Ctrl+, | Queue, Settings |
-| Ctrl+M, Ctrl+T, Ctrl+S | Mini player, always on top, screenshot |
+| Ctrl+M, Ctrl+T | Mini player, always on top |
+| Ctrl+S, Ctrl+C | Save a screenshot, copy the picture (frame, cover or photo) |
 | Esc | Close a panel, leave full screen or the mini player |
 
 Photos have their own keys (zoom, turn, slideshow): see the [user guide](docs/user-guide.md#photos).

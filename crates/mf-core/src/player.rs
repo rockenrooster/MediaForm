@@ -2,6 +2,7 @@
 //! §6–§7). After start-up the UI thread only uses the asynchronous calls (PLAN D8); the synchronous
 //! ones are reachable through `blocking`, which asserts in debug builds when called on that thread.
 
+use std::path::Path;
 use std::thread::ThreadId;
 
 use mf_engine::{Event, Handle, MpvError, Node};
@@ -129,21 +130,75 @@ impl Player {
             OpenMode::Replace => {
                 // A file the user opens plays, also from pause (DEC-019).
                 self.set("pause", Node::Flag(false));
-                if several {
-                    self.command(&["loadfile", first, "replace", "-1", "autocreate-playlist=no"]);
-                } else {
-                    self.command(&["loadfile", first, "replace"]);
-                }
+                self.load(first, "replace", several);
                 for p in &paths[1..] {
                     self.command(&["loadfile", p, "append"]);
                 }
             }
             OpenMode::Append => {
                 for p in paths {
-                    self.command(&["loadfile", p, "append+play"]);
+                    self.load(p, "append+play", false);
                 }
             }
         }
+    }
+
+    /// `loadfile`; `alone`: without the files of its folder. Those are only ever files: the engine would queue the
+    /// folder's sub-folders too, and run on into them after its last file (DEC-068). A file of a type MediaForm does not
+    /// queue (an animated GIF) comes alone: the engine would bring the folder's pictures along, and stay on the first.
+    fn load(&mut self, path: &str, how: &str, alone: bool) {
+        let options = if alone || crate::filetypes::kind_of(path).is_none() {
+            "directory-mode=ignore,autocreate-playlist=no"
+        } else {
+            "directory-mode=ignore"
+        };
+        self.command(&["loadfile", path, how, "-1", options]);
+    }
+
+    /// Opens the files of a folder (`filetypes::expand`) as one list: the engine starts at the file it kept a position
+    /// for, so a season goes on where it was left. Returns the command's reply id: `list` can go then, and a folder that
+    /// replaces plays from pause only then (`set_pause`). Any sooner, a file that has ended would pause again before the
+    /// engine, which reads the list beside its other work, has put the folder in its place.
+    pub fn open_folder(&mut self, files: &[String], mode: OpenMode, list: &Path) -> Option<u64> {
+        let how = match mode {
+            OpenMode::Replace => "replace",
+            OpenMode::Append => "append+play",
+        };
+        self.load_list(files, how, list)
+    }
+
+    /// Opens many chosen files: the first plays, as with `open`, and the rest follow as one list.
+    pub fn open_many(&mut self, files: &[String], mode: OpenMode, list: &Path) -> Option<u64> {
+        if mode == OpenMode::Append {
+            return self.load_list(files, "append+play", list);
+        }
+        self.set("pause", Node::Flag(false));
+        self.load(files.first()?, "replace", true);
+        self.load_list(&files[1..], "append", list)
+    }
+
+    /// One `loadlist` instead of a `loadfile` each. The engine reports its whole queue again after every change: 6,000
+    /// files added one by one were not all in after 50 s. The list goes through a file because the engine keeps the list's address
+    /// with every entry, and as a `file://` address because it would otherwise note a resume point for the list's own
+    /// folders. `None`: the list could not be written, and the files went one by one.
+    fn load_list(&mut self, files: &[String], how: &str, list: &Path) -> Option<u64> {
+        let mut text = String::from("#EXTM3U\n");
+        for f in files {
+            text.push_str(f);
+            text.push('\n');
+        }
+        if let Err(e) = std::fs::write(list, text) {
+            crate::log::warn(&format!("the queue's list could not be written: {e}"));
+            if how == "replace" {
+                self.set("pause", Node::Flag(false));
+            }
+            for (i, f) in files.iter().enumerate() {
+                self.load(f, if i == 0 { how } else { "append" }, true);
+            }
+            return None;
+        }
+        let address = format!("file://{}", list.to_string_lossy().replace('%', "%25"));
+        Some(self.command(&["loadlist", &address, how]))
     }
 
     pub fn set_pause(&mut self, pause: bool) {

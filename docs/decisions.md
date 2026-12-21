@@ -808,3 +808,47 @@ copy's uninstall entry, Start-menu shortcut and file-type registration before an
 only as a digest, since it holds the profile folder). DEC-066's guard (refuse to run where MediaForm is installed) is
 gone. First run here, with 0.1.0.12 installed: 10 of 10 (scoreboard/2026-12-17-update-drill-f938d87), the update from N
 to N+1 in 4.8 s, and the installed copy the same before and after.
+
+**DEC-068 — What real use showed: folders in the queue, unfinished downloads, large queues.** The owner, 2026-12-21, asked
+for more optimisations, good ideas and bug fixes. Instead of guessing, the installed copy's own log was read (371
+starts in eleven days; nothing of it is kept here), and each finding was reproduced before it was changed.
+
+- *Sub-folders in the queue* (case 71). Opening one file with "Queue the other files in the folder" on also queued the
+  folders beside it: the engine's `directory-mode` adds sub-folders in this case too (`scan_dir` in
+  `demux/demux_playlist.c` at the pinned commit). After the last file, playback ran on into them, or failed at each one
+  that held nothing to play, in place of the Replay card. A single file now loads with `directory-mode=ignore`.
+- *Opened folders* (case 71, case 72, a unit test). The sub-folders of an opened folder were queue entries of their own,
+  opened when reached: the count was wrong, and one without media ended in a failure. MediaForm now reads the whole
+  tree itself, on the worker of DEC-066: each folder's own files first, then its sub-folders, in natural order; names
+  with a leading dot and hidden folders (a drive's recycle bin) left out; links followed once. After 2 s or 10,000
+  files the folders not read yet stay as entries, so nothing is lost. A tree with photos and nothing to play opens as
+  photos. Opening a season again still goes on at the episode left off (72; the engine looks for it in the list).
+- *Large queues* (case 75). The engine reports its whole queue after every change, so one command per file grew with the
+  square of the count: on v0.1.0.12, 6,001 dropped files were not all queued after 50 s. More than 32 files, and every
+  folder, now go as one list (`loadlist`), and 6,001 are in the queue in about a second. The list goes through a file in
+  the local data folder, deleted when the engine answers. Sending it inside the command (`memory://`) was tried first:
+  the engine keeps the list's address with every entry, so 6,001 entries each carried the whole 600 KB list. The engine
+  reads the list beside its other commands, so a folder is un-paused only once it is in, and an open that comes
+  meanwhile waits for it.
+- *Failures that say what is wrong* (case 73, unit tests). A folder was called "empty", or in use by another program,
+  because its size and an attempt to open it were read as a file's; it now "holds nothing MediaForm can play". An MP4
+  whose index has not arrived, or a file whose space is set aside and still blank, "is incomplete. It may still be
+  downloading.". Where trying again can help (incomplete, empty, not found, in use) the failure view offers Try again,
+  and Space does the same. The log showed the same unfinished files opened again and again within seconds.
+- *A selection on a busy PC* (unit test on recorded launch times, case 76). A set was the launches within 1.5 s of its
+  first (DEC-043). With the PC busy each launch of a selection took 200 to 500 ms, and twenty files became several
+  queues of which the last played. A launch within a second of the set's last now goes on with it as well;
+  one that Windows holds up for longer still makes a set of its own. Explorer is
+  still asked whether a file was double-clicked (DEC-054), so quick double-clicks open at once as before (40, 41).
+- *Small additions:* Ctrl+C and More → Copy picture put the frame, cover or whole photo on the clipboard (case 74 and a
+  unit test; off-screen test instances write a file instead, and leave the owner's clipboard alone); a dropped shortcut
+  opens its target (71, a unit test); the play button shows a pause sign no more after a failure.
+- *The log.* A line about the video every 5 s, all well, was half of the real log; it is now written only when frames
+  went unseen. The options the engine's own build lacks take one line at a start instead of nine.
+- *Tried, and no faster.* A video counted as sound until its tracks were chosen, so the interface's device was made
+  before the first frame in 11 of 12 starts, against DEC-017. Making it afterwards left the first frame where it was
+  (53.0 ms after loading before, 54.3 ms after; 12 runs each, interleaved, on a busy PC) and the controls came 40 ms
+  later. The mix-up is fixed (a unit test), and the device is now made on purpose as soon as a file has loaded.
+
+The harness can run independent cases side by side (`mfcheck ui run … --instance <name>`), has a `copy` step, and
+expands `{1..3000}` in dropped names. `.codegraph/` is ignored by git: `release.ps1` adds everything it finds.

@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+use mf_core::filetypes::Opening;
 use mf_core::player::OpenMode;
 use mf_core::settings::{LoadOutcome, Placement};
 use mf_core::state::{LoopMode, MediaKind, Phase};
@@ -127,8 +128,14 @@ enum Cmd {
     ToggleFullscreen,
     ToggleMini,
     ToggleOnTop,
-    Open { folder: bool },
+    Open {
+        folder: bool,
+    },
     Screenshot,
+    /// The frame, cover or photo on screen, onto the clipboard.
+    CopyPicture,
+    /// The failed file again.
+    Retry,
     CycleSub,
     CycleAudio,
     ToggleSubs,
@@ -143,6 +150,10 @@ enum Cmd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reply {
     Cover,
+    /// The frame for `Cmd::CopyPicture`.
+    Copy,
+    /// The engine has read the queue's list file of this number; whether a folder plays now (`Player::open_folder`).
+    List(u32, bool),
     /// The toast says what the engine did: it saves nothing when the name exists already.
     Screenshot,
     ResumeCheck,
@@ -154,12 +165,69 @@ enum Reply {
 /// What a worker learned from the file system for the UI thread, which never waits on it: a share that does not answer
 /// holds a call for the network's timeout (PLAN D8). Taken on `TASK_DONE` 5.
 enum Answer {
-    /// A failed file, once the file system says why: the engine's sentence and the better one.
-    Failure(String, String),
-    /// Open number `u64`, once its folders were looked into (`filetypes::expand_photo_folders`).
-    Opened(u64, Vec<String>, OpenMode),
+    /// A failed file, once the file system says why: the engine's sentence, the better one, and whether trying again may
+    /// help.
+    Failure(String, String, bool),
+    /// Open number `u64`, once its folders were looked into (`filetypes::expand`).
+    Opened(u64, Opening, OpenMode),
     /// The photos beside the photo opened alone, for photo view number `u64`.
     Photos(u64, Vec<String>),
+    /// A picture for the clipboard (`platform::dib`), or that it could not be made.
+    Copied(Option<Vec<u8>>),
+}
+
+const TICKS_PER_MS: u64 = 10_000;
+
+/// Whether a launch goes on with the set being gathered (times in FILETIME ticks): it started within 1.5 s of the set's
+/// first launch, or within a second of its last. The second rule is for a busy PC, where each launch of a selection was
+/// seen to take 200 to 500 ms and 1.5 s are over after a few of them (DEC-068). Hand-overs do not arrive in the order of
+/// their launches. A double-click is told apart by asking Explorer, not by time (DEC-054).
+fn joins_set(first: Option<u64>, last: Option<u64>, launched: u64) -> bool {
+    let since = |t: u64| launched.saturating_sub(t) / TICKS_PER_MS;
+    first.is_some_and(|t| since(t) < 1500) || last.is_some_and(|t| since(t) < 1000)
+}
+
+/// Hands an open to the engine. A folder's files, and more chosen files than a few, go as one list (`list`, removed when
+/// the engine answers: `Reply::List`).
+fn play(player: &mut Player, open: &Opening, mode: OpenMode, list: &std::path::Path) -> Option<u64> {
+    const FEW: usize = 32;
+    if open.from_folder() {
+        player.open_folder(&open.files, mode, list)
+    } else if open.files.len() > FEW {
+        player.open_many(&open.files, mode, list)
+    } else {
+        player.open(&open.files, mode);
+        None
+    }
+}
+
+/// The picture of the engine's `screenshot-raw` (a map with `w`, `h`, `stride` and `data`), its rows packed and opaque.
+fn raw_picture(value: &Node) -> Option<views::Cover> {
+    let Node::Map(entries) = value else { return None };
+    let get = |k: &str| entries.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+    let num = |k: &str| match get(k) {
+        Some(Node::Int64(i)) => *i as usize,
+        _ => 0,
+    };
+    let (w, h, stride) = (num("w"), num("h"), num("stride"));
+    let Some(Node::ByteArray(data)) = get("data") else {
+        return None;
+    };
+    if w == 0 || h == 0 || stride < w * 4 || data.len() < stride * h {
+        return None;
+    }
+    let mut bgra = Vec::with_capacity(w * h * 4);
+    for row in 0..h {
+        bgra.extend_from_slice(&data[row * stride..row * stride + w * 4]);
+    }
+    for a in bgra.iter_mut().skip(3).step_by(4) {
+        *a = 255;
+    }
+    Some(views::Cover {
+        w: w as u32,
+        h: h as u32,
+        bgra,
+    })
 }
 
 pub struct App {
@@ -190,16 +258,20 @@ pub struct App {
     /// may have saved meanwhile).
     settings_base: Settings,
     settings_dirty: bool,
-    pending_open: Vec<String>,
+    pending_open: Opening,
     /// Opens waiting, in order, behind the one whose folders are being looked into (`Answer::Opened`), and its number.
     open_waiting: VecDeque<(Vec<String>, OpenMode)>,
     open_asking: Option<(u64, OpenMode)>,
     open_asks: u64,
     answers: Arc<Mutex<Vec<Answer>>>,
+    /// Numbers the queue's list files (`list_file`).
+    lists: u32,
     /// Numbers the photo views, so the photos beside one arrive only to it.
     photo_gen: u64,
     user_opened: HashSet<String>,
     failed: Option<String>,
+    /// Trying the failed file again may help (`errors::explain`).
+    failed_again: bool,
     update_dot: bool,
     /// The update banner (DEC-055): what it shows, the version "Later" hid it for until the next start, the last
     /// failure, and the development aid `MEDIAFORM_DEV_FAKE_UPDATE=<version>` that shows it without an update.
@@ -297,10 +369,11 @@ macro_rules! ctx {
             recent: &$s.settings.recent,
             settings_rows: &$s.settings_rows,
             failed: $s.failed.as_deref(),
+            retry: $s.failed_again,
             has_media: $s.photo.is_some()
                 || has_media(
                     &$s.state,
-                    &$s.pending_open,
+                    &$s.pending_open.files,
                     $s.loadfile_at.is_some(),
                     $s.failed.is_some(),
                 ),
@@ -466,7 +539,7 @@ impl App {
         self.photo.is_some()
             || has_media(
                 &self.state,
-                &self.pending_open,
+                &self.pending_open.files,
                 self.loadfile_at.is_some(),
                 self.failed.is_some(),
             )
@@ -1427,8 +1500,13 @@ impl App {
                 mf_core::log::info(&format!(
                     "engine ready: load {load_ms:.1} ms, start {start_ms:.1} ms"
                 ));
-                for (name, err) in rejected {
-                    mf_core::log::info(&format!("engine option not accepted: {name}: {err}"));
+                // One line: MediaForm's own engine lacks the features most of these switch off, on every start.
+                if !rejected.is_empty() {
+                    let all: Vec<String> = rejected
+                        .iter()
+                        .map(|(n, e)| format!("{n} ({})", e.code))
+                        .collect();
+                    mf_core::log::info(&format!("engine options not accepted: {}", all.join(", ")));
                 }
                 if let Some(e) = render_error {
                     mf_core::log::error(&e);
@@ -1437,10 +1515,14 @@ impl App {
                 if loadfile_at.is_some() {
                     self.loadfile_at = loadfile_at;
                 }
-                if !self.pending_open.is_empty() {
-                    let files = std::mem::take(&mut self.pending_open);
+                if !self.pending_open.files.is_empty() {
+                    let open = std::mem::take(&mut self.pending_open);
                     self.loadfile_at = Some(Instant::now());
-                    player.open(&files, OpenMode::Replace);
+                    self.lists += 1;
+                    let id = play(&mut player, &open, OpenMode::Replace, &self.list_file(self.lists));
+                    let plays = open.from_folder();
+                    self.pending_replies
+                        .extend(id.map(|id| (id, Reply::List(self.lists, plays))));
                 }
                 self.player = Some(player);
                 self.drain_engine();
@@ -1576,6 +1658,7 @@ impl App {
                         self.toast(message);
                     } else {
                         self.failed = Some(message);
+                        self.failed_again = false;
                     }
                     relayout = true;
                 }
@@ -1586,13 +1669,19 @@ impl App {
                     }
                     changed = true;
                 }
+                // Said as an error on every start; MediaForm asks for no colour profiles, which is what it is about.
+                Effect::LogLine { text, .. }
+                    if text.ends_with("libplacebo compiled without LittleCMS 2 support!") => {}
                 Effect::LogLine { level, text } => log_lines.push((level, text)),
                 Effect::CommandFailed { reply, error } => {
                     mf_core::log::warn(&format!("command {reply} failed ({error})"));
                     if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
                         let (_, what) = self.pending_replies.remove(i);
-                        if what == Reply::Screenshot {
-                            self.toast("The screenshot could not be saved");
+                        match what {
+                            Reply::Screenshot => self.toast("The screenshot could not be saved"),
+                            Reply::Copy => self.toast("The picture could not be copied"),
+                            Reply::List(n, _) => self.list_read(n, false),
+                            _ => {}
                         }
                     }
                 }
@@ -1616,7 +1705,7 @@ impl App {
                                 }
                             }
                             // Answered as a command result, never as a property.
-                            Reply::Cover | Reply::Screenshot => {}
+                            Reply::Cover | Reply::Screenshot | Reply::Copy | Reply::List(..) => {}
                             // The position the engine had when the video device was lost, and again once it was
                             // back: the latest one in the same file is where it opens again (the position held here
                             // is not kept up while the bars are hidden).
@@ -1647,6 +1736,12 @@ impl App {
                         }
                         if matches!(what, Reply::Screenshot) {
                             self.toast("Screenshot saved to Pictures\\MediaForm");
+                        }
+                        if let Reply::List(n, plays) = what {
+                            self.list_read(n, plays);
+                        }
+                        if matches!(what, Reply::Copy) {
+                            self.copy_picture(raw_picture(&value));
                         }
                     }
                 }
@@ -1681,16 +1776,17 @@ impl App {
                 let (m, path) = self.state.failure(code, entry_id);
                 self.explain_failure(&m, &path);
                 self.failed = Some(m);
+                self.failed_again = false;
                 relayout = true;
             }
         }
-        // Files without a picture, failures and messages need the interface before any first frame.
+        // The interface's device is made as soon as a file has loaded, while its first frame is being prepared: that
+        // costs the frame nothing and brings the controls about 40 ms sooner than waiting for it (DEC-068). Failures
+        // and messages need it before that.
         if !self.gfx.has_renderer()
             && (self.failed.is_some()
                 || self.ix.toast.is_some()
-                || self.state.phase == Phase::Ended
-                || (self.state.kind == MediaKind::Audio
-                    && matches!(self.state.phase, Phase::Playing | Phase::Paused)))
+                || matches!(self.state.phase, Phase::Playing | Phase::Paused | Phase::Ended))
         {
             self.ensure_renderer();
         }
@@ -1869,7 +1965,9 @@ impl App {
         }
         match cmd {
             Cmd::TogglePause => {
-                if self.state.queue_finished() {
+                if self.failed.is_some() && self.failed_again {
+                    self.run(Cmd::Retry);
+                } else if self.state.queue_finished() {
                     // The queue of several played to its end: it starts again from its first item (DEC-063).
                     self.leave_current();
                     if let Some(p) = self.player.as_mut() {
@@ -2027,6 +2125,34 @@ impl App {
                         let id = p.command(&["screenshot", "video"]);
                         self.pending_replies.push((id, Reply::Screenshot));
                     }
+                }
+            }
+            Cmd::CopyPicture => {
+                if let Some(path) = self.photo.as_ref().map(|v| v.path().to_string()) {
+                    // The photo itself in all its pixels, not the picture made for this window.
+                    self.ask(move || {
+                        let p = crate::photos::decode_whole(&path);
+                        Some(Answer::Copied(p.map(|p| crate::platform::dib(p.w, p.h, &p.bgra))))
+                    });
+                } else if self.picture_shown() {
+                    if let Some(p) = self.player.as_mut() {
+                        let id = p.command(&["screenshot-raw", "video", "bgra"]);
+                        self.pending_replies.push((id, Reply::Copy));
+                    }
+                } else if let Some(c) = self.cover.as_ref().filter(|_| self.has_media()) {
+                    let c = views::Cover {
+                        w: c.w,
+                        h: c.h,
+                        bgra: c.bgra.clone(),
+                    };
+                    self.copy_picture(Some(c));
+                }
+            }
+            Cmd::Retry => {
+                let entry = self.state.error.map(|(_, id)| id);
+                let at = self.state.queue.iter().position(|e| Some(e.id) == entry);
+                if let (Some(i), Some(p)) = (at, self.player.as_mut()) {
+                    p.play_index(i);
                 }
             }
             Cmd::CycleSub | Cmd::CycleAudio => self.cycle_track(cmd == Cmd::CycleSub),
@@ -2472,6 +2598,9 @@ impl App {
                     Row::item("Take screenshot", Action::Screenshot)
                         .detail("Ctrl+S")
                         .enabled(self.picture_shown()),
+                    Row::item("Copy picture", Action::CopyPicture)
+                        .detail("Ctrl+C")
+                        .enabled(self.picture_shown() || self.cover.is_some()),
                     Row::item("Show in folder", Action::ShowInFolder)
                         .enabled(!st.path.is_empty() && !st.path.contains("://")),
                     Row::item("Settings", Action::Settings).detail("Ctrl+,"),
@@ -2576,6 +2705,7 @@ impl App {
             Action::Queue => self.toggle_sheet(SheetKind::Queue),
             Action::OnTop => self.run(Cmd::ToggleOnTop),
             Action::Screenshot => self.run(Cmd::Screenshot),
+            Action::CopyPicture => self.run(Cmd::CopyPicture),
             Action::ShowInFolder => crate::platform::show_in_folder(&self.state.path),
             Action::OpenFile => self.run(Cmd::Open { folder: false }),
             Action::OpenFolder => self.run(Cmd::Open { folder: true }),
@@ -2927,13 +3057,18 @@ impl App {
 
     // ───────────────────────── opening files ─────────────────────────
 
-    /// Opens files and folders. A folder of photos opens in the photo view, and the engine queues only a folder's videos
-    /// and music, so a path that may be a folder is looked into first, off the UI thread (`Answer::Opened`). Adding to
-    /// the queue meanwhile waits behind it, in order; anything that replaces it goes ahead, so a folder on a share that
-    /// does not answer holds up nothing.
-    fn open(&mut self, files: Vec<String>, mode: OpenMode) {
+    /// Opens files and folders. A folder opens as the videos and music of its whole tree, or as its photos when it holds
+    /// nothing else (`filetypes::expand`), and a shortcut as what it points to; so a path that may be either is looked
+    /// into first, off the UI thread (`Answer::Opened`). Adding to the queue meanwhile waits behind it, in order;
+    /// anything that replaces it goes ahead, so a folder on a share that does not answer holds up nothing.
+    fn open(&mut self, mut files: Vec<String>, mode: OpenMode) {
         if files.is_empty() {
             return;
+        }
+        // Several become exactly that set, in natural order of path (plans/01-engine.md §7.1); what a folder among them
+        // holds keeps its own order (a film before its extras).
+        if files.len() > 1 {
+            mf_core::natural::sort_unique(&mut files);
         }
         // A subtitle file joins the video that plays; it replaces nothing.
         let subtitle = files.len() == 1 && crate::platform::is_subtitle(&files[0]);
@@ -2948,12 +3083,15 @@ impl App {
     }
 
     fn next_open(&mut self) {
-        while self.open_asking.is_none() {
+        // The engine reads a long queue's list beside its other commands: an open sent meanwhile would get the list's
+        // files added to it. It is a matter of milliseconds, and its answer comes back here.
+        let reading = |r: &[(u64, Reply)]| r.iter().any(|(_, what)| matches!(what, Reply::List(..)));
+        while self.open_asking.is_none() && !reading(&self.pending_replies) {
             let Some((files, mode)) = self.open_waiting.pop_front() else {
                 return;
             };
             if !files.iter().any(|f| mf_core::filetypes::may_be_folder(f)) {
-                self.open_now(files, mode);
+                self.open_now(files.into(), mode);
                 continue;
             }
             self.open_asks += 1;
@@ -2964,20 +3102,14 @@ impl App {
                 self.set_spinner(true);
             }
             self.ask(move || {
-                Some(Answer::Opened(
-                    id,
-                    mf_core::filetypes::expand_photo_folders(files),
-                    mode,
-                ))
+                let files = crate::platform::follow_shortcuts(files);
+                Some(Answer::Opened(id, mf_core::filetypes::expand(files), mode))
             });
         }
     }
 
-    fn open_now(&mut self, mut files: Vec<String>, mode: OpenMode) {
-        // Several files become exactly that set, in natural order of path (plans/01-engine.md §7.1).
-        if files.len() > 1 {
-            mf_core::natural::sort_unique(&mut files);
-        }
+    fn open_now(&mut self, mut open: Opening, mode: OpenMode) {
+        let files = &mut open.files;
         // A subtitle file dropped on a playing video is added as a track (plans/01-engine.md §7.1).
         if files.len() == 1 && self.state.vid.is_some() && crate::platform::is_subtitle(&files[0]) {
             if let Some(p) = self.player.as_mut() {
@@ -2988,14 +3120,15 @@ impl App {
         }
         // Photos go to the photo view (plans/05-photos.md); media leaves it.
         if files.iter().all(|f| mf_core::filetypes::is_photo(f)) {
-            self.open_photos(files, None);
+            self.open_photos(open.files, None);
             return;
         }
         // A set of media and photos together plays the media; the photos would stop it (the engine holds a picture
         // for good).
         files.retain(|f| !mf_core::filetypes::is_photo(f));
+        open.chosen.retain(|f| !mf_core::filetypes::is_photo(f));
         self.leave_photos();
-        for f in &files {
+        for f in &open.chosen {
             self.user_opened.insert(f.to_lowercase());
         }
         // Anything opened after start-up ends the chance of a hand-over joining the first launch, and ends a burst:
@@ -3005,12 +3138,35 @@ impl App {
         if mode == OpenMode::Replace {
             self.leave_current();
         }
+        self.lists += 1;
+        let list = self.list_file(self.lists);
         match self.player.as_mut() {
-            Some(p) => p.open(&files, mode),
-            None => self.pending_open = files,
+            Some(p) => {
+                let id = play(p, &open, mode, &list);
+                let plays = open.from_folder() && mode == OpenMode::Replace;
+                self.pending_replies
+                    .extend(id.map(|id| (id, Reply::List(self.lists, plays))));
+            }
+            None => self.pending_open = open,
         }
         self.loadfile_at = Some(Instant::now());
         self.relayout();
+    }
+
+    /// Where a long queue is written for the engine to read (`play`): a file for each open, there for a moment.
+    fn list_file(&self, n: u32) -> std::path::PathBuf {
+        self.paths
+            .local
+            .join(format!("queue-{}-{n}.m3u8", std::process::id()))
+    }
+
+    /// The engine has read the list (or could not): it goes, the folder plays, and an open that waited for it follows.
+    fn list_read(&mut self, n: u32, plays: bool) {
+        let _ = std::fs::remove_file(self.list_file(n));
+        if let Some(p) = self.player.as_mut().filter(|_| plays) {
+            p.set_pause(false);
+        }
+        self.next_open();
     }
 
     /// Runs `f` on a worker thread; what it learns comes back through `TASK_DONE` 5 (`take_answers`).
@@ -3026,19 +3182,23 @@ impl App {
         });
     }
 
-    /// Asks the file system why `path` failed (`errors::refine`). The engine's sentence shows at once and the better one
+    /// Asks the file system why `path` failed (`errors::explain`). The engine's sentence shows at once and the better one
     /// replaces it while it is still shown.
     fn explain_failure(&self, message: &str, path: &str) {
         let (engine, path) = (message.to_string(), path.to_string());
-        if path.is_empty() || path.contains("://") {
-            return;
-        }
         self.ask(move || {
-            let better = mf_core::errors::refine(engine.clone(), &path);
-            (better != engine).then(|| {
-                mf_core::log::warn(&better);
-                Answer::Failure(engine, better)
-            })
+            let (better, again) = mf_core::errors::explain(&path)?;
+            mf_core::log::warn(&better);
+            Some(Answer::Failure(engine, better, again))
+        });
+    }
+
+    /// Puts a picture on the clipboard, made ready off the UI thread (`Answer::Copied`).
+    fn copy_picture(&self, picture: Option<views::Cover>) {
+        self.ask(move || {
+            Some(Answer::Copied(
+                picture.map(|p| crate::platform::dib(p.w, p.h, &p.bgra)),
+            ))
         });
     }
 
@@ -3046,9 +3206,10 @@ impl App {
         let answers = std::mem::take(&mut *self.answers.lock().unwrap_or_else(|e| e.into_inner()));
         for a in answers {
             match a {
-                Answer::Failure(engine, better) => {
+                Answer::Failure(engine, better, again) => {
                     if self.failed.as_deref() == Some(engine.as_str()) {
                         self.failed = Some(better.clone());
+                        self.failed_again = again;
                     }
                     if let Some(t) = self.ix.toast.as_mut().filter(|t| t.text == engine) {
                         t.text = better;
@@ -3078,6 +3239,21 @@ impl App {
                     self.photo_requests();
                     self.compute_title();
                     self.relayout();
+                }
+                Answer::Copied(picture) => {
+                    let done = picture.is_some_and(|dib| {
+                        // Off-screen test instances leave the owner's clipboard alone, as they do the recent files.
+                        if self.offscreen {
+                            std::fs::write(self.paths.data.join("clipboard.dib"), dib).is_ok()
+                        } else {
+                            crate::platform::copy_dib(self.hwnd, &dib)
+                        }
+                    });
+                    self.toast(if done {
+                        "Picture copied"
+                    } else {
+                        "The picture could not be copied"
+                    });
                 }
             }
         }
@@ -3123,7 +3299,7 @@ impl App {
                     p.command(&["stop"]);
                 }
             }
-            self.pending_open.clear();
+            self.pending_open = Opening::default();
             self.loadfile_at = None;
             self.cover = None;
             self.set_spinner(false);
@@ -3465,17 +3641,16 @@ impl App {
     }
 
     /// Takes hand-overs (plans/03-platform-release.md §1). A double-click in Explorer (the file is the only item
-    /// selected) always opens at once and replaces what plays, however soon after another open (DEC-054). Launches
-    /// of a multi-selection, and launches whose origin is not known, are grouped by time: a new set opens at once;
-    /// launches that started within 1.5 s of the burst's first belong to the same selection and are folded into it
-    /// once 250 ms pass without another, so the queue becomes exactly the selection. The times are when the launches
-    /// started (their processes' creation times), not when their messages arrived, and a gap between two launches
-    /// does not end a burst: a launch held up on a busy PC, a stalled process creation or a moment when this window
-    /// was busy no longer splits a selection (DEC-043). Explorer is asked only about a launch that time would
-    /// gather into a set, and not about one that follows the set's last launch within 300 ms once the set's origin
-    /// is known (the rest of a selection arriving).
+    /// selected) always opens at once and replaces what plays, however soon after another open (DEC-054). Launches of a
+    /// multi-selection, and launches whose origin is not known, are grouped by time: a new set opens at once; launches
+    /// that started within 1.5 s of the burst's first, or 1 s of its last, belong to the same selection and are folded
+    /// into it once 250 ms pass without another, so the queue becomes exactly the selection. The times are when the
+    /// launches started (their processes' creation times), not when their messages arrived, and a gap between two
+    /// launches does not end a burst: a launch held up on a busy PC, a stalled process creation or a moment when this
+    /// window was busy no longer splits a selection (DEC-043). Explorer is asked only about a launch that time would
+    /// gather into a set, and not about one that follows the set's last launch within 300 ms once the set's origin is
+    /// known (the rest of a selection arriving).
     fn take_forwarded(&mut self) {
-        const TICKS_PER_MS: u64 = 10_000;
         for f in crate::instance::take() {
             if f.paths.is_empty() {
                 self.bring_to_front();
@@ -3491,7 +3666,7 @@ impl App {
             // Membership is the 1.5 s from the burst's first launch; the 250 ms of quiet only decide when the set is
             // folded in (the timer). A stalled process creation (0.4 s in a clean clone) delays every launch after
             // it, so a gap between launches does not end a selection (DEC-043).
-            let in_burst = self.burst_started.map(|t| since(t) < 1500).unwrap_or(false);
+            let in_burst = joins_set(self.burst_started, self.burst_last, launched);
             let joins_own_launch = !self.own_files.is_empty() && since(self.created_ticks) < 1500;
             if in_burst || joins_own_launch {
                 let chained = self.burst_checked && self.burst_last.is_some_and(|t| since(t) < 300);
@@ -3515,7 +3690,8 @@ impl App {
                     continue;
                 }
                 self.burst_checked = true;
-                self.burst_last = Some(launched);
+                // Hand-overs do not arrive in the order of their launches.
+                self.burst_last = self.burst_last.max(Some(launched));
             }
             if self.paths.dev.is_some() {
                 // Development instances: how each hand-over was grouped, to tell a slow launch from a busy window.
@@ -3933,31 +4109,8 @@ impl App {
 
     /// Keeps the cover the engine returned (a map with `w`, `h`, `stride` and `data`) and hides the engine's picture.
     fn take_cover(&mut self, value: &Node) {
-        let Node::Map(entries) = value else { return };
-        let get = |k: &str| entries.iter().find(|(n, _)| n == k).map(|(_, v)| v);
-        let num = |k: &str| match get(k) {
-            Some(Node::Int64(i)) => *i as usize,
-            _ => 0,
-        };
-        let (w, h, stride) = (num("w"), num("h"), num("stride"));
-        let Some(Node::ByteArray(data)) = get("data") else {
-            return;
-        };
-        if w == 0 || h == 0 || stride < w * 4 || data.len() < stride * h {
-            return;
-        }
-        let mut bgra = Vec::with_capacity(w * h * 4);
-        for row in 0..h {
-            bgra.extend_from_slice(&data[row * stride..row * stride + w * 4]);
-        }
-        for a in bgra.iter_mut().skip(3).step_by(4) {
-            *a = 255;
-        }
-        self.cover = Some(views::Cover {
-            w: w as u32,
-            h: h as u32,
-            bgra,
-        });
+        let Some(cover) = raw_picture(value) else { return };
+        self.cover = Some(cover);
         self.video.set_hidden(true);
         self.layers.art_bg.dirty = true;
         self.layers.art.dirty = true;
@@ -4160,6 +4313,7 @@ impl App {
                 self.mark_bottom();
             }
             Id::OpenFile | Id::OpenAnother => self.run(Cmd::Open { folder: false }),
+            Id::Retry => self.run(Cmd::Retry),
             Id::Recent(i) => {
                 if let Some(p) = self.settings.recent.get(i as usize).cloned() {
                     if std::path::Path::new(&p).exists() {
@@ -4453,6 +4607,7 @@ impl App {
                 _ if letter(b'M') => Cmd::ToggleMini,
                 _ if letter(b'T') => Cmd::ToggleOnTop,
                 _ if letter(b'S') => Cmd::Screenshot,
+                _ if letter(b'C') => Cmd::CopyPicture,
                 _ if letter(b'W') || letter(b'Q') => Cmd::Close,
                 VK_OEM_COMMA => Cmd::Sheet(SheetKind::Settings),
                 _ => return false,
@@ -5500,6 +5655,7 @@ impl App {
             "banner": self.banner.as_ref().map(|b| b.version.clone()),
             "tooltip": self.ix.tooltip.as_ref().map(|t| t.1.clone()),
             "failed": self.failed,
+            "retry": self.failed.is_some() && self.failed_again,
             "video_frames_presented": self.video.frames(),
             "video_recoveries": self.video.recoveries().0,
             "video_frames_since_recovery": self.video.recoveries().1,
@@ -5894,14 +6050,16 @@ pub fn run(args: Args) -> i32 {
         settings_base: settings.clone(),
         settings,
         settings_dirty: false,
-        pending_open: Vec::new(),
+        pending_open: Opening::default(),
         open_waiting: VecDeque::new(),
         open_asking: None,
         open_asks: 0,
         answers: Arc::new(Mutex::new(Vec::new())),
+        lists: 0,
         photo_gen: 0,
         user_opened: args.0.iter().map(|f| f.to_lowercase()).collect(),
         failed: None,
+        failed_again: false,
         update_dot: false,
         banner: None,
         update_later: None,
@@ -5970,7 +6128,7 @@ pub fn run(args: Args) -> i32 {
         app.loadfile_at = Some(Instant::now());
         app.own_files = args.0.clone();
     } else if args.1 {
-        app.pending_open = args.0.clone();
+        app.pending_open = args.0.clone().into();
     }
     app.state.volume = app.settings.volume;
     app.state.muted = app.settings.muted;
@@ -6052,4 +6210,44 @@ pub fn run(args: Args) -> i32 {
     }
     APP.with(|c| c.borrow_mut().take());
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_selection_is_one_set() {
+        // How many sets the launches make, taken as `take_forwarded` takes them, in the order they arrived.
+        let sets = |launches: &[u64]| {
+            let (mut first, mut last, mut sets) = (Some(0), Some(0), 1);
+            for t in launches.iter().map(|ms| ms * TICKS_PER_MS) {
+                if joins_set(first, last, t) {
+                    last = last.max(Some(t));
+                } else {
+                    (first, last, sets) = (Some(t), Some(t), sets + 1);
+                }
+            }
+            sets
+        };
+        // Two selections of twenty as they were launched and arrived on a busy PC (ms after the first). Each made
+        // several queues of a few files, the last of which played.
+        assert_eq!(
+            sets(&[
+                416, 775, 946, 1144, 1380, 1573, 2244, 1973, 2431, 2892, 2665, 3133, 3342, 3600, 3910, 4142,
+                4357, 4551, 4782
+            ]),
+            1
+        );
+        assert_eq!(
+            sets(&[
+                649, 907, 1244, 1669, 2302, 1964, 2559, 2794, 3035, 3371, 3875, 4098, 4436, 4861, 5187, 5537,
+                6293, 5838, 6624
+            ]),
+            1
+        );
+        // A quiet PC: nineteen within half a second, and one held up. Then a new open, after a pause.
+        assert_eq!(sets(&[15, 31, 44, 60, 480, 1400]), 1);
+        assert_eq!(sets(&[15, 31, 2600]), 2);
+    }
 }

@@ -10,7 +10,7 @@ demos and looks, and the robustness rows that need hands. M9 (photos, the owner'
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
 in the scoreboard (2026-12-11-M9-922331e), it shipped in v0.1.0.5, and the registration test (G9.6) and the looks
 (G9.7) wait for the owner.
-**Updated:** 2026-12-17
+**Updated:** 2026-12-21
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
@@ -27,7 +27,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 70 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064; 68-69: folders and screenshots, DEC-065; 70: a share that does not answer, DEC-066); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 77 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064; 68-69: folders and screenshots, DEC-065; 70: a share that does not answer, DEC-066; 71-77: folders, shortcuts, unfinished downloads, the clipboard, large queues, a slow selection and GIFs, DEC-068); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -142,6 +142,18 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   uninstall entry, Start-menu shortcut and file-type registration are the same afterwards. G7.1 10/10 at f938d87 with
   0.1.0.12 installed (scoreboard/2026-12-17-update-drill-f938d87); this is also the first drill run of the update route
   of DEC-066.
+- **What real use showed** (DEC-068, the owner's request of 2026-12-21: more optimisations, ideas and bug fixes), committed,
+  not released. From the installed copy's own log, each reproduced first: one file no longer queues the folders beside
+  it (playback ran on into them); an opened folder queues its whole tree, and a very large queue goes to the engine as
+  one list (6,001 files: about a second, not all in after 50 s before); an animated GIF no longer brings the folder's
+  pictures along; a failure says when a file is still downloading and offers Try again; a folder is no longer called
+  empty or in use; a large Explorer selection stays one queue on a busy PC. New: Ctrl+C copies the frame, cover or
+  photo, and dropped shortcuts are followed. The log is quiet while all is well. Cases 71, 73 to 77 fail on v0.1.0.12 and
+  pass after; 72 (a season goes on where it was left) passes on both. The 69 cases without a time in them pass. The PC
+  was 55 to 70 % busy with other work, so the timed ones are to be run again when it is quiet: 32 (B10) missed its
+  limit with v0.1.0.12 as well; 52, 53 and 56 passed once and then 53 and 56 were too slow; 39 and 76 still split a
+  selection when Windows held a launch up for more than a second (76: 3 of 3 against 0 of 3 for v0.1.0.12, alternating).
+  Not checked by hand: pasting a copied picture.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.

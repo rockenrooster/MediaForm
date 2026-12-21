@@ -1,0 +1,16 @@
+{ "launch": {"args": ["{corpus}/ui/subfolders/a.mp3"]}, "steps": [
+  {"wait": {"phase": "Playing", "kind": "Audio"}, "timeout": 8000},
+  {"sleep": 300},
+  {"expect": {"queue": 1, "queue_items.0": "a.mp3"}},
+  {"wait": {"phase": "Ended"}, "timeout": 8000},
+  {"sleep": 500},
+  {"expect": {"phase": "Ended", "title": "a", "failed": null, "toast": null}},
+  {"drop": ["{corpus}/ui/subfolders"]},
+  {"wait": {"phase": "Playing", "queue": 3, "queue_items.0": "a.mp3", "queue_items.1": "b.mp3", "queue_items.2": "c.mp3"}, "timeout": 8000},
+  {"drop": ["{corpus}/ui/subfolders/Empty"]},
+  {"wait": {"failed": "“Empty” holds nothing MediaForm can play.", "retry": false}, "timeout": 5000},
+  {"drop": ["{corpus}/ui/subfolders/Pictures"]},
+  {"wait": {"photo.count": 1, "photo.name": "c.jpg"}, "timeout": 5000},
+  {"drop": ["{corpus}/ui/first song.lnk"]},
+  {"wait": {"photo": null, "phase": "Playing", "title": "01 first"}, "timeout": 8000}
+] }

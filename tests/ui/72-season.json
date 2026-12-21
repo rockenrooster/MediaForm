@@ -1,0 +1,11 @@
+{ "launch": {"args": ["{corpus}/ui/season"]}, "steps": [
+  {"wait": {"phase": "Playing", "queue": 2, "title": "episode 1"}, "timeout": 8000},
+  {"key": "N"},
+  {"wait": {"phase": "Playing", "title": "episode 2"}, "timeout": 5000},
+  {"key": "3"},
+  {"wait": {"position": {"min": 179}}, "timeout": 5000},
+  {"drop": ["{corpus}/ui/album"]},
+  {"wait": {"phase": "Playing", "title": "01 first"}, "timeout": 8000},
+  {"drop": ["{corpus}/ui/season"]},
+  {"wait": {"phase": "Playing", "queue": 2, "title": "episode 2", "position": {"min": 175}}, "timeout": 8000}
+] }

@@ -296,7 +296,7 @@ impl PlayerState {
             }
         } else if !self.loaded {
             Phase::Loading
-        } else if self.eof && self.paused_or_ended() {
+        } else if self.eof {
             Phase::Ended
         } else if self.paused {
             Phase::Paused
@@ -305,11 +305,13 @@ impl PlayerState {
         };
     }
 
-    fn paused_or_ended(&self) -> bool {
-        true
-    }
-
     fn recompute_kind(&mut self) {
+        // The engine reports a file's tracks before it has chosen among them, and an empty list between files. Neither
+        // says "sound only": taken for it, every video began as a song (its layout, and the interface's device made
+        // while the first frame was being prepared). What was known before stays until a track is chosen.
+        if !self.tracks.iter().any(|t| t.selected) {
+            return;
+        }
         let video = self.tracks.iter().find(|t| t.kind == "video" && t.selected);
         self.kind = match video {
             Some(t) if t.image && !t.albumart => MediaKind::Image,
@@ -658,6 +660,32 @@ mod tests {
         reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(true)));
         assert_eq!(s.phase, Phase::Failed);
         assert_eq!(s.error, Some((-13, 1)));
+    }
+
+    #[test]
+    fn a_video_is_not_taken_for_sound_while_its_tracks_are_being_chosen() {
+        let tracks = |of: &[(&str, bool)]| {
+            let list = of.iter().map(|(kind, selected)| {
+                Node::Map(vec![
+                    ("type".into(), Node::str(*kind)),
+                    ("selected".into(), Node::Flag(*selected)),
+                ])
+            });
+            prop(Prop::TrackList, Node::Array(list.collect()))
+        };
+        let mut s = PlayerState::new();
+        // The empty list at the start, then the tracks before one is chosen: neither makes it a song.
+        for before in [&[][..], &[("video", false), ("audio", false)]] {
+            reduce(&mut s, &tracks(before));
+            assert_eq!(s.kind, MediaKind::Video, "{before:?}");
+        }
+        reduce(&mut s, &tracks(&[("video", true), ("audio", true)]));
+        assert_eq!(s.kind, MediaKind::Video);
+        // A song is known by its chosen track, and stays one through the empty list before the next song.
+        for song in [&[("audio", true)][..], &[], &[("audio", false)]] {
+            reduce(&mut s, &tracks(song));
+            assert_eq!(s.kind, MediaKind::Audio, "{song:?}");
+        }
     }
 
     #[test]
