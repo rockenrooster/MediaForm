@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.13 - 2026-12-21
+
 - Opening a file no longer queues the folders beside it. After the last file, playback ran on into them, or ended with a message such as "“Extras” is empty" instead of the Replay button.
 - Opening a folder queues the videos and music of all its sub-folders at once, each folder's own files first. Hidden folders, such as a drive's recycle bin, stay out. Folders that hold only photos open in the photo viewer, sub-folders included.
 - An animated GIF opens alone. It brought the photos of its folder into the queue, and playback stayed on the first of them.
