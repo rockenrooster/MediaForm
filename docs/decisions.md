@@ -908,3 +908,21 @@ and bug fixes, and faster tests along with it. Each finding was reproduced on v0
   unless an installer is replacing the program: then it is put at the top of the recent files.
 
 Not checked: a real shutdown, a real installer run and a power cut; the messages and a killed process stand in for them.
+
+*The window*
+
+- *Full screen and the mini player, one straight to the other* (case 86, a unit test). The new mode read the window's style
+  and placement before the old one had been undone, so the way back led to a frameless window of the monitor's size, or of
+  the mini player's. The normal window is now read once, when it is left, and restored once. The unit test does it with a
+  real window, normal and maximised, on a desktop of its own where nobody sees it. From the mini player, full screen kept
+  its place above every other window (`HWND_TOP` does not end that; `HWND_NOTOPMOST` does).
+- *The mini player's place and shape* (case 87, a unit test). Its place was used only on the main window's monitor, and it
+  kept the shape of the video it was opened for. One function now gives its rectangle from the last one, the work area of
+  the monitor that one is on, and the picture's shape. The engine tells a picture's width and height one after the other,
+  so the window follows 30 ms after the last change; watched through seven switches and six opens in 120 ms, it changed
+  exactly once for each new shape and not at all otherwise. It never takes the keyboard when it changes by itself.
+- *Another monitor's scale.* Taking the window there sends `WM_DPICHANGED` in the middle of the program's own placement: the
+  new scale is taken, and Windows' suggested rectangle only when the user moves the window.
+- *A photo opened in the mini player* (case 88) leaves it first: its buttons do nothing for a photo.
+
+Not checked: two real monitors, with the same scale or not; the function is tested with made-up ones.

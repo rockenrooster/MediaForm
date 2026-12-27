@@ -1,0 +1,20 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false, "resume": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "topmost": false }, "timeout": 8000 },
+  { "restart": true }, { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 }, { "remember": ["window_rect", "settings.placement"] },
+  { "key": "F" }, { "wait": { "mode": "Fullscreen", "window_rect": { "eq_path": "monitor_rect" } } },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "topmost": true, "window_rect.2": 384, "window_rect.3": 216 } },
+  { "key": "Esc" }, { "wait": { "mode": "Normal", "topmost": false, "window_rect": { "eq_saved": "window_rect" } }, "timeout": 1500, "why": "from full screen to the mini player and back: the normal window as it was" },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "topmost": true, "window_rect.2": 384 } },
+  { "key": "F" }, { "wait": { "mode": "Fullscreen", "topmost": false, "window_rect": { "eq_path": "monitor_rect" } }, "why": "full screen is not above every other window, as the mini player is" },
+  { "key": "F" }, { "wait": { "mode": "Normal", "window_rect": { "eq_saved": "window_rect" } }, "timeout": 1500 },
+  { "key": "Ctrl+T" }, { "wait": { "topmost": true } }, { "key": "Ctrl+M" }, { "wait": { "mode": "Mini" } }, { "key": "F" }, { "wait": { "mode": "Fullscreen", "topmost": true }, "why": "with Always on top it stays there" },
+  { "key": "Ctrl+T" }, { "wait": { "topmost": false } }, { "key": "Esc" }, { "wait": { "mode": "Normal", "topmost": false } },
+  { "nc": "max" }, { "wait": { "maximized": true, "window_rect": { "eq_path": "monitor_rect" } } },
+  { "key": "F" }, { "wait": { "mode": "Fullscreen" } }, { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "window_rect.2": 384 } }, { "key": "Esc" },
+  { "wait": { "mode": "Normal", "maximized": true, "window_rect": { "eq_path": "monitor_rect" } }, "timeout": 1500, "why": "the same for a maximised window" },
+  { "nc": "max" }, { "wait": { "maximized": false, "window_rect": { "eq_saved": "window_rect" } } },
+  { "key": "F" }, { "wait": { "mode": "Fullscreen" } }, { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "window_rect.2": 384 } },
+  { "restart": true }, { "wait": { "phase": "Playing", "settings.placement": { "eq_saved": "settings.placement" } }, "timeout": 8000, "why": "closed there, it saves the normal window's place" },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "window_rect.2": 384 } }, { "key": "F" }, { "wait": { "mode": "Fullscreen" } },
+  { "restart": true }, { "wait": { "phase": "Playing", "settings.placement": { "eq_saved": "settings.placement" } }, "timeout": 8000 }
+] }

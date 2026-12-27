@@ -58,7 +58,8 @@ missing, MediaForm says which and offers its Store page. Animated GIFs play like
 ## Mini player
 
 **Ctrl+M** or the mini-player button: a small window that stays on top. Move it by dragging; double-click or press
-**Esc** to go back.
+**Esc** to go back. It opens where you last left it, on any of your monitors, and takes the shape of each video. A photo
+opens in the normal window.
 
 ## Making MediaForm the default
 

@@ -10,6 +10,11 @@ All notable changes to MediaForm are documented here. Each version's section is 
 - A file opened in the moment the last window closes now opens. Before, nothing happened.
 - An installer that is run while MediaForm is open closes it properly, with your place kept.
 - Removing the film that plays from the queue keeps your place in it.
+- Going straight from full screen to the mini player, or the other way, and then back gives you your window as it was. It came back without a frame, as large as the screen or as small as the mini player.
+- Full screen no longer stays above every other window after the mini player.
+- The mini player opens where you last left it on any monitor; before, only on the one the main window is on.
+- The mini player takes the shape of each video. After an upright clip, the next one played in a tall window with black bars.
+- A photo opened while the mini player shows opens in the normal window. It gave a black mini window with buttons that did nothing.
 
 ## 0.1.0.13 - 2026-12-21
 

@@ -19,7 +19,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual2;
 use windows::Win32::Graphics::Dwm::{
     DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
+    DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
@@ -72,6 +73,11 @@ const Z_TOOLTIP: u32 = 80;
 const Z_DROP: u32 = 90;
 const Z_DROP_TEXT: u32 = 91;
 
+/// The mini player's shape for sound, and while nothing is known of the picture: 16:9.
+const MINI_SHAPE: f32 = 9.0 / 16.0;
+/// Its smallest size.
+const MINI_MIN: (f32, f32) = (240.0, 135.0);
+
 const SPEEDS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 
 struct Layers {
@@ -100,13 +106,6 @@ struct Layers {
     tooltip: Layer,
     drop: Layer,
     drop_text: Layer,
-}
-
-/// Saved state for leaving fullscreen or the mini player.
-struct Saved {
-    style: isize,
-    ex_style: isize,
-    placement: WINDOWPLACEMENT,
 }
 
 /// Something the interface asks the player or the window to do.
@@ -249,7 +248,10 @@ pub struct App {
     controls: Vec<Control>,
     settings_rows: Vec<SettingRow>,
     mode: Mode,
-    saved: Option<Saved>,
+    /// The normal window, from the first special mode until the return to normal, whatever lies between.
+    saved: Option<win::NormalWindow>,
+    /// The picture's shape (height over width) the mini player was last placed for.
+    mini_shape: f32,
     maximized: bool,
     size: (u32, u32),
     title: String,
@@ -1849,6 +1851,11 @@ impl App {
             self.controls = views::layout(&c);
             self.mark_ui();
         }
+        if self.mini_misfits() {
+            // The engine tells the width and the height one after the other: a moment later both are there.
+            // SAFETY: a one-shot timer on our own window.
+            unsafe { SetTimer(Some(self.hwnd), msg::TIMER_FIT_MINI, 30, None) };
+        }
         if let Some(s) = self.smtc.as_mut() {
             s.update(&self.state);
         }
@@ -2429,88 +2436,54 @@ impl App {
         if self.mode == Mode::Mini {
             self.keep_mini_place();
         }
-        // Back to normal first (restoring the saved window), then into the new mode.
-        if let Some(saved) = self.saved.take() {
-            let placement = saved.placement;
-            let (style, ex) = (saved.style, saved.ex_style);
-            self.mode = Mode::Normal;
-            self.update_frame_info();
-            win::defer(move || {
-                // SAFETY: restoring our own window's styles and placement.
-                unsafe {
-                    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
-                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
-                    let _ = SetWindowPlacement(hwnd, &placement);
-                    let _ = SetWindowPos(
-                        hwnd,
-                        None,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER,
-                    );
-                }
-            });
+        let from = std::mem::replace(&mut self.mode, to);
+        if from == Mode::Normal {
+            self.saved = Some(win::NormalWindow::of(hwnd));
         }
-        if to != Mode::Normal {
-            let mut placement = WINDOWPLACEMENT {
-                length: size_of::<WINDOWPLACEMENT>() as u32,
-                ..Default::default()
-            };
-            // SAFETY: reading our own window's state.
-            let (style, ex) = unsafe {
-                let _ = GetWindowPlacement(hwnd, &mut placement);
-                (
-                    GetWindowLongPtrW(hwnd, GWL_STYLE),
-                    GetWindowLongPtrW(hwnd, GWL_EXSTYLE),
+        self.update_frame_info();
+        let corners = if to == Mode::Mini {
+            DWMWCP_ROUND
+        } else {
+            DWMWCP_DEFAULT
+        };
+        win::defer(move || {
+            // SAFETY: an attribute of our own window (ignored on systems without it).
+            let _ = unsafe {
+                DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    &corners as *const _ as *const std::ffi::c_void,
+                    4,
                 )
             };
-            self.saved = Some(Saved {
-                style,
-                ex_style: ex,
-                placement,
-            });
-            self.mode = to;
-            let (mon, work) = win::monitor_rects(hwnd);
-            let r = if to == Mode::Fullscreen {
-                mon
-            } else {
-                self.mini_rect(work)
-            };
-            let new_style = if to == Mode::Fullscreen {
-                (WS_POPUP | WS_VISIBLE).0 as isize
-            } else {
-                (WS_POPUP | WS_VISIBLE | WS_THICKFRAME).0 as isize
-            };
-            let topmost = to == Mode::Mini || self.settings.always_on_top;
-            self.update_frame_info();
-            win::defer(move || {
-                // SAFETY: changing our own window's style and position.
-                unsafe {
-                    SetWindowLongPtrW(hwnd, GWL_STYLE, new_style);
-                    let _ = SetWindowPos(
-                        hwnd,
-                        Some(if topmost { HWND_TOPMOST } else { HWND_TOP }),
-                        r.left,
-                        r.top,
-                        r.right - r.left,
-                        r.bottom - r.top,
-                        SWP_FRAMECHANGED | SWP_NOOWNERZORDER,
-                    );
-                    if to == Mode::Mini {
-                        let pref = DWMWCP_ROUND;
-                        let _ = DwmSetWindowAttribute(
-                            hwnd,
-                            DWMWA_WINDOW_CORNER_PREFERENCE,
-                            &pref as *const _ as *const std::ffi::c_void,
-                            4,
-                        );
-                    }
-                }
-            });
-        } else {
+        });
+        if to == Mode::Normal {
+            if let Some(normal) = self.saved.take() {
+                win::defer(move || normal.restore(hwnd));
+            }
             self.apply_topmost();
+        } else {
+            let (style, r) = if to == Mode::Fullscreen {
+                (WS_POPUP | WS_VISIBLE, win::monitor_rects(hwnd).0)
+            } else {
+                self.mini_shape = self.picture_shape().unwrap_or(MINI_SHAPE);
+                let last = self.settings.mini_placement.map(|p| RECT {
+                    left: p.left,
+                    top: p.top,
+                    right: p.right,
+                    bottom: p.bottom,
+                });
+                (WS_POPUP | WS_VISIBLE | WS_THICKFRAME, self.mini_rect(last))
+            };
+            let after = if to == Mode::Mini || self.settings.always_on_top {
+                HWND_TOPMOST
+            } else if from == Mode::Mini {
+                // Only this ends the mini player's place above every window (`HWND_TOP` leaves it there).
+                HWND_NOTOPMOST
+            } else {
+                HWND_TOP
+            };
+            win::defer(move || win::enter(hwnd, style.0, after, r));
         }
         self.mini_hover = false;
         self.ix.flyout = None;
@@ -2521,9 +2494,7 @@ impl App {
 
     /// The mini player's own place, for the next time it opens.
     fn keep_mini_place(&mut self) {
-        let mut r = RECT::default();
-        // SAFETY: reading our own window's rectangle.
-        let _ = unsafe { GetWindowRect(self.hwnd, &mut r) };
+        let r = self.window_rect();
         self.settings.mini_placement = Some(Placement {
             left: r.left,
             top: r.top,
@@ -2534,34 +2505,66 @@ impl App {
         self.settings_dirty = true;
     }
 
-    fn mini_rect(&self, work: RECT) -> RECT {
-        if let Some(p) = self.settings.mini_placement {
-            let r = RECT {
-                left: p.left,
-                top: p.top,
-                right: p.right,
-                bottom: p.bottom,
-            };
-            let inside =
-                r.left < work.right && r.right > work.left && r.top < work.bottom && r.bottom > work.top;
-            if inside && !self.offscreen {
-                return r;
-            }
+    /// The window's rectangle on the screen; while it is minimised, the one it comes back to.
+    fn window_rect(&self) -> RECT {
+        if self.minimized {
+            return win::placement(self.hwnd).rcNormalPosition;
         }
-        let w = self.px(384.0) as i32;
-        let aspect = if self.state.width > 0 && self.state.height > 0 && self.state.kind == MediaKind::Video {
-            self.state.height as f32 / self.state.width as f32
-        } else {
-            9.0 / 16.0
+        let mut r = RECT::default();
+        // SAFETY: reading our own window's rectangle.
+        let _ = unsafe { GetWindowRect(self.hwnd, &mut r) };
+        r
+    }
+
+    /// The mini player's rectangle for `mini_shape` (`win::mini_rect`): from its place `at`, if that is still on a
+    /// monitor, else in the corner of the monitor this window is on.
+    fn mini_rect(&self, at: Option<RECT>) -> RECT {
+        let there = at.and_then(|r| win::work_area_of(&r).map(|m| (r, m)));
+        let (at, work, dpi) = match there {
+            Some((r, (work, dpi))) => (Some(r), work, win::dev_dpi().unwrap_or(dpi)),
+            None => (None, win::monitor_rects(self.hwnd).1, self.m.dpi),
         };
-        let h = (w as f32 * aspect) as i32;
-        let m = self.px(16.0) as i32;
-        RECT {
-            left: work.right - w - m,
-            top: work.bottom - h - m,
-            right: work.right - m,
-            bottom: work.bottom - m,
+        let m = Metrics::new(dpi);
+        let limits = win::MiniLimits {
+            width: m.px(384.0) as i32,
+            margin: m.px(16.0) as i32,
+            min: (m.px(MINI_MIN.0) as i32, m.px(MINI_MIN.1) as i32),
+        };
+        win::mini_rect(at, work, self.mini_shape, limits)
+    }
+
+    /// The shape (height over width) the mini player should have: the picture's, 16:9 for sound, whose cover is shown
+    /// inside. None while a file is loading: what is known then is still about the file before.
+    fn picture_shape(&self) -> Option<f32> {
+        let st = &self.state;
+        if !st.loaded {
+            None
+        } else if st.kind == MediaKind::Audio {
+            Some(MINI_SHAPE)
+        } else {
+            (st.width > 0 && st.height > 0).then(|| st.height as f32 / st.width as f32)
         }
+    }
+
+    /// The picture has another shape than the mini player.
+    fn mini_misfits(&self) -> bool {
+        self.mode == Mode::Mini
+            && !self.minimized
+            && self
+                .picture_shape()
+                .is_some_and(|s| (s - self.mini_shape).abs() > 0.001)
+    }
+
+    /// Gives the mini player the shape of the picture that plays now. A window whose picture has the shape it had is
+    /// never touched: the user may have placed and sized it.
+    fn fit_mini(&mut self) {
+        if !self.mini_misfits() {
+            return;
+        }
+        self.mini_shape = self.picture_shape().unwrap_or(MINI_SHAPE);
+        let r = self.mini_rect(Some(self.window_rect()));
+        let hwnd = self.hwnd;
+        win::defer(move || win::place(hwnd, r));
     }
 
     // ───────────────────────── flyouts and sheets ─────────────────────────
@@ -3380,6 +3383,10 @@ impl App {
     fn open_photos(&mut self, mut files: Vec<String>, keep: Option<String>) {
         if files.is_empty() {
             return;
+        }
+        // The mini player is for media: its buttons do nothing for a photo.
+        if self.mode == Mode::Mini {
+            self.set_mode(Mode::Normal);
         }
         mf_core::natural::sort_unique(&mut files);
         let list = files.clone();
@@ -4923,6 +4930,15 @@ impl App {
                 if let Ok(f) = Fonts::new(&self.gfx, &self.m) {
                     self.fonts = f;
                 }
+                self.update_frame_info();
+                if win::is_placing() {
+                    // Full screen, the mini player or the way back put the window onto a monitor with another scale: it
+                    // has the size it should have there, and only what is drawn in it is laid out anew.
+                    self.place_layers();
+                    self.relayout();
+                    self.flush();
+                    return Some(LRESULT(0));
+                }
                 // SAFETY: lParam points at the suggested rectangle for this message.
                 let r = unsafe { *(lp.0 as *const RECT) };
                 let hwnd = self.hwnd;
@@ -4940,14 +4956,13 @@ impl App {
                         )
                     };
                 });
-                self.update_frame_info();
                 Some(LRESULT(0))
             }
             WM_GETMINMAXINFO => {
                 // SAFETY: lParam points at the structure for this message.
                 let mmi = unsafe { &mut *(lp.0 as *mut MINMAXINFO) };
                 let (mw, mh) = if self.mode == Mode::Mini {
-                    (240.0, 135.0)
+                    MINI_MIN
                 } else {
                     (480.0, 270.0)
                 };
@@ -4968,12 +4983,7 @@ impl App {
                 // Keep the picture's aspect while resizing the mini player.
                 // SAFETY: lParam points at the drag rectangle for this message.
                 let r = unsafe { &mut *(lp.0 as *mut RECT) };
-                let aspect = if self.state.width > 0 && self.state.height > 0 {
-                    self.state.height as f32 / self.state.width as f32
-                } else {
-                    9.0 / 16.0
-                };
-                win::keep_aspect(r, wp.0 as u32, aspect);
+                win::keep_aspect(r, wp.0 as u32, self.mini_shape);
                 Some(LRESULT(1))
             }
             WM_PAINT => {
@@ -5399,6 +5409,11 @@ impl App {
                 self.show_photo();
             }
             msg::TIMER_SLIDESHOW => self.slideshow_tick(),
+            msg::TIMER_FIT_MINI => {
+                // SAFETY: stopping our own one-shot timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_FIT_MINI) };
+                self.fit_mini();
+            }
             msg::TIMER_PHOTO_STEP => {
                 // SAFETY: stopping our own one-shot timer.
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_PHOTO_STEP) };
@@ -6148,6 +6163,7 @@ pub fn run(args: Args) -> i32 {
         settings_rows: Vec::new(),
         mode: Mode::Normal,
         saved: None,
+        mini_shape: MINI_SHAPE,
         maximized: false,
         size,
         title: String::new(),

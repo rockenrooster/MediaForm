@@ -1,0 +1,12 @@
+{ "launch": { "args": ["{corpus}/ui/portrait.mp4"], "settings": { "queue_folder": false, "resume": false } }, "steps": [
+  { "key": "Ctrl+M", "why": "before the first file's size is known" },
+  { "wait": { "phase": "Playing", "mode": "Mini", "window_rect.2": 384, "window_rect.3": 683 }, "timeout": 8000 },
+  { "drop": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, { "wait": { "phase": "Playing", "title": "perf-1080p30-h264", "window_rect.2": 384, "window_rect.3": 216 }, "timeout": 5000, "why": "the window takes the shape of the next picture" },
+  { "remember": ["window_rect"] },
+  { "drop": ["{corpus}/ui/portrait.mp4"] }, { "wait": { "phase": "Playing", "title": "portrait", "window_rect.3": 683 }, "timeout": 5000 },
+  { "drop": ["{corpus}/tracks/cover.mp3"] }, { "wait": { "phase": "Playing", "kind": "Audio", "cover": { "not": null }, "window_rect": { "eq_saved": "window_rect" } }, "timeout": 5000, "why": "16:9 for sound, whatever its cover; the corner by the screen's corner has not moved" },
+  { "size": [480, 270] }, { "wait": { "client.0": 480 } }, { "remember": ["window_rect"] },
+  { "drop": ["{corpus}/ui/white.mp4"] }, { "wait": { "phase": "Playing", "title": "white" }, "timeout": 5000 }, { "sleep": 500 },
+  { "expect": { "window_rect": { "eq_saved": "window_rect" } }, "why": "a picture of the same shape does not touch the window the user sized" },
+  { "key": "Esc" }, { "wait": { "mode": "Normal" } }, { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "window_rect.2": 480, "window_rect.3": 270 }, "why": "it opens again where it was" }
+] }

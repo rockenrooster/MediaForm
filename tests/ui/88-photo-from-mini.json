@@ -1,0 +1,11 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 }, { "remember": ["window_rect"] },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "window_rect.2": 384 } },
+  { "drop": ["{corpus}/photos/browse-jpeg/IMG_0010.jpg"] },
+  { "wait": { "photo.name": "IMG_0010.jpg", "photo.shown_quality": "full", "mode": "Normal", "topmost": false, "window_rect": { "eq_saved": "window_rect" } }, "timeout": 5000, "why": "the mini player's buttons do nothing for a photo: it shows in the normal window" },
+  { "wait": { "controls.next.enabled": true, "controls.miniback": null } }, { "shot": "photo" },
+  { "drop": ["{corpus}/video/h264.mp4"] }, { "wait": { "photo": null, "phase": "Playing", "mode": "Normal" }, "timeout": 5000 },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini" } }, { "sleep": 1600 },
+  { "burst": ["{corpus}/photos/browse-jpeg/IMG_0001.jpg", "{corpus}/photos/browse-jpeg/IMG_0003.jpg"] },
+  { "wait": { "photo.count": 2, "mode": "Normal" }, "timeout": 5000, "why": "the same for a selection handed over" }
+] }

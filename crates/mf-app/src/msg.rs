@@ -48,3 +48,5 @@ pub const TIMER_PHOTO_STEP: usize = 14;
 pub const TIMER_PHOTO_ZOOM: usize = 15;
 /// The slideshow's next photo.
 pub const TIMER_SLIDESHOW: usize = 16;
+/// One-shot: the picture's shape changed in the mini player (`fit_mini`).
+pub const TIMER_FIT_MINI: usize = 17;
