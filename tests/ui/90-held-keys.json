@@ -1,0 +1,19 @@
+{ "launch": { "args": ["{corpus}/ui/three-subs.mkv", "{corpus}/ui/white.mp4", "{corpus}/video/h264.mp4"], "settings": { "subs_automatic": false, "volume": 50 } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "queue": 3, "queue_pos": 0, "sid": null }, "timeout": 8000 },
+  { "hold": "Space", "ms": 200, "rate": 4, "why": "held long enough for one repeat, which would undo the first press" }, { "sleep": 200 }, { "expect": { "paused": true } },
+  { "hold": "K", "ms": 200, "rate": 4 }, { "sleep": 200 }, { "expect": { "paused": false } },
+  { "hold": "M", "ms": 200, "rate": 4 }, { "sleep": 200 }, { "expect": { "muted": true } }, { "key": "M" }, { "wait": { "muted": false } },
+  { "hold": "F", "ms": 200, "rate": 4 }, { "sleep": 200 }, { "expect": { "mode": "Fullscreen" } }, { "hold": "F11", "ms": 200, "rate": 4 }, { "sleep": 200 }, { "expect": { "mode": "Normal" } },
+  { "hold": "V", "ms": 200, "rate": 4 }, { "sleep": 200 }, { "expect": { "sid": 1 } }, { "hold": "C", "ms": 200, "rate": 4 }, { "sleep": 200 }, { "expect": { "sid": null } },
+  { "hold": "Q", "ms": 200, "rate": 4 }, { "sleep": 100 }, { "expect": { "sheet": "Queue" } }, { "key": "Esc" }, { "wait": { "sheet": null } },
+  { "hold": "Ctrl+T", "ms": 200, "rate": 4 }, { "sleep": 100 }, { "expect": { "on_top": true } }, { "hold": "Ctrl+M", "ms": 200, "rate": 4 }, { "sleep": 200 }, { "expect": { "mode": "Mini" } }, { "key": "Esc" }, { "wait": { "mode": "Normal" } },
+  { "click": "more" }, { "wait": { "flyout": "More/Main" } }, { "click-row": "Loop" }, { "wait": { "flyout": "More/Loop" } }, { "hold": "Esc", "ms": 200, "rate": 4 }, { "sleep": 100 }, { "expect": { "flyout": "More/Main" } }, { "key": "Esc" }, { "wait": { "flyout": null } },
+  { "hold": "N", "ms": 200, "rate": 4 }, { "sleep": 300 }, { "expect": { "queue_pos": 1 } }, { "hold": "PageDown", "ms": 200, "rate": 4 }, { "wait": { "queue_pos": 2 } },
+  { "drop": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, { "wait": { "title": "perf-1080p30-h264", "phase": "Playing" }, "timeout": 5000 }, { "key": "Space" }, { "wait": { "paused": true, "position": { "max": 4 } } },
+  { "hold": "Right", "ms": 400, "rate": 5, "why": "what may run on does: seeking, volume, speed, moving the focus" }, { "wait": { "position": { "min": 10 } } },
+  { "hold": "Up", "ms": 200, "rate": 4 }, { "wait": { "volume": 60 } }, { "hold": "]", "ms": 200, "rate": 4 }, { "wait": { "speed": 1.5 } },
+  { "move": [400, 200] }, { "hold": "Tab", "ms": 200, "rate": 4 }, { "wait": { "focus": "maximize" } }, { "move": [420, 220] },
+  { "drop": ["{corpus}/photos/browse-jpeg/IMG_0001.jpg"] }, { "wait": { "photo.count": 120, "photo.shown_quality": "full" }, "timeout": 5000 },
+  { "hold": "R", "ms": 200, "rate": 4 }, { "sleep": 100 }, { "expect": { "photo.rotation": 1 } }, { "hold": "S", "ms": 200, "rate": 4 }, { "sleep": 100 }, { "expect": { "photo.slideshow": true } }, { "hold": "Space", "ms": 200, "rate": 4 }, { "sleep": 100 }, { "expect": { "photo.slideshow": false } },
+  { "hold": "Right", "ms": 600, "rate": 20 }, { "wait": { "photo.steps": { "min": 3 } } }, { "hold": "plus", "ms": 200, "rate": 4 }, { "wait": { "photo.zoom": { "min": 1 } } }
+] }

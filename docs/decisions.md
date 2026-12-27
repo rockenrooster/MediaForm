@@ -926,3 +926,20 @@ Not checked: a real shutdown, a real installer run and a power cut; the messages
 - *A photo opened in the mini player* (case 88) leaves it first: its buttons do nothing for a photo.
 
 Not checked: two real monitors, with the same scale or not; the function is tested with made-up ones.
+
+*Keys*
+
+- *Space and Enter only press what shows the focus ring* (case 89). Moving or clicking the mouse hid the ring and kept the
+  focus, so after Tab and the mouse, Space muted the sound instead of pausing. A press of the mouse now ends the focus,
+  the ring comes back only with Tab, and the focus goes with its control: a closed menu's row is not the same row of the
+  next one, and Space was lost on it. In the mini player the ring now brings the controls out, as the pointer does.
+- *A held key acts once, unless running on makes sense* (case 90). Every repeat of the keyboard switched play, mute, full
+  screen, subtitles, the queue sheet and the rest back again, and N ran through the queue. All 21 keys and combinations
+  were tried one by one with exactly one repeat: each acted twice on v0.1.0.13 and acts once now.
+- *Alt+Enter* (case 94) switches full screen. Windows still gets the key: if it did not, letting Alt go would count as Alt
+  pressed alone and open a menu. Only the character is kept from it, for which it would beep; that no beep comes was
+  not checked by ear.
+- *C* (case 92, a unit test) turned on the first subtitles of the file. It now takes the ones shown last in that file, known
+  from the engine's own list of tracks, else the file's default, else the first.
+- *Volume and mute* (case 91): turning the volume up unmuted the engine and left the setting on, so the next start was
+  muted. *End* (case 93) in a file of unknown length went to its start.

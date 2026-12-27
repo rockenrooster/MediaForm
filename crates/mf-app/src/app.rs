@@ -147,6 +147,17 @@ enum Cmd {
     Escape,
 }
 
+impl Cmd {
+    /// Goes on for as long as its key is held. Everything else happens once: a held key repeats about 30 times a second,
+    /// and each repeat would switch it back again.
+    fn runs_on(self) -> bool {
+        matches!(
+            self,
+            Cmd::SeekBy(_) | Cmd::VolumeBy(_) | Cmd::Chapter(_) | Cmd::Frame(_) | Cmd::SpeedStep(_)
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reply {
     Cover,
@@ -683,6 +694,14 @@ impl App {
         }
         let c = ctx!(self);
         self.controls = views::layout(&c);
+        // The focus goes with its control: a row of a closed menu is not the same row of the next one.
+        if self
+            .ix
+            .focus
+            .is_some_and(|f| !self.controls.iter().any(|c| c.id == f))
+        {
+            self.ix.focus = None;
+        }
         self.update_frame_info();
         self.sync_video_hidden();
         self.dirty_all = true;
@@ -1131,7 +1150,8 @@ impl App {
             });
         }
         if mini && (all || self.layers.mini.dirty) {
-            let hovered = self.mini_hover;
+            // The keyboard's focus shows the controls as the pointer does.
+            let hovered = self.mini_hover || self.focus_shown().is_some();
             let _ = self.layers.mini.draw(|p| views::draw_mini(p, &c, hovered));
         }
         if all || self.layers.center.dirty {
@@ -1289,7 +1309,7 @@ impl App {
             || self.ix.flyout.is_some()
             || self.ix.sheet.is_some()
             || self.ix.drag.is_some()
-            || (self.ix.keyboard_used && self.ix.focus.is_some())
+            || self.focus_shown().is_some()
         {
             return true;
         }
@@ -2052,17 +2072,22 @@ impl App {
             }
             Cmd::SeekEnd => {
                 let t = (self.state.duration - 5.0).max(0.0);
-                if let Some(p) = self.player.as_mut() {
+                // Nothing for a file whose length is not known: 5 s before it would be its start.
+                if let Some(p) = self.player.as_mut().filter(|_| self.state.duration > 0.0) {
                     p.seek_absolute(t, true);
                 }
             }
             Cmd::Volume(v) => {
                 let v = v.clamp(0.0, 100.0);
+                let unmute = self.state.muted && v > 0.0;
                 if let Some(p) = self.player.as_mut() {
                     p.set_volume(v);
-                    if self.state.muted && v > 0.0 {
+                    if unmute {
                         p.set_mute(false);
                     }
+                }
+                if unmute {
+                    self.settings.muted = false;
                 }
                 self.state.volume = v;
                 self.settings.volume = v;
@@ -2204,12 +2229,17 @@ impl App {
                     p.play_index(i);
                 }
             }
+            Cmd::CycleSub | Cmd::ToggleSubs if self.state.tracks_of("sub").next().is_none() => {
+                if self.has_media() {
+                    self.toast("No subtitles in this file");
+                }
+            }
             Cmd::CycleSub | Cmd::CycleAudio => self.cycle_track(cmd == Cmd::CycleSub),
             Cmd::ToggleSubs => {
                 let next = if self.state.sid.is_some() {
                     None
                 } else {
-                    self.state.tracks_of("sub").next().map(|t| t.id)
+                    self.state.subtitles_on()
                 };
                 if let Some(p) = self.player.as_mut() {
                     p.set_track("sub", next);
@@ -4611,15 +4641,26 @@ impl App {
         self.key(vk, ctrl, shift)
     }
 
+    /// The control that shows the focus ring: only this one takes Space and Enter. The ring goes when the mouse moves and
+    /// comes back with Tab; a press of the mouse ends the focus.
+    fn focus_shown(&self) -> Option<Id> {
+        let id = self.ix.focus.filter(|_| self.ix.keyboard_used)?;
+        let there = self.controls.iter().any(|c| c.id == id && c.enabled);
+        there.then_some(id)
+    }
+
     fn key(&mut self, vk: u16, ctrl: bool, shift: bool) -> bool {
-        self.ix.keyboard_used = true;
+        let repeat = std::mem::take(&mut self.key_repeat);
         let k = VIRTUAL_KEY(vk);
         if k == VK_TAB {
             self.move_focus(!shift);
             return true;
         }
-        if (k == VK_SPACE || k == VK_RETURN) && self.ix.focus.is_some() && !ctrl {
-            if let Some(id) = self.ix.focus {
+        if let Some(id) = self
+            .focus_shown()
+            .filter(|_| (k == VK_SPACE || k == VK_RETURN) && !ctrl)
+        {
+            if !repeat {
                 self.activate(id);
             }
             return true;
@@ -4654,7 +4695,6 @@ impl App {
                 _ => None,
             };
             if let Some(by) = by {
-                let repeat = std::mem::take(&mut self.key_repeat);
                 self.photo_slideshow(false);
                 self.photo_key(by, repeat);
                 return true;
@@ -4668,6 +4708,8 @@ impl App {
                     self.photo_zoom(0.8, None);
                     true
                 }
+                // The rest acts once, however long the key is held.
+                _ if repeat => false,
                 VK_NUMPAD0 => {
                     self.photo_zoom_to(None);
                     true
@@ -4759,7 +4801,7 @@ impl App {
                 _ if letter(b'A') => Cmd::CycleAudio,
                 _ if letter(b'Q') => Cmd::Sheet(SheetKind::Queue),
                 VK_APPS => {
-                    if self.has_media() {
+                    if self.has_media() && !repeat {
                         let (w, h) = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
                         self.open_flyout(FlyoutKind::Context, Some((w, h)));
                     }
@@ -4768,7 +4810,9 @@ impl App {
                 _ => return false,
             }
         };
-        self.run(cmd);
+        if !repeat || cmd.runs_on() {
+            self.run(cmd);
+        }
         true
     }
 
@@ -4797,6 +4841,7 @@ impl App {
             (Some(i), false) => (i + ids.len() - 1) % ids.len(),
         };
         self.ix.focus = Some(ids[next]);
+        self.ix.keyboard_used = true;
         self.ix.last_activity = Instant::now();
         self.mark_ui();
         self.update_bars();
@@ -4835,6 +4880,21 @@ impl App {
     // ───────────────────────── window messages ─────────────────────────
 
     fn message(&mut self, msg_id: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        let press = matches!(
+            msg_id,
+            WM_LBUTTONDOWN
+                | WM_LBUTTONDBLCLK
+                | WM_RBUTTONDOWN
+                | WM_MBUTTONDOWN
+                | WM_XBUTTONDOWN
+                | WM_NCLBUTTONDOWN
+                | WM_NCRBUTTONDOWN
+        );
+        if press && self.ix.focus.take().is_some() {
+            self.ix.keyboard_used = false;
+            self.mark_ui();
+            self.flush();
+        }
         match msg_id {
             WM_NCCALCSIZE => frame::nccalcsize(self.hwnd, wp, lp),
             WM_NCHITTEST => frame::nchittest(self.hwnd, wp, lp),
@@ -5096,10 +5156,20 @@ impl App {
                 // Bit 30: the key was already down (the keyboard repeating a held key).
                 self.key_repeat = (lp.0 >> 30) & 1 == 1;
                 let handled = self.on_key(wp.0 as u16);
-                self.key_repeat = false;
                 self.flush();
                 handled.then_some(LRESULT(0))
             }
+            // Alt+Enter (bit 29: Alt is down), as in other players; once, however long it is held. Windows gets the key as
+            // well: without it, letting Alt go would count as Alt pressed alone and open a menu.
+            WM_SYSKEYDOWN if wp.0 as u16 == VK_RETURN.0 && (lp.0 >> 29) & 1 == 1 => {
+                if (lp.0 >> 30) & 1 == 0 {
+                    self.run(Cmd::ToggleFullscreen);
+                    self.flush();
+                }
+                None
+            }
+            // Its character: no menu answers to it, so Windows would beep.
+            WM_SYSCHAR if wp.0 as u16 == VK_RETURN.0 => Some(LRESULT(0)),
             WM_KEYUP => {
                 // A held arrow let go in the photo view: the current photo is decoded sharp.
                 let k = VIRTUAL_KEY(wp.0 as u16);
@@ -5339,8 +5409,10 @@ impl App {
                 self.dump(wp.0);
                 Some(LRESULT(1))
             }
-            // Development instances only: a key with its modifiers (bit 0 Ctrl, bit 1 Shift), for mfcheck ui.
+            // Development instances only: a key with its modifiers (bit 0 Ctrl, bit 1 Shift; bit 2: the keyboard repeats
+            // it), for mfcheck ui.
             other if other == key_message() && self.paths.dev.is_some() => {
+                self.key_repeat = lp.0 & 4 != 0;
                 let handled = self.key(wp.0 as u16, lp.0 & 1 != 0, lp.0 & 2 != 0);
                 self.flush();
                 Some(LRESULT(handled as isize))
@@ -5713,7 +5785,7 @@ impl App {
                     "name": c.id.name(),
                     "x": c.rect.left, "y": c.rect.top, "w": c.rect.right - c.rect.left, "h": c.rect.bottom - c.rect.top,
                     "enabled": c.enabled,
-                    "focused": self.ix.focus == Some(c.id),
+                    "focused": self.focus_shown() == Some(c.id),
                     "visible": !matches!(c.layer, LayerId::Top | LayerId::Bottom) || bars,
                     "layer": format!("{:?}", c.layer),
                 })
@@ -5745,7 +5817,7 @@ impl App {
             "on_top": self.settings.always_on_top,
             "bars_visible": self.ix.bars_visible,
             "hover": self.ix.hover.map(|h| h.name()),
-            "focus": self.ix.focus.map(|h| h.name()),
+            "focus": self.focus_shown().map(|h| h.name()),
             "flyout": self.ix.flyout.as_ref().map(|f| format!("{:?}/{:?}", f.kind, f.page)),
             "flyout_rows": self.ix.flyout.as_ref().map(|f| f.rows.iter().map(|r| r.label.clone()).collect::<Vec<_>>()),
             "sheet": self.ix.sheet.as_ref().map(|s| format!("{:?}", s.kind)),

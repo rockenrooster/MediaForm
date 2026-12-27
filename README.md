@@ -81,7 +81,7 @@ More in the [user guide](docs/user-guide.md).
 | Key | Action |
 |---|---|
 | Space, K, click on the picture | Play / pause |
-| Double-click on the picture, F, F11 | Full screen |
+| Double-click on the picture, F, F11, Alt+Enter | Full screen |
 | ← / → | Back / forward 5 s (Shift: previous / next chapter) |
 | J / L | Back 10 s / forward 30 s |
 | , / . | Previous / next frame |

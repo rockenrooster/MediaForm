@@ -1,0 +1,16 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "size": [1280, 720], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "controls.seek.enabled": true }, "timeout": 8000 },
+  { "key": "Tab" }, { "key": "Tab" }, { "key": "Tab" }, { "key": "Tab" }, { "key": "Tab" }, { "key": "Tab" }, { "wait": { "focus": "volumebutton" } },
+  { "key": "Space" }, { "wait": { "muted": true, "paused": false }, "why": "with its ring showing, the control takes the key" }, { "key": "Enter" }, { "wait": { "muted": false } },
+  { "move": [400, 200] }, { "move": [420, 220] }, { "wait": { "focus": null } },
+  { "key": "Space" }, { "wait": { "paused": true, "muted": false }, "why": "the mouse has hidden the ring: Space pauses, as always" },
+  { "key": "Right" }, { "key": "Space" }, { "wait": { "paused": false, "muted": false }, "why": "another key does not bring the ring back" },
+  { "key": "Tab" }, { "wait": { "focus": "volume" }, "why": "Tab goes on from where it was" },
+  { "click": [420, 220] }, { "wait": { "paused": true, "focus": null } }, { "key": "Tab" }, { "wait": { "focus": "minimize" }, "why": "a click ended the focus: Tab starts anew" },
+  { "click": [420, 220] }, { "wait": { "paused": false } },
+  { "key": "menu" }, { "wait": { "flyout": "Context/Main", "focus": null } }, { "key": "Down" }, { "wait": { "focus": "flyrow0" } }, { "key": "Enter" }, { "wait": { "flyout": null, "paused": true } },
+  { "key": "Space" }, { "wait": { "paused": false }, "why": "the menu's row is gone, and Space pauses and plays again" },
+  { "key": "Q" }, { "wait": { "sheet": "Queue", "focus": null } }, { "key": "Tab" }, { "wait": { "focus": "sheetclose" } }, { "key": "Enter" }, { "wait": { "sheet": null } },
+  { "key": "Space" }, { "wait": { "paused": true } },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini" } }, { "key": "Tab" }, { "wait": { "focus": "miniback" } }, { "shot": "mini-focus" }, { "key": "Enter" }, { "wait": { "mode": "Normal" } }
+] }

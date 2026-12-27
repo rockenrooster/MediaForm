@@ -1868,6 +1868,7 @@ pub fn draw_mini(p: &Painter, c: &Ctx, hovered: bool) {
                         r,
                         tokens::TEXT,
                     );
+                    focus_ring(p, c, ctl, (0.0, 0.0), width(&r) / 2.0);
                 }
                 Id::MiniPrev => draw_icon_button(p, c, ctl, (0.0, 0.0), glyph::PREV, c.f, 16),
                 Id::MiniNext => draw_icon_button(p, c, ctl, (0.0, 0.0), glyph::NEXT, c.f, 16),
@@ -1883,6 +1884,9 @@ pub fn draw_mini(p: &Painter, c: &Ctx, hovered: bool) {
         };
         p.fill(rect(0.0, c.h - th, c.w, th), tokens::SEEK_TRACK);
         p.fill(rect(0.0, c.h - th, c.w * frac, th), c.accent);
+        if let Some(seek) = c.control(Id::MiniSeek) {
+            focus_ring(p, c, seek, (0.0, 0.0), 0.0);
+        }
     } else {
         let th = c.px(3.0);
         p.fill(rect(0.0, c.h - th, c.w * frac, th), c.accent.alpha(0.9));

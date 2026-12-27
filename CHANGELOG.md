@@ -14,6 +14,12 @@ All notable changes to MediaForm are documented here. Each version's section is 
 - Full screen no longer stays above every other window after the mini player.
 - The mini player opens where you last left it on any monitor; before, only on the one the main window is on.
 - The mini player takes the shape of each video. After an upright clip, the next one played in a tall window with black bars.
+- Space pauses again after you have used Tab and then the mouse. It pressed the button Tab had reached, although nothing showed that any more: often it muted the sound.
+- Holding a key no longer switches things on and off many times a second: Space, F, M, N and all others that switch something act once. Seeking, volume, speed, frames and photos still run on.
+- Alt+Enter switches full screen.
+- C brings back the subtitles that were showing, not the first in the list; the first time, the ones the file marks as its default. In a file without subtitles, C and V say so.
+- Turning the volume up while muted unmutes for good; the next start was muted again.
+- End does nothing in a file whose length is not known; it jumped to the start.
 - A photo opened while the mini player shows opens in the normal window. It gave a black mini window with buttons that did nothing.
 
 ## 0.1.0.13 - 2026-12-21

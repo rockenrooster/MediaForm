@@ -1,0 +1,6 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false, "volume": 50, "muted": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "key": "M" }, { "wait": { "muted": true, "settings.muted": true } }, { "key": "Up" }, { "wait": { "muted": false, "volume": 55, "settings.muted": false } },
+  { "restart": true }, { "wait": { "phase": "Playing", "volume": 55, "muted": false }, "timeout": 8000, "why": "turned up again, it is not muted at the next start" },
+  { "key": "M" }, { "wait": { "muted": true } }, { "restart": true }, { "wait": { "phase": "Playing", "muted": true }, "timeout": 8000 }
+] }

@@ -151,6 +151,8 @@ pub struct PlayerState {
     pub aid: Option<i64>,
     pub sid: Option<i64>,
     pub vid: Option<i64>,
+    /// The subtitles shown last in this file, also while they are off.
+    last_sub: Option<i64>,
     pub chapters: Vec<Chapter>,
     pub chapter: Option<i64>,
     pub queue: Vec<QueueEntry>,
@@ -218,7 +220,7 @@ pub enum Effect {
         name: String,
         value: Node,
     },
-    /// A command finished with a result (for example `screenshot-raw`).
+    /// A command finished, with its result if it has one (for example `screenshot-raw`).
     CommandResult {
         reply: u64,
         value: Node,
@@ -264,6 +266,15 @@ impl PlayerState {
             _ => self.vid?,
         };
         self.tracks.iter().find(|t| t.kind == kind && t.id == id)
+    }
+
+    /// What turning the subtitles on shows: the ones shown last in this file, else the ones the file marks as its
+    /// default, else the first. None in a file without subtitles.
+    pub fn subtitles_on(&self) -> Option<i64> {
+        let first = |f: &dyn Fn(&Track) -> bool| self.tracks_of("sub").find(|t| f(t)).map(|t| t.id);
+        first(&|t| Some(t.id) == self.last_sub)
+            .or_else(|| first(&|t| t.default))
+            .or_else(|| first(&|_| true))
     }
 
     pub fn tracks_of(&self, kind: &str) -> impl Iterator<Item = &Track> {
@@ -364,6 +375,7 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             s.duration = 0.0;
             s.chapters.clear();
             s.tracks.clear();
+            s.last_sub = None;
             s.metadata = Metadata::default();
             s.file_serial += 1;
             s.phase = Phase::Loading;
@@ -410,12 +422,10 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             reply: *reply,
             error: *error,
         }),
-        Event::CommandReply { reply, result, .. } if !matches!(result, Node::None) => {
-            fx.push(Effect::CommandResult {
-                reply: *reply,
-                value: result.clone(),
-            })
-        }
+        Event::CommandReply { reply, result, .. } => fx.push(Effect::CommandResult {
+            reply: *reply,
+            value: result.clone(),
+        }),
         Event::GetPropertyReply {
             reply,
             name,
@@ -516,6 +526,8 @@ fn apply_property(s: &mut PlayerState, prop: Prop, v: &Node, fx: &mut Vec<Effect
                     forced: t.get_bool("forced").unwrap_or(false),
                 })
                 .collect();
+            let shown = s.tracks_of("sub").find(|t| t.selected).map(|t| t.id);
+            s.last_sub = shown.or(s.last_sub);
             s.recompute_kind();
         }
         Prop::ChapterList => {
@@ -698,6 +710,49 @@ mod tests {
             reduce(&mut s, &tracks(song));
             assert_eq!(s.kind, MediaKind::Audio, "{song:?}");
         }
+    }
+
+    #[test]
+    fn subtitles_come_back_as_they_were_shown_last() {
+        // (id, marked as the default, shown)
+        let subs = |of: &[(i64, bool, bool)]| {
+            let list = of.iter().map(|(id, default, shown)| {
+                Node::Map(vec![
+                    ("id".into(), Node::Int64(*id)),
+                    ("type".into(), Node::str("sub")),
+                    ("default".into(), Node::Flag(*default)),
+                    ("selected".into(), Node::Flag(*shown)),
+                ])
+            });
+            prop(Prop::TrackList, Node::Array(list.collect()))
+        };
+        let mut s = PlayerState::new();
+        assert_eq!(s.subtitles_on(), None);
+        // Never shown: the default, else the first.
+        reduce(
+            &mut s,
+            &subs(&[(1, false, false), (2, true, false), (3, false, false)]),
+        );
+        assert_eq!(s.subtitles_on(), Some(2));
+        reduce(&mut s, &subs(&[(1, false, false), (3, false, false)]));
+        assert_eq!(s.subtitles_on(), Some(1));
+        // Shown, then turned off.
+        reduce(
+            &mut s,
+            &subs(&[(1, false, false), (2, true, false), (3, false, true)]),
+        );
+        reduce(
+            &mut s,
+            &subs(&[(1, false, false), (2, true, false), (3, false, false)]),
+        );
+        assert_eq!(s.subtitles_on(), Some(3));
+        // The next file starts afresh.
+        reduce(&mut s, &Event::StartFile { entry_id: 2 });
+        reduce(
+            &mut s,
+            &subs(&[(1, false, false), (2, true, false), (3, false, false)]),
+        );
+        assert_eq!(s.subtitles_on(), Some(2));
     }
 
     #[test]

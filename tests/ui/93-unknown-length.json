@@ -1,0 +1,5 @@
+{ "launch": { "args": ["{corpus}/ui/no-length.mpg"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "duration": 0, "position": { "min": 2 } }, "timeout": 8000 },
+  { "key": "End" }, { "sleep": 500 },
+  { "expect": { "phase": "Playing", "position": { "min": 2 } }, "why": "End is 5 s before the end, which is not known here: nothing happens, where it went to the start" }
+] }

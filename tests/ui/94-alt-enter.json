@@ -1,0 +1,5 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "key": "Alt+Enter" }, { "wait": { "mode": "Fullscreen", "window_rect": { "eq_path": "monitor_rect" } }, "timeout": 2000 },
+  { "hold": "Alt+Enter", "ms": 200, "rate": 4 }, { "sleep": 200 }, { "expect": { "mode": "Normal", "paused": false }, "why": "once, however long it is held" }
+] }

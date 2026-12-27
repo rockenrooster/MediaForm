@@ -6,7 +6,7 @@
 //! A case: `{ "name", "launch": { "args", "dpi", "size", "keep_data", "settings" }, "steps": [...] }`.
 //! Steps (one operation each): `wait` / `expect` {path: expected} (with `timeout` ms), `sleep` ms,
 //! `move` / `click` / `dblclick` / `rclick` control-or-[x,y] (optional `at` [fx,fy] inside the control),
-//! `drag` control with `from` and `to` fractions, `key` "Ctrl+Shift+O", `wheel` control-or-[x,y] with
+//! `drag` control with `from` and `to` fractions, `key` "Ctrl+Shift+O" or "Alt+Enter", `wheel` control-or-[x,y] with
 //! `delta`, `shift`, `horizontal`, `drop` [files] with `append`, `size` [w,h] (client), `nc` "min" |
 //! "max" | "close", `shot` name, `close`, `restart`, `second-launch` [args], `burst` [files] (one launch per
 //! file, all at once; `append`; `late` {"index", "ms"} holds one launch up before it hands over; `stall`
@@ -555,17 +555,29 @@ fn vk_of(name: &str) -> Option<u16> {
     })
 }
 
-fn send_key(s: &Session, spec: &str) -> Result<(), String> {
+/// A key with its modifiers going down ("Ctrl+Shift+O"), or the keyboard repeating it while it is held.
+fn key_down(s: &Session, spec: &str, repeat: bool) -> Result<(), String> {
     let parts: Vec<&str> = spec.split('+').collect();
     let (mods, key) = parts.split_at(parts.len() - 1);
-    let vk = vk_of(key[0]).ok_or(format!("unknown key {spec:?}"))?;
-    let ctrl = mods.iter().any(|m| m.eq_ignore_ascii_case("ctrl"));
-    let shift = mods.iter().any(|m| m.eq_ignore_ascii_case("shift"));
-    if ctrl || shift {
-        let bits = ctrl as isize | (shift as isize) << 1;
-        post(s.hwnd, registered(w!("MediaForm.Key")), vk as usize, LPARAM(bits));
+    let vk = vk_of(key[0]).ok_or(format!("unknown key {spec:?}"))? as usize;
+    let held = |name: &str| mods.iter().any(|m| m.eq_ignore_ascii_case(name)) as isize;
+    // lParam bit 30: the key was down already.
+    let again = (repeat as isize) << 30;
+    if held("alt") == 1 {
+        // Sent, not posted: a posted one also makes the character that Windows beeps for (automated runs are silent).
+        s.send(0x0104, vk, 1 | 1 << 29 | again)?;
+    } else if held("ctrl") + held("shift") > 0 {
+        let bits = held("ctrl") | held("shift") << 1 | (repeat as isize) << 2;
+        post(s.hwnd, registered(w!("MediaForm.Key")), vk, LPARAM(bits));
     } else {
-        post(s.hwnd, 0x0100, vk as usize, LPARAM(1));
+        post(s.hwnd, 0x0100, vk, LPARAM(1 | again));
+    }
+    Ok(())
+}
+
+/// The key goes up again. Only the photo view listens for that, and only for keys without modifiers.
+fn key_up(s: &Session, spec: &str) {
+    if let Some(vk) = vk_of(spec) {
         post(
             s.hwnd,
             0x0101,
@@ -573,6 +585,11 @@ fn send_key(s: &Session, spec: &str) -> Result<(), String> {
             LPARAM(0xC000_0001u32 as i32 as isize),
         );
     }
+}
+
+fn send_key(s: &Session, spec: &str) -> Result<(), String> {
+    key_down(s, spec, false)?;
+    key_up(s, spec);
     Ok(())
 }
 
@@ -885,19 +902,19 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             }
         }
         "hold" => {
-            // A held key: down, then the keyboard's repeats (lParam bit 30) at `rate` a second for `ms`, then up.
-            let vk = vk_of(arg.as_str().ok_or("hold needs a key")?).ok_or("unknown key")? as usize;
+            // A held key: down, then the keyboard's repeats at `rate` a second for `ms`, then up.
+            let key = arg.as_str().ok_or("hold needs a key")?;
             let ms = st["ms"].as_u64().unwrap_or(1000);
             let every = Duration::from_millis(1000 / st["rate"].as_u64().unwrap_or(30).max(1));
-            post(s.hwnd, 0x0100, vk, LPARAM(1));
+            key_down(s, key, false)?;
             let start = Instant::now();
             let mut next = start + every;
             while start.elapsed() < Duration::from_millis(ms) {
                 std::thread::sleep(next.saturating_duration_since(Instant::now()));
-                post(s.hwnd, 0x0100, vk, LPARAM(0x4000_0001));
+                key_down(s, key, true)?;
                 next += every;
             }
-            post(s.hwnd, 0x0101, vk, LPARAM(0xC000_0001u32 as i32 as isize));
+            key_up(s, key);
         }
         "size" => {
             let a = arg.as_array().ok_or("size needs [w, h]")?;

@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/ui/three-subs.mkv"], "settings": { "queue_folder": false, "subs_automatic": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "sid": null }, "timeout": 8000 },
+  { "key": "C" }, { "wait": { "sid": 2, "toast": "Subtitles on" }, "why": "never shown yet: the ones the file marks as its default" },
+  { "key": "V" }, { "wait": { "sid": 3 } }, { "key": "C" }, { "wait": { "sid": null, "toast": "Subtitles off" } },
+  { "key": "C" }, { "wait": { "sid": 3 }, "why": "the ones shown last" },
+  { "key": "V" }, { "wait": { "sid": null } }, { "key": "C" }, { "wait": { "sid": 3 } },
+  { "drop": ["{corpus}/ui/white.mp4"] }, { "wait": { "phase": "Playing", "title": "white" }, "timeout": 5000 },
+  { "key": "C" }, { "wait": { "toast": "No subtitles in this file" } }, { "wait": { "toast": null }, "timeout": 4000 }, { "key": "V" }, { "wait": { "toast": "No subtitles in this file" } }
+] }
