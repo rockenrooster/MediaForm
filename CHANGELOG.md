@@ -27,6 +27,22 @@ All notable changes to MediaForm are documented here. Each version's section is 
 - Turning the volume up while muted unmutes for good; the next start was muted again.
 - End does nothing in a file whose length is not known; it jumped to the start.
 - A photo opened while the mini player shows opens in the normal window. It gave a black mini window with buttons that did nothing.
+- Menus with more rows than fit scroll with the wheel and the arrow keys. A film with many subtitle tracks hid the last ones and "Add subtitle file…", a small window hid Settings, and the wheel changed the volume.
+- The mini player's right-click menu works, and so does "Start over" there. Both ignored every click.
+- The title of a menu page ("‹ Speed") goes back when you click it.
+- Settings and the queue work with the keyboard: the arrows, Page Up and Down, Home and End go through all rows, Enter or Space uses one, and Delete takes a file out of the queue. The arrows changed the volume, and Tab reached only the rows in view.
+- Clicks no longer go through an open panel or menu to the buttons under it. A click beside the queue's buttons could open the speed menu, and the lower part of the panel's close button could play a file.
+- Photos have a menu of their own on a right-click and under More: copy, show in folder, turn, actual size, slideshow, full screen. The film's menu came up, and its Speed and Loop changed the player in the background.
+- The controls over a photo hide like those over a film, also during a slideshow, and come back when you move the mouse, zoom or turn.
+- The mouse pointer disappears together with the controls over a film. A pointer at rest stayed on the picture.
+- Upright clips from a phone: the mini player has their shape, and seek-bar previews, copied pictures and screenshots are no longer lying on their side.
+- "Show subtitles automatically" takes effect at once, also for the film that plays; it waited for the next start.
+- Messages are as wide as their text, also for Japanese or Chinese titles. Names that are cut off in the queue, a menu or the recent files show in full when the mouse rests on them.
+- When a file cannot be played after another one, the message names the right file and shows in full, over several lines if it is long, and the controls of the film before it are gone. They stayed on screen and did nothing.
+- In a short window the start view shows as many recent files as fit, below the update message; the last ones ran out of the window.
+- Tracks are named as you know them: SRT, PGS, VobSub, AC-3, E-AC-3, TrueHD and so on.
+- A window that was maximised and then closed while minimised opens maximised again.
+- In high contrast, the row under the mouse is marked in menus and in Settings.
 
 ## 0.1.0.13 - 2026-12-21
 

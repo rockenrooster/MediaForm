@@ -7,15 +7,17 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{GENERIC_READ, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, GUID_WICPixelFormat32bppPBGRA,
-    IWICBitmapCodecInfo, IWICBitmapFrameDecode, IWICBitmapSource, IWICBitmapSourceTransform,
-    IWICColorContext, IWICImagingFactory, IWICPixelFormatInfo, WICBitmapCacheOnLoad, WICBitmapDitherTypeNone,
-    WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICBitmapTransformFlipHorizontal,
-    WICBitmapTransformFlipVertical, WICBitmapTransformOptions, WICBitmapTransformRotate0,
-    WICBitmapTransformRotate90, WICBitmapTransformRotate180, WICBitmapTransformRotate270,
-    WICColorContextProfile, WICComponentEnumerateDefault, WICDecodeMetadataCacheOnDemand, WICDecoder,
+    CLSID_WICImagingFactory, GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA,
+    GUID_WICPixelFormat32bppPBGRA, IWICBitmapCodecInfo, IWICBitmapFrameDecode, IWICBitmapSource,
+    IWICBitmapSourceTransform, IWICColorContext, IWICImagingFactory, IWICMetadataBlockReader,
+    IWICMetadataBlockWriter, IWICPixelFormatInfo, WICBitmapCacheOnLoad, WICBitmapDitherTypeNone,
+    WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+    WICBitmapTransformFlipHorizontal, WICBitmapTransformFlipVertical, WICBitmapTransformOptions,
+    WICBitmapTransformRotate0, WICBitmapTransformRotate90, WICBitmapTransformRotate180,
+    WICBitmapTransformRotate270, WICColorContextProfile, WICComponentEnumerateDefault,
+    WICDecodeMetadataCacheOnDemand, WICDecoder,
 };
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear, PropVariantToUInt16};
 use windows::Win32::System::Com::{
@@ -205,6 +207,86 @@ pub fn decode_whole(path: &str) -> Option<Picture> {
         CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?
     };
     decode(&factory, path, Quality::Full, u32::MAX, u32::MAX).ok()
+}
+
+/// A frame of a film turned clockwise by a quarter, a half or three quarters: its width, height and pixels then. The
+/// engine turns only what it draws; previews, copied pictures and screenshots come as the film is stored, which for a
+/// phone's portrait clip is lying on its side.
+pub fn turned(bgra: Vec<u8>, w: u32, h: u32, degrees: i64) -> (u32, u32, Vec<u8>) {
+    let (across, down) = (w as usize, h as usize);
+    let turn = degrees.rem_euclid(360);
+    let (tw, th) = match turn {
+        90 | 270 => (down, across),
+        180 => (across, down),
+        _ => return (w, h, bgra),
+    };
+    let mut out = Vec::with_capacity(bgra.len());
+    for y in 0..th {
+        for x in 0..tw {
+            let (sx, sy) = match turn {
+                90 => (y, down - 1 - x),
+                180 => (across - 1 - x, down - 1 - y),
+                _ => (across - 1 - y, x),
+            };
+            let i = (sy * across + sx) * 4;
+            out.extend_from_slice(&bgra[i..i + 4]);
+        }
+    }
+    (tw as u32, th as u32, out)
+}
+
+/// The same for a screenshot the engine has saved (PNG), on a worker thread: in the depth it has, with what it says of
+/// its colours. If it cannot be done the file stays as it is.
+pub fn turn_file(path: &str, degrees: i64) -> windows::core::Result<()> {
+    let by = match degrees.rem_euclid(360) {
+        90 => WICBitmapTransformRotate90,
+        180 => WICBitmapTransformRotate180,
+        270 => WICBitmapTransformRotate270,
+        _ => return Ok(()),
+    };
+    let new = format!("{path}.turned");
+    let (from, to) = (mf_win::to_wide(path), mf_win::to_wide(&new));
+    // SAFETY: COM calls with live arguments on a thread of our own; the files are closed when the block ends.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let source = factory
+            .CreateDecoderFromFilename(
+                PCWSTR(from.as_ptr()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand,
+            )?
+            .GetFrame(0)?;
+        // In memory first: turning reads the picture by columns, and the file only gives rows.
+        let whole = factory.CreateBitmapFromSource(&source, WICBitmapCacheOnLoad)?;
+        let turned = factory.CreateBitmapFlipRotator()?;
+        turned.Initialize(&whole, by)?;
+        let stream = factory.CreateStream()?;
+        stream.InitializeFromFilename(PCWSTR(to.as_ptr()), GENERIC_WRITE.0)?;
+        let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+        encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
+        let (mut frame, mut options) = (None, None);
+        encoder.CreateNewFrame(&mut frame, &mut options)?;
+        let frame = frame.ok_or_else(windows::core::Error::empty)?;
+        frame.Initialize(options.as_ref())?;
+        if let (Ok(about), Ok(old)) = (
+            frame.cast::<IWICMetadataBlockWriter>(),
+            source.cast::<IWICMetadataBlockReader>(),
+        ) {
+            let _ = about.InitializeFromBlockReader(&old);
+        }
+        let mut format = turned.GetPixelFormat()?;
+        frame.SetPixelFormat(&mut format)?;
+        frame.WriteSource(&turned, std::ptr::null())?;
+        frame.Commit()?;
+        encoder.Commit()?;
+    }
+    std::fs::rename(&new, path).map_err(|e| {
+        let _ = std::fs::remove_file(&new);
+        windows::core::Error::from(e)
+    })
 }
 
 /// The largest size with this shape that fits the box, never larger than the picture itself.
@@ -973,6 +1055,17 @@ impl PhotoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_turned_clockwise() {
+        // Three pixels wide, two high: 1 2 3 over 4 5 6.
+        let px = |of: &[u8]| of.iter().flat_map(|n| [*n; 4]).collect::<Vec<u8>>();
+        let at = |degrees| turned(px(&[1, 2, 3, 4, 5, 6]), 3, 2, degrees);
+        assert_eq!(at(90), (2, 3, px(&[4, 1, 5, 2, 6, 3])));
+        assert_eq!(at(180), (3, 2, px(&[6, 5, 4, 3, 2, 1])));
+        assert_eq!(at(270), (2, 3, px(&[3, 6, 2, 5, 1, 4])));
+        assert_eq!(at(0), (3, 2, px(&[1, 2, 3, 4, 5, 6])));
+    }
 
     fn pic(w: u32, h: u32) -> Arc<Picture> {
         Arc::new(Picture {

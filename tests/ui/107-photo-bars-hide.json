@@ -1,0 +1,12 @@
+{ "launch": { "args": ["{corpus}/audio/stereo.flac"], "size": [1280, 720], "settings": { "queue_folder": false, "slideshow_seconds": 2 } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "drop": ["{corpus}/ui/photo-folder/a.jpg"] }, { "wait": { "photo.count": 2, "photo.shown_quality": "full" }, "timeout": 5000 },
+  { "move": [600, 300] }, { "sleep": 200 }, { "expect": { "bars_visible": true } }, { "wait": { "bars_visible": false }, "timeout": 2600, "why": "over a photo the bars hide as over a film, whatever played before" }, { "shot": "hidden" },
+  { "key": "Right" }, { "wait": { "photo.index": 1 } }, { "sleep": 200 }, { "expect": { "bars_visible": false }, "why": "a step does not bring them back" },
+  { "key": "Plus" }, { "wait": { "bars_visible": true }, "timeout": 500, "why": "a zoom does: they show how large it is" }, { "wait": { "bars_visible": false }, "timeout": 2600 }, { "key": "0" },
+  { "key": "S" }, { "wait": { "photo.slideshow": true, "bars_visible": true } }, { "wait": { "bars_visible": false }, "timeout": 2600 }, { "remember": ["photo.index"] },
+  { "wait": { "photo.index": { "ne_path": "photo.count" } } }, { "sleep": 2100 }, { "expect": { "bars_visible": false, "photo.slideshow": true }, "why": "nor do the slideshow's own steps" },
+  { "key": "S" }, { "wait": { "photo.slideshow": false } }, { "move": "rotate" }, { "sleep": 2500 }, { "expect": { "bars_visible": true, "hover": "rotate" }, "why": "under the pointer they stay" },
+  { "move": [600, 300] }, { "wait": { "bars_visible": false }, "timeout": 2600 }, { "sleep": 700 }, { "remember": ["flush_count"] }, { "sleep": 1200 }, { "expect": { "flush_count": { "eq_saved": "flush_count" } }, "why": "and then nothing goes on" },
+  { "drop": ["{corpus}/photos/formats/not-a-photo.jpg"] }, { "wait": { "photo.error": { "not": null } }, "timeout": 5000 }, { "sleep": 2600 }, { "expect": { "bars_visible": true }, "why": "a photo that cannot be shown keeps them" }
+] }

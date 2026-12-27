@@ -1,0 +1,11 @@
+{ "launch": { "args": ["{corpus}/ui/photo-folder/a.jpg"], "size": [1280, 720] }, "steps": [
+  { "wait": { "renderer": true, "photo.shown_quality": "full", "photo.count": 2 }, "timeout": 8000 }, { "remember": ["speed", "loop"] },
+  { "rclick": [600, 300] }, { "wait": { "flyout": "Photo/Main", "flyout_rows": ["Copy picture", "Show in folder", "Turn right", "Turn left", "Actual size", "Slideshow", "Full screen", "Always on top", "Open file…", "Open folder…", "Settings"] }, "why": "a menu for photos, not the film's" }, { "no-overlap": true }, { "shot": "menu" },
+  { "click-row": "Turn right" }, { "wait": { "photo.rotation": 1, "flyout": null } }, { "rclick": [600, 300] }, { "wait": { "flyout": "Photo/Main" } }, { "click-row": "Turn left" }, { "wait": { "photo.rotation": 0 } },
+  { "key": "Plus" }, { "wait": { "photo.zoom": { "not": null } } }, { "key": "Apps" }, { "wait": { "flyout": "Photo/Main", "flyout_rows.4": "Fit to window" } }, { "click-row": "Fit to window" }, { "wait": { "photo.zoom": null } },
+  { "click": "more" }, { "wait": { "flyout": "Photo/Main" }, "why": "More opens the same menu" }, { "click-row": "Slideshow" }, { "wait": { "photo.slideshow": true, "flyout": null } },
+  { "rclick": [600, 300] }, { "wait": { "flyout": "Photo/Main" } }, { "click-row": "Stop the slideshow" }, { "wait": { "photo.slideshow": false } },
+  { "rclick": [600, 300] }, { "wait": { "flyout": "Photo/Main" } }, { "click-row": "Settings" }, { "wait": { "sheet": "Settings", "flyout": null } }, { "key": "Esc" },
+  { "rclick": [600, 300] }, { "wait": { "flyout": "Photo/Main" } }, { "click-row": "Copy picture" }, { "wait": { "toast": "Picture copied" } },
+  { "expect": { "speed": { "eq_saved": "speed" }, "loop": { "eq_saved": "loop" } } }
+] }

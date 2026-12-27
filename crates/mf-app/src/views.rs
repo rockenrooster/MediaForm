@@ -5,16 +5,18 @@ use mf_core::format;
 use mf_core::state::{LoopMode, MediaKind, Phase, PlayerState};
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    IDWriteTextFormat,
 };
 
-use crate::gfx::{Color, Painter, Rect, rect};
+use crate::gfx::{Color, Gfx, Painter, Rect, rect};
 use crate::ui::{
-    Control, Drag, Flyout, Fonts, Id, Interaction, LayerId, Metrics, SettingRow, Sheet, SheetKind,
-    button_fill, glyph, height, offset, tokens, width,
+    Control, Drag, Flyout, Fonts, Id, Interaction, LayerId, Metrics, Row, SettingRow, Sheet, SheetKind,
+    Toast, button_fill, glyph, height, offset, tokens, width,
 };
 
 /// Everything the layout and the drawing read.
 pub struct Ctx<'a> {
+    pub gfx: &'a Gfx,
     pub m: &'a Metrics,
     pub f: &'a Fonts,
     pub st: &'a PlayerState,
@@ -75,6 +77,15 @@ pub fn banner_rect(c: &Ctx) -> Rect {
     )
 }
 
+/// Where the window's content may begin: under the title bar, and under the update banner while there is one.
+fn content_top(c: &Ctx) -> f32 {
+    if c.banner.is_some() {
+        banner_rect(c).bottom + c.px(8.0)
+    } else {
+        c.px(TOP_H)
+    }
+}
+
 /// A cover picture in BGRA with opaque alpha, `w * 4` bytes per row.
 pub struct Cover {
     pub w: u32,
@@ -90,6 +101,9 @@ pub const BOTTOM_SCRIM: f32 = 168.0;
 impl Ctx<'_> {
     fn px(&self, v: f32) -> f32 {
         self.m.px(v)
+    }
+    fn measure(&self, s: &str, font: &IDWriteTextFormat) -> f32 {
+        self.gfx.measure(s, font)
     }
     fn control(&self, id: Id) -> Option<&Control> {
         self.controls.iter().find(|c| c.id == id)
@@ -147,8 +161,37 @@ pub fn layout(c: &Ctx) -> Vec<Control> {
     let mut v = Vec::new();
     if c.mini {
         layout_mini(c, &mut v);
-        return v;
+    } else {
+        layout_window(c, &mut v);
     }
+    if let Some(f) = &c.ix.flyout {
+        layout_flyout(c, f, &mut v);
+    }
+    if let Some(s) = &c.ix.sheet {
+        layout_sheet(c, s, &mut v);
+    }
+    if let Some(t) = &c.ix.toast {
+        if t.action.is_some() {
+            let r = toast_rect(c);
+            let aw = c.px(96.0);
+            v.push(Control::new(
+                Id::ToastAction,
+                rect(
+                    r.right - aw - c.px(6.0),
+                    r.top + c.px(4.0),
+                    aw,
+                    height(&r) - c.px(8.0),
+                ),
+                LayerId::Toast,
+                "",
+            ));
+        }
+    }
+    v
+}
+
+/// The bars and the view between them.
+fn layout_window(c: &Ctx, v: &mut Vec<Control>) {
     // Top bar.
     let bw = c.px(46.0);
     let th = c.px(TOP_H);
@@ -180,14 +223,14 @@ pub fn layout(c: &Ctx) -> Vec<Control> {
         ));
     }
     if let Some(b) = c.banner {
-        layout_banner(c, b, &mut v);
+        layout_banner(c, b, v);
     }
     if c.photo.is_some() {
-        layout_photo_bar(c, &mut v);
+        layout_photo_bar(c, v);
     } else if c.has_media {
-        layout_transport(c, &mut v);
+        layout_transport(c, v);
     } else {
-        layout_empty(c, &mut v);
+        layout_empty(c, v);
     }
     if let Some(e) = end_card(c) {
         let tip = if c.st.queue_finished() {
@@ -200,36 +243,6 @@ pub fn layout(c: &Ctx) -> Vec<Control> {
             v.push(Control::new(Id::EndNext, r, LayerId::End, "Next (N)"));
         }
     }
-    if let Some(f) = &c.ix.flyout {
-        for (i, row) in f.rows.iter().enumerate() {
-            if row.header {
-                continue;
-            }
-            let r = flyout_row_rect(c, f, i);
-            v.push(Control::new(Id::FlyRow(i as u16), r, LayerId::Flyout, "").disabled(!row.enabled));
-        }
-    }
-    if let Some(s) = &c.ix.sheet {
-        layout_sheet(c, s, &mut v);
-    }
-    if let Some(t) = &c.ix.toast {
-        if t.action.is_some() {
-            let r = toast_rect(c);
-            let aw = c.px(96.0);
-            v.push(Control::new(
-                Id::ToastAction,
-                rect(
-                    r.right - aw - c.px(6.0),
-                    r.top + c.px(4.0),
-                    aw,
-                    height(&r) - c.px(8.0),
-                ),
-                LayerId::Toast,
-                "",
-            ));
-        }
-    }
-    v
 }
 
 fn layout_transport(c: &Ctx, v: &mut Vec<Control>) {
@@ -395,21 +408,24 @@ fn layout_empty(c: &Ctx, v: &mut Vec<Control>) {
     let x = ((c.w - col_w) / 2.0).round();
     let mut y = empty_top(c);
     if c.failed.is_some() {
-        y += c.px(64.0 + 16.0 + 28.0 + 24.0);
+        y = failed_rect(c).bottom + c.px(24.0);
         empty_buttons(c, v, Id::OpenAnother, c.px(180.0), y);
         return;
     }
     y += c.px(64.0 + 16.0 + 28.0 + 20.0);
     empty_buttons(c, v, Id::OpenFile, c.px(140.0), y);
     y += c.px(36.0 + 32.0);
-    if !c.recent.is_empty() {
+    let shown = recent_shown(c);
+    if shown > 0 {
         y += c.px(28.0);
-        for (i, _) in c.recent.iter().take(6).enumerate() {
+        for (i, path) in c.recent.iter().take(shown).enumerate() {
+            let id = Id::Recent(i as u8);
+            let tip = cut_tip(c, id, || mf_core::state::file_name(path), col_w - c.px(24.0));
             v.push(Control::new(
-                Id::Recent(i as u8),
+                id,
                 rect(x, y, col_w, c.px(40.0)),
                 LayerId::Empty,
-                "",
+                tip,
             ));
             y += c.px(40.0);
         }
@@ -422,18 +438,61 @@ fn layout_empty(c: &Ctx, v: &mut Vec<Control>) {
     }
 }
 
+/// How wide the empty view's content is at most: its column, and with a failure its sentence.
+pub fn empty_width(failed: bool) -> f32 {
+    if failed { 640.0 } else { 440.0 }
+}
+
+/// The size of the failed view's sentence, in as many lines as it needs. At least one, also while nothing failed.
+fn failed_size(c: &Ctx) -> (f32, f32) {
+    let w = c.px(empty_width(true) - 48.0).min(c.w - c.px(48.0)).max(1.0);
+    let msg = c.failed.unwrap_or("");
+    let h = c.gfx.measure_lines(msg, &c.f.message, w).ceil();
+    (w, h.max(c.px(28.0)))
+}
+
+fn failed_rect(c: &Ctx) -> Rect {
+    let (w, h) = failed_size(c);
+    rect(((c.w - w) / 2.0).round(), empty_top(c) + c.px(64.0 + 16.0), w, h)
+}
+
+/// The empty view's height from its mark to its last row, with `recent` files, or with the sentence of a failure.
+fn empty_height(c: &Ctx, recent: usize) -> f32 {
+    let list = if recent == 0 {
+        0.0
+    } else {
+        32.0 + 28.0 + 40.0 * recent as f32 + 32.0
+    };
+    let more_lines = if c.failed.is_some() {
+        failed_size(c).1 - c.px(28.0)
+    } else {
+        0.0
+    };
+    c.px(168.0) + c.px(list) + more_lines
+}
+
+/// How many recent files fit under the empty view's buttons, up to six: a short window shows fewer, or none.
+fn recent_shown(c: &Ctx) -> usize {
+    let room = c.h - content_top(c) - c.px(16.0 + 8.0);
+    (0..=c.recent.len().min(6))
+        .rev()
+        .find(|&n| empty_height(c, n) <= room)
+        .unwrap_or(0)
+}
+
 fn empty_top(c: &Ctx) -> f32 {
-    let content = if c.failed.is_some() {
+    let recent = if c.failed.is_some() { 0 } else { recent_shown(c) };
+    let content = if recent == 0 {
         260.0
     } else {
-        260.0
-            + if c.recent.is_empty() {
-                0.0
-            } else {
-                28.0 + 40.0 * c.recent.len().min(6) as f32 + 36.0
-            }
+        260.0 + 28.0 + 40.0 * recent as f32 + 36.0
     };
-    ((c.h - c.px(content)) / 2.0).max(c.px(TOP_H + 16.0)).round()
+    // In a window too short even for the buttons they come first, and the mark moves up under the title bar.
+    let lowest = c.h - empty_height(c, recent) - c.px(8.0);
+    ((c.h - c.px(content)) / 2.0)
+        .max((content_top(c) + c.px(16.0)).min(lowest))
+        .max(content_top(c))
+        .round()
 }
 
 fn layout_mini(c: &Ctx, v: &mut Vec<Control>) {
@@ -482,22 +541,102 @@ fn layout_mini(c: &Ctx, v: &mut Vec<Control>) {
     );
 }
 
-pub fn flyout_row_rect(c: &Ctx, f: &Flyout, i: usize) -> Rect {
-    let row = c.px(36.0);
-    let pad = c.px(6.0);
-    let title = if f.title.is_empty() { 0.0 } else { row };
+/// The tooltip of a row whose name is cut: the whole name (plans/02-ui.md §4.2). Worked out for the row under the pointer
+/// only.
+fn cut_tip(c: &Ctx, id: Id, name: impl FnOnce() -> String, room: f32) -> String {
+    let name = if c.hovered(id) {
+        name()
+    } else {
+        return String::new();
+    };
+    if c.measure(&name, &c.f.body) > room {
+        name
+    } else {
+        String::new()
+    }
+}
+
+const FLYOUT_ROW: f32 = 36.0;
+const FLYOUT_PAD: f32 = 6.0;
+
+/// The rows of a flyout in view. Its title row, if it has one, stays above them.
+pub fn flyout_shown(c: &Ctx, f: &Flyout) -> std::ops::Range<usize> {
+    let title = usize::from(!f.title.is_empty());
+    let fit = ((height(&f.rect) - 2.0 * c.px(FLYOUT_PAD)) / c.px(FLYOUT_ROW)).round() as usize;
+    let fit = fit.saturating_sub(title).max(1).min(f.rows.len());
+    let first = f.scroll.min(f.rows.len() - fit);
+    first..first + fit
+}
+
+/// The scroll at which row `i` of a flyout is in view, as near to the present one as that can be. A heading right above
+/// it comes along.
+pub fn flyout_scroll_to(c: &Ctx, f: &Flyout, i: usize) -> usize {
+    let shown = flyout_shown(c, f);
+    let headed = i > 0 && f.rows[i - 1].header && shown.len() > 1;
+    let top = if headed { i - 1 } else { i };
+    if top < shown.start {
+        top
+    } else if i >= shown.end {
+        i + 1 - shown.len()
+    } else {
+        shown.start
+    }
+}
+
+/// Row `place` of a flyout's surface, from its top: the title row is the first one if there is a title.
+fn flyout_place(c: &Ctx, f: &Flyout, place: usize) -> Rect {
+    let (row, pad) = (c.px(FLYOUT_ROW), c.px(FLYOUT_PAD));
     rect(
         f.rect.left + pad,
-        f.rect.top + pad + title + row * i as f32,
+        f.rect.top + pad + row * place as f32,
         width(&f.rect) - 2.0 * pad,
         row,
     )
 }
 
-/// Positions a flyout of `rows` rows above its anchor (or at a point), inside the window.
+fn layout_flyout(c: &Ctx, f: &Flyout, v: &mut Vec<Control>) {
+    let title = usize::from(!f.title.is_empty());
+    if title > 0 {
+        v.push(Control::new(
+            Id::FlyBack,
+            flyout_place(c, f, 0),
+            LayerId::Flyout,
+            "",
+        ));
+    }
+    for (place, i) in flyout_shown(c, f).enumerate() {
+        let row = &f.rows[i];
+        if row.header {
+            continue;
+        }
+        let id = Id::FlyRow(i as u16);
+        let r = flyout_place(c, f, title + place);
+        let tip = cut_tip(c, id, || row.label.clone(), flyout_label_width(c, row, width(&r)));
+        v.push(Control::new(id, r, LayerId::Flyout, tip).disabled(!row.enabled));
+    }
+}
+
+/// The room a row's trailing text takes, and what that and the chevron leave for the label in a row `w` wide.
+fn flyout_detail_width(c: &Ctx, row: &Row) -> f32 {
+    if row.detail.is_empty() {
+        0.0
+    } else {
+        c.measure(&row.detail, &c.f.caption).ceil() + c.px(4.0)
+    }
+}
+
+fn flyout_label_width(c: &Ctx, row: &Row, w: f32) -> f32 {
+    w - c.px(44.0) - flyout_detail_width(c, row) - if row.chevron { c.px(28.0) } else { 0.0 }
+}
+
+/// Positions a flyout of `rows` rows above its anchor (or at a point), inside the window. As many whole rows as fit; more
+/// than that scroll.
 pub fn place_flyout(c: &Ctx, anchor: Rect, rows: usize, has_title: bool) -> Rect {
     let w = c.px(280.0).min(c.w - c.px(16.0));
-    let h = c.px(36.0) * (rows as f32 + if has_title { 1.0 } else { 0.0 }) + c.px(12.0);
+    let title = usize::from(has_title);
+    let fit = ((c.h - c.px(16.0) - 2.0 * c.px(FLYOUT_PAD)) / c.px(FLYOUT_ROW)) as usize;
+    let places = (rows + title).min(fit.max(1 + title));
+    let h = c.px(FLYOUT_ROW) * places as f32 + 2.0 * c.px(FLYOUT_PAD);
     let point = width(&anchor) == 0.0 && height(&anchor) == 0.0;
     let (mut x, mut y) = if point {
         (anchor.left, anchor.top)
@@ -515,7 +654,7 @@ pub fn place_flyout(c: &Ctx, anchor: Rect, rows: usize, has_title: bool) -> Rect
     if y + h > c.h - c.px(8.0) {
         y = (c.h - h - c.px(8.0)).max(c.px(8.0));
     }
-    rect(x.round(), y.round(), w, h.min(c.h - c.px(16.0)))
+    rect(x.round(), y.round(), w, h)
 }
 
 pub fn sheet_rect(c: &Ctx) -> Rect {
@@ -525,8 +664,61 @@ pub fn sheet_rect(c: &Ctx) -> Rect {
 }
 
 const SHEET_HEADER: f32 = 52.0;
+const QUEUE_FOOTER: f32 = 52.0;
 const QUEUE_ROW: f32 = 44.0;
 const SETTING_ROW: f32 = 40.0;
+
+fn setting_height(c: &Ctx, row: &SettingRow) -> f32 {
+    match row {
+        SettingRow::Section(_) => c.px(36.0),
+        SettingRow::Text { .. } => c.px(32.0),
+        _ => c.px(SETTING_ROW),
+    }
+}
+
+/// The part of a sheet its rows scroll in: under its header and, in the queue, above its footer. A row half under one of
+/// them ends there.
+pub fn sheet_body(c: &Ctx, s: &Sheet) -> Rect {
+    let bottom = match s.kind {
+        SheetKind::Queue => s.rect.bottom - c.px(QUEUE_FOOTER),
+        SheetKind::Settings => s.rect.bottom,
+    };
+    Rect {
+        top: s.rect.top + c.px(SHEET_HEADER),
+        bottom,
+        ..s.rect
+    }
+}
+
+/// The scroll at which row `i` of a sheet is in view, as near to the present one as that can be. The heading and the text
+/// above a setting come along when they fit.
+pub fn sheet_scroll_to(c: &Ctx, s: &Sheet, i: usize) -> f32 {
+    let view = height(&sheet_body(c, s));
+    let (top, first, end) = match s.kind {
+        SheetKind::Queue => {
+            let row = c.px(QUEUE_ROW);
+            (row * i as f32, row * i as f32, row * (i + 1) as f32)
+        }
+        SheetKind::Settings => {
+            let rows = c.settings_rows;
+            let above = |n: usize| rows.iter().take(n).map(|r| setting_height(c, r)).sum::<f32>();
+            let headed = rows[..i.min(rows.len())]
+                .iter()
+                .rev()
+                .take_while(|r| matches!(r, SettingRow::Section(_) | SettingRow::Text { .. }))
+                .count();
+            (above(i), above(i - headed), above(i + 1))
+        }
+    };
+    let top = if end - first <= view { first } else { top };
+    if top < s.scroll {
+        top
+    } else if end > s.scroll + view {
+        end - view
+    } else {
+        s.scroll
+    }
+}
 
 fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
     let r = s.rect;
@@ -536,20 +728,20 @@ fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
         LayerId::Sheet,
         "Close (Esc)",
     ));
-    let body_top = r.top + c.px(SHEET_HEADER);
+    let body = sheet_body(c, s);
     match s.kind {
         SheetKind::Queue => {
-            let footer = c.px(52.0);
             let rh = c.px(QUEUE_ROW);
-            for (i, _) in c.st.queue.iter().enumerate() {
-                let y = body_top + rh * i as f32 - s.scroll;
-                if y + rh <= body_top || y >= r.bottom - footer {
+            for (i, e) in c.st.queue.iter().enumerate() {
+                let y = body.top + rh * i as f32 - s.scroll;
+                if y + rh <= body.top || y >= body.bottom {
                     continue;
                 }
                 let row = rect(r.left + c.px(8.0), y, width(&r) - c.px(16.0), rh);
-                v.push(Control::new(Id::SheetRow(i as u16), row, LayerId::Sheet, ""));
-                if c.ix.hover == Some(Id::SheetRow(i as u16)) || c.ix.hover == Some(Id::SheetRemove(i as u16))
-                {
+                let id = Id::SheetRow(i as u16);
+                let tip = cut_tip(c, id, || e.display(), queue_name_width(c, width(&row)));
+                v.push(Control::new(id, row, LayerId::Sheet, tip));
+                if c.hovered(id) || c.hovered(Id::SheetRemove(i as u16)) {
                     v.push(Control::new(
                         Id::SheetRemove(i as u16),
                         rect(row.right - c.px(40.0), y + c.px(2.0), c.px(40.0), rh - c.px(4.0)),
@@ -558,7 +750,7 @@ fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
                     ));
                 }
             }
-            let fy = r.bottom - footer + c.px(8.0);
+            let fy = body.bottom + c.px(8.0);
             let bw = c.px(40.0);
             v.push(Control::new(
                 Id::QueueLoop,
@@ -580,20 +772,10 @@ fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
             ));
         }
         SheetKind::Settings => {
-            let rh = c.px(SETTING_ROW);
-            let mut y = body_top - s.scroll;
+            let mut y = body.top - s.scroll;
             for (i, row) in c.settings_rows.iter().enumerate() {
-                let hgt = match row {
-                    SettingRow::Section(_) => c.px(36.0),
-                    SettingRow::Text { .. } => c.px(32.0),
-                    _ => rh,
-                };
-                if matches!(
-                    row,
-                    SettingRow::Toggle { .. } | SettingRow::Choice { .. } | SettingRow::Button { .. }
-                ) && y + hgt > body_top
-                    && y < r.bottom
-                {
+                let hgt = setting_height(c, row);
+                if row.works() && y + hgt > body.top && y < body.bottom {
                     v.push(Control::new(
                         Id::SheetRow(i as u16),
                         rect(r.left + c.px(8.0), y, width(&r) - c.px(16.0), hgt),
@@ -607,6 +789,11 @@ fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
     }
 }
 
+/// The room for a name in a queue row `w` wide: beside its number and its remove button.
+fn queue_name_width(c: &Ctx, w: f32) -> f32 {
+    w - c.px(96.0)
+}
+
 /// How far a sheet scrolls: its content less its height, with room at the end.
 pub fn sheet_max_scroll(c: &Ctx, s: &Sheet) -> f32 {
     (sheet_content_height(c, s) - (s.rect.bottom - s.rect.top) + c.px(60.0)).max(0.0)
@@ -614,32 +801,37 @@ pub fn sheet_max_scroll(c: &Ctx, s: &Sheet) -> f32 {
 
 pub fn sheet_content_height(c: &Ctx, s: &Sheet) -> f32 {
     match s.kind {
-        SheetKind::Queue => c.px(QUEUE_ROW) * c.st.queue.len() as f32 + c.px(52.0),
-        SheetKind::Settings => c
-            .settings_rows
-            .iter()
-            .map(|r| match r {
-                SettingRow::Section(_) => c.px(36.0),
-                SettingRow::Text { .. } => c.px(32.0),
-                _ => c.px(SETTING_ROW),
-            })
-            .sum(),
+        SheetKind::Queue => c.px(QUEUE_ROW) * c.st.queue.len() as f32 + c.px(QUEUE_FOOTER),
+        SheetKind::Settings => c.settings_rows.iter().map(|r| setting_height(c, r)).sum(),
     }
+}
+
+/// The room beside a toast's text for its action.
+fn toast_action(c: &Ctx, t: &Toast) -> f32 {
+    if t.action.is_some() { c.px(104.0) } else { 0.0 }
+}
+
+/// Whether the toast's text does not fit (for the tests: only one wider than the window may be cut).
+pub fn toast_cut(c: &Ctx) -> bool {
+    c.ix.toast.as_ref().is_some_and(|t| {
+        c.measure(&t.text, &c.f.body) > width(&toast_rect(c)) - c.px(40.0) - toast_action(c, t)
+    })
 }
 
 pub fn toast_rect(c: &Ctx) -> Rect {
     let Some(t) = &c.ix.toast else {
         return rect(0.0, 0.0, 0.0, 0.0);
     };
-    let tw = text_width(c, &t.text) + c.px(40.0) + if t.action.is_some() { c.px(104.0) } else { 0.0 };
-    let w = tw.min(c.w - c.px(32.0));
+    let action = toast_action(c, t);
+    let w = (c.measure(&t.text, &c.f.body).ceil() + c.px(40.0) + action).min(c.w - c.px(32.0));
     let h = c.px(40.0);
-    rect(((c.w - w) / 2.0).round(), c.px(56.0), w.round(), h)
-}
-
-fn text_width(c: &Ctx, s: &str) -> f32 {
-    // A cheap estimate (the toast's own layer measures exactly when drawn): average glyph width.
-    s.chars().count() as f32 * c.px(7.2)
+    // Clear of what else is there: the update banner, and the mini player's buttons above and beside its centre.
+    let y = if c.mini {
+        c.h - h - c.px(12.0)
+    } else {
+        content_top(c).max(c.px(56.0))
+    };
+    rect(((c.w - w) / 2.0).round(), y, w, h)
 }
 
 // ───────────────────────────── drawing ─────────────────────────────
@@ -669,6 +861,18 @@ fn draw_icon_button(
     };
     p.icon(g, fmt, r, col);
     focus_ring(p, c, ctl, origin, c.px(4.0));
+}
+
+/// The thumb of a list that does not fit: 4 wide along the right of `track`, for the part from `from` to `to` (of 1).
+fn draw_thumb(p: &Painter, c: &Ctx, track: Rect, from: f32, to: f32) {
+    let shown = (to - from).clamp(0.0, 1.0);
+    if shown >= 1.0 {
+        return;
+    }
+    let h = (height(&track) * shown).max(c.px(24.0)).min(height(&track));
+    let y = track.top + (height(&track) - h) * (from / (1.0 - shown)).clamp(0.0, 1.0);
+    let w = c.px(4.0);
+    p.fill_round(rect(track.right - w, y, w, h), w / 2.0, Color::white(0.36));
 }
 
 fn focus_ring(p: &Painter, c: &Ctx, ctl: &Control, origin: (f32, f32), radius: f32) {
@@ -1073,7 +1277,7 @@ fn layout_photo_bar(c: &Ctx, v: &mut Vec<Control>) {
         Id::More,
         rect(x, y, b, b),
         LayerId::Bottom,
-        "Settings",
+        "More options",
     ));
     x -= b + gap;
     v.push(Control::new(
@@ -1196,6 +1400,13 @@ pub fn draw_seek_row(p: &Painter, c: &Ctx, oy: f32) {
     } else {
         String::new()
     };
+    // The right-hand time is a button: it switches between what is left and the whole length.
+    if let Some(ctl) = c.control(Id::TimeRight) {
+        if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
+            p.fill_round(offset(&ctl.rect, 0.0, -oy), c.px(4.0), fill);
+        }
+        focus_ring(p, c, ctl, (0.0, oy), c.px(4.0));
+    }
     p.text(
         &elapsed,
         &c.f.caption,
@@ -1312,11 +1523,10 @@ pub fn draw_toast(p: &Painter, c: &Ctx, r: Rect) {
         tokens::SURFACE_BORDER,
         1.0,
     );
-    let action_w = if t.action.is_some() { c.px(104.0) } else { 0.0 };
     p.text(
         &t.text,
         &c.f.body,
-        rect(c.px(20.0), 0.0, w - c.px(40.0) - action_w, h),
+        rect(c.px(20.0), 0.0, w - c.px(40.0) - toast_action(c, t), h),
         tokens::TEXT,
         DWRITE_TEXT_ALIGNMENT_LEADING,
     );
@@ -1326,6 +1536,7 @@ pub fn draw_toast(p: &Painter, c: &Ctx, r: Rect) {
             p.fill_round(a, height(&a) / 2.0, fill);
         }
         p.text(label, &c.f.body_strong, a, c.accent, DWRITE_TEXT_ALIGNMENT_CENTER);
+        focus_ring(p, c, ctl, (r.left, r.top), height(&a) / 2.0);
     }
 }
 
@@ -1339,8 +1550,8 @@ pub fn draw_empty(p: &Painter, c: &Ctx) {
     if let Some(msg) = c.failed {
         p.text(
             msg,
-            &c.f.subtitle,
-            rect(c.px(24.0), y, c.w - c.px(48.0), c.px(28.0)),
+            &c.f.message,
+            failed_rect(c),
             tokens::ERROR,
             DWRITE_TEXT_ALIGNMENT_CENTER,
         );
@@ -1464,9 +1675,12 @@ pub fn draw_flyout(p: &Painter, c: &Ctx) {
         tokens::SURFACE_BORDER,
         1.0,
     );
-    let pad = c.px(6.0);
-    if !f.title.is_empty() {
-        let tr = rect(pad, pad, w - 2.0 * pad, c.px(36.0));
+    let o = (r.left, r.top);
+    if let Some(back) = c.control(Id::FlyBack) {
+        let tr = offset(&back.rect, -o.0, -o.1);
+        if let Some(fill) = button_fill(c.hovered(back.id), c.pressed(back.id), true) {
+            p.fill_round(tr, c.px(4.0), fill);
+        }
         p.icon(
             glyph::CHEVRON_LEFT,
             &c.f.icon16,
@@ -1480,9 +1694,25 @@ pub fn draw_flyout(p: &Painter, c: &Ctx) {
             tokens::TEXT,
             DWRITE_TEXT_ALIGNMENT_LEADING,
         );
+        focus_ring(p, c, back, o, c.px(4.0));
     }
-    for (i, row) in f.rows.iter().enumerate() {
-        let rr = offset(&flyout_row_rect(c, f, i), -r.left, -r.top);
+    let title = usize::from(!f.title.is_empty());
+    let shown = flyout_shown(c, f);
+    let n = f.rows.len().max(1) as f32;
+    let (first, last) = (
+        flyout_place(c, f, title),
+        flyout_place(c, f, title + shown.len().max(1) - 1),
+    );
+    draw_thumb(
+        p,
+        c,
+        rect(0.0, first.top - o.1, w - 1.0, last.bottom - first.top),
+        shown.start as f32 / n,
+        shown.end as f32 / n,
+    );
+    for (place, i) in shown.enumerate() {
+        let row = &f.rows[i];
+        let rr = offset(&flyout_place(c, f, title + place), -o.0, -o.1);
         let id = Id::FlyRow(i as u16);
         if row.header {
             p.text(
@@ -1515,26 +1745,25 @@ pub fn draw_flyout(p: &Painter, c: &Ctx) {
         } else {
             tokens::TEXT_DISABLED
         };
-        let trailing =
-            if row.chevron { c.px(28.0) } else { 0.0 } + if row.detail.is_empty() { 0.0 } else { c.px(72.0) };
         p.text(
             &row.label,
             &c.f.body,
             rect(
                 rr.left + c.px(36.0),
                 rr.top,
-                width(&rr) - c.px(44.0) - trailing,
+                flyout_label_width(c, row, width(&rr)),
                 height(&rr),
             ),
             col,
             DWRITE_TEXT_ALIGNMENT_LEADING,
         );
         if !row.detail.is_empty() {
-            let dr = rect(rr.right - trailing - c.px(4.0), rr.top, c.px(72.0), height(&rr));
+            let right = rr.right - c.px(4.0) - if row.chevron { c.px(28.0) } else { 0.0 };
+            let dw = flyout_detail_width(c, row);
             p.text(
                 &row.detail,
                 &c.f.caption,
-                dr,
+                rect(right - dw, rr.top, dw, height(&rr)),
                 tokens::TEXT3,
                 DWRITE_TEXT_ALIGNMENT_TRAILING,
             );
@@ -1547,8 +1776,8 @@ pub fn draw_flyout(p: &Painter, c: &Ctx) {
                 tokens::TEXT2,
             );
         }
-        if c.focused(id) {
-            p.stroke_round(rr, c.px(4.0), c.accent, 2.0);
+        if let Some(ctl) = c.control(id) {
+            focus_ring(p, c, ctl, o, c.px(4.0));
         }
     }
 }
@@ -1575,8 +1804,20 @@ pub fn draw_sheet(p: &Painter, c: &Ctx) {
         tokens::TEXT,
         DWRITE_TEXT_ALIGNMENT_LEADING,
     );
-    let body_top = c.px(SHEET_HEADER);
-    p.dc_clip(rect(0.0, body_top, w, h - body_top), || {
+    let body = offset(&sheet_body(c, s), -o.0, -o.1);
+    let content = match s.kind {
+        SheetKind::Queue => c.px(QUEUE_ROW) * c.st.queue.len() as f32,
+        SheetKind::Settings => sheet_content_height(c, s),
+    }
+    .max(1.0);
+    draw_thumb(
+        p,
+        c,
+        rect(0.0, body.top, w - c.px(2.0), height(&body)),
+        s.scroll / content,
+        (s.scroll + height(&body)) / content,
+    );
+    p.dc_clip(body, || {
         for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Sheet) {
             let rr = offset(&ctl.rect, -o.0, -o.1);
             match ctl.id {
@@ -1616,7 +1857,12 @@ pub fn draw_sheet(p: &Painter, c: &Ctx) {
                     p.text(
                         &e.display(),
                         &c.f.body,
-                        rect(rr.left + c.px(44.0), rr.top, width(&rr) - c.px(96.0), height(&rr)),
+                        rect(
+                            rr.left + c.px(44.0),
+                            rr.top,
+                            queue_name_width(c, width(&rr)),
+                            height(&rr),
+                        ),
                         col,
                         DWRITE_TEXT_ALIGNMENT_LEADING,
                     );
@@ -1627,18 +1873,19 @@ pub fn draw_sheet(p: &Painter, c: &Ctx) {
                         p.fill_round(rr, c.px(4.0), fill);
                     }
                     p.icon(glyph::REMOVE, &c.f.icon10, rr, tokens::TEXT2);
+                    focus_ring(p, c, ctl, o, c.px(4.0));
                 }
                 Id::SheetRow(i) => {
                     let Some(row) = c.settings_rows.get(i as usize) else {
                         continue;
                     };
-                    draw_setting_row(p, c, ctl, row, rr);
+                    draw_setting_row(p, c, ctl, row, o);
                 }
                 _ => {}
             }
         }
         if s.kind == SheetKind::Settings {
-            let mut y = body_top - s.scroll;
+            let mut y = body.top - s.scroll;
             for row in c.settings_rows {
                 match row {
                     SettingRow::Section(t) => {
@@ -1649,7 +1896,6 @@ pub fn draw_sheet(p: &Painter, c: &Ctx) {
                             c.accent,
                             DWRITE_TEXT_ALIGNMENT_LEADING,
                         );
-                        y += c.px(36.0);
                     }
                     SettingRow::Text { text } => {
                         p.text(
@@ -1659,10 +1905,10 @@ pub fn draw_sheet(p: &Painter, c: &Ctx) {
                             tokens::TEXT2,
                             DWRITE_TEXT_ALIGNMENT_LEADING,
                         );
-                        y += c.px(32.0);
                     }
-                    _ => y += c.px(SETTING_ROW),
+                    _ => {}
                 }
+                y += setting_height(c, row);
             }
         }
     });
@@ -1707,7 +1953,8 @@ pub fn draw_sheet(p: &Painter, c: &Ctx) {
     }
 }
 
-fn draw_setting_row(p: &Painter, c: &Ctx, ctl: &Control, row: &SettingRow, rr: Rect) {
+fn draw_setting_row(p: &Painter, c: &Ctx, ctl: &Control, row: &SettingRow, o: (f32, f32)) {
+    let rr = offset(&ctl.rect, -o.0, -o.1);
     if let Some(fill) = button_fill(c.hovered(ctl.id), c.pressed(ctl.id), true) {
         p.fill_round(rr, c.px(4.0), fill);
     }
@@ -1737,22 +1984,21 @@ fn draw_setting_row(p: &Painter, c: &Ctx, ctl: &Control, row: &SettingRow, rr: R
             }
         }
         SettingRow::Choice { label, value, .. } => {
+            // The label gets what the value leaves.
+            let right = rr.right - c.px(32.0);
+            let vw = c.measure(value, &c.f.body).ceil().min(width(&rr) / 2.0);
+            let left = rr.left + c.px(12.0);
             p.text(
                 label,
                 &c.f.body,
-                rect(rr.left + c.px(12.0), rr.top, width(&rr) * 0.45, height(&rr)),
+                rect(left, rr.top, right - vw - c.px(8.0) - left, height(&rr)),
                 tokens::TEXT,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
             );
             p.text(
                 value,
                 &c.f.body,
-                rect(
-                    rr.left + width(&rr) * 0.45,
-                    rr.top,
-                    width(&rr) * 0.55 - c.px(32.0),
-                    height(&rr),
-                ),
+                rect(right - vw, rr.top, vw, height(&rr)),
                 tokens::TEXT2,
                 DWRITE_TEXT_ALIGNMENT_TRAILING,
             );
@@ -1775,7 +2021,7 @@ fn draw_setting_row(p: &Painter, c: &Ctx, ctl: &Control, row: &SettingRow, rr: R
         }
         _ => {}
     }
-    focus_ring(p, c, ctl, (0.0, 0.0), c.px(4.0));
+    focus_ring(p, c, ctl, o, c.px(4.0));
 }
 
 pub fn draw_tooltip(p: &Painter, c: &Ctx, text: &str, w: f32, h: f32) {
@@ -1946,9 +2192,7 @@ pub fn end_card(c: &Ctx) -> Option<EndCard> {
     let replay = rect((left + (w - d) / 2.0).round(), top, d, d);
     let caption = rect(left, top + d + gap, w, cap_h);
     let next = next.map(|label| {
-        let pw = (text_width(c, &label) + c.px(48.0))
-            .clamp(c.px(160.0).min(w), w)
-            .round();
+        let pw = (c.measure(&label, &c.f.body_strong).ceil() + c.px(48.0)).clamp(c.px(160.0).min(w), w);
         let r = rect(
             (left + (w - pw) / 2.0).round(),
             caption.bottom + c.px(16.0),
@@ -2022,7 +2266,7 @@ pub struct ArtLayout {
 }
 
 pub fn art_layout(c: &Ctx) -> ArtLayout {
-    let top = c.px(TOP_H);
+    let top = content_top(c);
     let avail_h = (c.h - top - c.px(BOTTOM_SCRIM)).max(c.px(96.0));
     let Some(cv) = c.cover else {
         // The placeholder glyph, centred in the space between the bars.

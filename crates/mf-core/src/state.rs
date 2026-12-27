@@ -52,7 +52,7 @@ pub struct Track {
 }
 
 impl Track {
-    /// "English · AAC 5.1", "Track 2 · SRT (external)".
+    /// "English · E-AC-3 5.1", "Track 2 · SRT (external)".
     pub fn label(&self) -> String {
         let mut name = if !self.title.is_empty() {
             self.title.clone()
@@ -67,7 +67,7 @@ impl Track {
                 name = format!("{name} ({lang})");
             }
         }
-        let mut detail = self.codec.to_uppercase();
+        let mut detail = crate::format::codec(&self.codec);
         if self.kind == "audio" && self.channels > 0 {
             let ch = match self.channels {
                 1 => "mono".to_string(),
@@ -167,8 +167,13 @@ pub struct PlayerState {
     pub volume: f64,
     pub muted: bool,
     pub speed: f64,
+    /// Playback of this file has started: what the engine told of its picture is about this file, not the one before.
+    pub started: bool,
+    /// The picture as it is stored; `picture_size` is how it shows.
     pub width: i64,
     pub height: i64,
+    /// How far the picture is turned to be shown, in degrees clockwise.
+    pub rotate: i64,
     pub hwdec: String,
     pub vo_configured: bool,
     pub albumart: bool,
@@ -231,15 +236,13 @@ pub enum Effect {
 }
 
 impl PlayerState {
-    /// The sentence for a failure and the file it is about: the file of the queue entry the engine named, or the current
-    /// path when the queue does not hold it.
-    pub fn failure(&self, code: i32, entry_id: i64) -> (String, String) {
-        let path = self
-            .queue
-            .iter()
-            .find(|e| e.id == entry_id)
-            .map(|e| e.path.clone())
-            .unwrap_or_else(|| self.path.clone());
+    /// The sentence for a failure and the file it is about: the file of the queue entry the engine named; when the queue
+    /// does not hold it, because the engine tells the queue later than its events, the file that was `asked` for last, or
+    /// the current path.
+    pub fn failure(&self, code: i32, entry_id: i64, asked: Option<&str>) -> (String, String) {
+        let entry = self.queue.iter().find(|e| e.id == entry_id);
+        let path = entry.map(|e| e.path.as_str()).or(asked).unwrap_or(&self.path);
+        let path = path.to_string();
         (crate::errors::end_file_message(code, &path), path)
     }
 
@@ -256,6 +259,16 @@ impl PlayerState {
     pub fn queue_finished(&self) -> bool {
         let n = self.queue.len();
         self.phase == Phase::Ended && n > 1 && self.queue_pos.is_none_or(|p| p + 1 >= n)
+    }
+
+    /// The picture's width and height as it shows: a phone stores a portrait clip lying on its side, with a note to turn
+    /// it. (0, 0) until the engine has told them.
+    pub fn picture_size(&self) -> (i64, i64) {
+        if self.rotate % 180 == 90 {
+            (self.height, self.width)
+        } else {
+            (self.width, self.height)
+        }
     }
 
     pub fn has_video(&self) -> bool {
@@ -382,6 +395,7 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             s.metadata = Metadata::default();
             s.file_serial += 1;
             s.path_told = false;
+            s.started = false;
             s.phase = Phase::Loading;
             s.auto_started = std::mem::take(&mut s.ended_at_eof);
             fx.push(Effect::FileStarted);
@@ -394,6 +408,7 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
         Event::PlaybackRestart => {
             s.seeking = false;
             s.loaded = true;
+            s.started = true;
             s.recompute_phase();
             fx.push(Effect::PlaybackRestarted);
         }
@@ -581,6 +596,7 @@ fn apply_property(s: &mut PlayerState, prop: Prop, v: &Node, fx: &mut Vec<Effect
         Prop::Shuffle => s.shuffle = v.as_bool().unwrap_or(false),
         Prop::Dwidth => s.width = v.as_i64().unwrap_or(0),
         Prop::Dheight => s.height = v.as_i64().unwrap_or(0),
+        Prop::Rotate => s.rotate = v.as_i64().unwrap_or(0),
         Prop::HwdecCurrent => s.hwdec = v.as_str().unwrap_or("").to_string(),
         Prop::VoConfigured => s.vo_configured = v.as_bool().unwrap_or(false),
         Prop::AlbumArt => {
@@ -763,6 +779,26 @@ mod tests {
     }
 
     #[test]
+    fn a_turned_picture_has_its_sides_swapped() {
+        let mut s = PlayerState::new();
+        assert_eq!(s.picture_size(), (0, 0));
+        for (p, v) in [(Prop::Dwidth, 1920), (Prop::Dheight, 1080), (Prop::Rotate, 90)] {
+            reduce(&mut s, &prop(p, Node::Int64(v)));
+        }
+        assert_eq!(s.picture_size(), (1080, 1920));
+        for (turned, size) in [
+            (Node::Int64(270), (1080, 1920)),
+            (Node::Int64(180), (1920, 1080)),
+            (Node::Int64(0), (1920, 1080)),
+            // The next file: the engine has no picture yet.
+            (Node::None, (1920, 1080)),
+        ] {
+            reduce(&mut s, &prop(Prop::Rotate, turned));
+            assert_eq!(s.picture_size(), size);
+        }
+    }
+
+    #[test]
     fn a_path_is_the_new_files_only_once_it_is_told() {
         let mut s = PlayerState::default();
         reduce(&mut s, &Event::StartFile { entry_id: 1 });
@@ -777,6 +813,12 @@ mod tests {
         assert!(!s.path_told);
         reduce(&mut s, &prop(Prop::Path, Node::str("C:\\b.mp4")));
         assert!(s.path_told);
+        // Its picture's size is the old file's until it has started.
+        assert!(!s.started);
+        reduce(&mut s, &Event::PlaybackRestart);
+        assert!(s.started);
+        reduce(&mut s, &Event::StartFile { entry_id: 3 });
+        assert!(!s.started);
     }
 
     #[test]
@@ -798,11 +840,12 @@ mod tests {
                 Node::Array(vec![entry(1, "C:\\a.mp4"), entry(2, "C:\\b.mp4")]),
             ),
         );
-        let (message, path) = s.failure(-13, 2);
+        let (message, path) = s.failure(-13, 2, Some("C:\\c.mp4"));
         assert_eq!(path, "C:\\b.mp4");
         assert!(message.contains("“b.mp4”"), "{message}");
-        // An entry the queue does not hold yet: the path, as before.
-        assert_eq!(s.failure(-13, 9).1, "C:\\a.mp4");
+        // An entry the queue does not hold yet: the file that was asked for, not the one that played; else the path.
+        assert_eq!(s.failure(-13, 9, Some("C:\\c.mp4")).1, "C:\\c.mp4");
+        assert_eq!(s.failure(-13, 9, None).1, "C:\\a.mp4");
     }
 
     #[test]

@@ -1,0 +1,11 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "size": [900, 500], "settings": { "queue_folder": true, "volume": 50, "slideshow_seconds": 4 } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "queue": { "min": 40 } }, "timeout": 8000 }, { "key": "Space" }, { "wait": { "paused": true } }, { "remember": ["queue_pos", "queue"] },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "key": "End" }, { "wait": { "focus": { "not": null } } }, { "key": "Home" }, { "wait": { "focus": "sheetrow0", "controls.sheetrow0.focused": true, "volume": 50 }, "why": "the first row, scrolled into view" },
+  { "key": "Down", "times": 12 }, { "wait": { "focus": "sheetrow12", "volume": 50 } }, { "key": "PageDown" }, { "wait": { "focus": { "not": "sheetrow12" }, "queue_pos": { "eq_saved": "queue_pos" } }, "why": "a page down the list, not the next file" },
+  { "key": "Home" }, { "key": "Down" }, { "wait": { "focus": "sheetrow1" } }, { "key": "Enter" }, { "wait": { "queue_pos": 1, "sheet": "Queue" }, "timeout": 5000 },
+  { "key": "Delete" }, { "sleep": 400 }, { "expect": { "focus": "sheetrow1", "queue_items.0": { "ne_path": "queue_items.1" } } }, { "key": "Esc" }, { "wait": { "sheet": null, "focus": null } },
+  { "key": "Ctrl+Comma" }, { "wait": { "sheet": "Settings" } }, { "key": "Down" }, { "wait": { "focus": "sheetrow1" } }, { "key": "Space" }, { "wait": { "settings.hwdec": false }, "why": "Space acts on the row that shows the ring" },
+  { "key": "Down", "times": 5 }, { "wait": { "focus": "sheetrow7", "volume": 50 } }, { "key": "Enter" }, { "wait": { "settings.slideshow_seconds": 8 } },
+  { "key": "Down", "times": 40 }, { "wait": { "controls.sheetrow1": null, "volume": 50 }, "why": "the list stops at its end, and has scrolled there" }, { "remember": ["focus"] }, { "key": "Down" }, { "sleep": 100 }, { "expect": { "focus": { "eq_saved": "focus" } } },
+  { "key": "Tab" }, { "wait": { "focus": "sheetclose" } }, { "key": "Tab" }, { "wait": { "focus": "sheetrow1", "controls.sheetrow1.focused": true }, "why": "Tab goes through every row, also those out of view" }, { "shot": "ring" }
+] }

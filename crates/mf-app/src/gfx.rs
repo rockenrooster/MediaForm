@@ -436,6 +436,21 @@ impl Gfx {
     }
 }
 
+impl Gfx {
+    /// Height of `text` in a `format` that wraps, in lines at most `width` wide, in pixels.
+    pub fn measure_lines(&self, text: &str, format: &IDWriteTextFormat, width: f32) -> f32 {
+        let w: Vec<u16> = text.encode_utf16().collect();
+        let mut m = DWRITE_TEXT_METRICS::default();
+        // SAFETY: the slice lives for the call; the metrics are a local.
+        let measured = unsafe {
+            self.dwrite
+                .CreateTextLayout(&w, format, width, 10_000.0)
+                .and_then(|l| l.GetMetrics(&mut m))
+        };
+        if measured.is_ok() { m.height } else { 0.0 }
+    }
+}
+
 /// The root's children in a fixed z-order. Every insertion names a neighbour, so DirectComposition's
 /// rule for a null reference (`insertAbove = TRUE` puts the visual at the *bottom*) never applies.
 #[derive(Default)]

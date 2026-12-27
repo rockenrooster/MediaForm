@@ -970,3 +970,49 @@ Not checked: two real monitors, with the same scale or not; the function is test
   the entry goes, and anything opened meanwhile wins. The search for other such calls found one: the exact Pictures folder
   was verified on the UI thread, and it can be redirected to a share; it is no longer verified there.
 - *The installer of an update* (case 98) stayed in the data folder. It goes at the next start.
+
+*Menus, sheets and photos*
+
+- *Menus scroll* (case 99). With 30 subtitle tracks the rows ran past the window, "Add subtitle file…" could not be reached,
+  in the smallest window neither could Settings, and the wheel over a menu changed the volume. A menu now has as many
+  whole rows as fit; the wheel moves it by rows and never reaches the volume, a thumb shows how much there is, a choice
+  opens with what is in force in view, and the row with the keyboard's focus always is.
+- *The mini player's menu* (case 101) could not be used at all: the layout ended before it came to menus, and to a message's
+  "Start over". A sheet opened there by its key was drawn and dead; it does not open there any more.
+- *Pages* (case 100). The title of a page is a button. Opened by a key, a page starts at the row in force, and going back
+  returns to the row it was opened from; before, the focus stayed on whichever row had the same number.
+- *Sheets by keyboard* (case 102): every row can be reached and is scrolled into view with the heading above it; Up and Down
+  changed the volume, and Tab saw only what was laid out. Delete removes a row of the queue, whose remove button shows
+  for the pointer only. The focus ring of Settings was drawn outside the sheet's surface: nobody ever saw it, and in high
+  contrast it is also the mark of the row under the pointer, which menus did not have at all.
+- *What is open covers what is beneath* (case 103, found while testing it). The hit test went on to the layers below when a
+  sheet or a menu had no control at that point, so a click beside the queue's buttons opened the speed menu under the
+  sheet. And a row half scrolled under the header still took clicks there: the lower part of the close button played it.
+- *Short windows* (case 104): the start view shows as many recent files as fit, under the update banner. *Texts* (case 105):
+  messages were sized by a guess of 7.2 a character and are measured now; a name that is cut has a tooltip with all of
+  it. *Tooltips* (case 108): one that was due came up over the menu its button had opened.
+- *Photos have a menu* (case 106): a right-click opened the film's, whose Speed and Loop acted on the player behind the photo.
+  *Their bar hides* (case 107): the engine is idle behind a photo, and idle kept the bars, so a slideshow always ran under
+  them. Steps leave them hidden; zoom, turn and the slideshow's start and end show them, because the bar shows those.
+- *The pointer* (case 111). Windows asks a window for its pointer only when the mouse moves, and that was the only place where
+  it was hidden: after the bars had gone, a mouse at rest left its arrow on the film. The case for it only looked at
+  what the pointer should be. The program now says it itself when the bars go and come. That the arrow really goes was
+  not seen: the test windows are off-screen.
+- *Films that are stored lying down* (case 110, unit tests), as phones store upright clips with a note to turn them. The engine
+  turns only what it draws: the size it reports, the preview's software renderer, `screenshot-raw` and `screenshot` are all
+  as stored. The mini player's shape, the previews, copied pictures and saved screenshots now take the turn into account
+  (`video-out-params/rotate`); a screenshot's file is turned after the engine has written it, in its own depth and with
+  its colour data.
+- *The mini player's shape, once more.* In the full run case 87 failed once: between two files the engine's sizes are still the
+  old file's, and for a moment a video was judged by the cover of the song before it. A picture's size now counts from
+  the moment its file has started (`PlayerState::started`).
+- *The error view after a film* (case 112, a unit test). The film's control bar stayed drawn under it, dead; the sentence was
+  cut off at both ends by its surface, which is as narrow as the list of recent files; and in one of three tries it named
+  the film before, because the engine had not told its queue yet. The bar is cleared, the sentence wraps, and until the
+  queue is known the file that was asked for is the one it is about.
+- *Show subtitles automatically* (case 109) was an option of the start only. It is now also set while running, where the engine
+  applies it to the file that plays and to the next ones.
+- *A window closed while minimised* (unit test) forgot that it was maximised.
+
+Seen on the way and left alone: off-screen, a fade that begins while nothing else moves stays at its start until the next
+change, so some pictures of the tests show no menu. A page that opens while its menu still fades in is shown at once.

@@ -7,7 +7,7 @@
 //! Steps (one operation each): `wait` / `expect` {path: expected} (with `timeout` ms), `sleep` ms,
 //! `move` / `click` / `dblclick` / `rclick` control-or-[x,y] (optional `at` [fx,fy] inside the control),
 //! `drag` control with `from` and `to` fractions, `key` "Ctrl+Shift+O" or "Alt+Enter", `wheel` control-or-[x,y] with
-//! `delta`, `shift`, `horizontal`, `drop` [files] with `append`, `size` [w,h] (client), `nc` "min" |
+//! `delta`, `shift`, `horizontal` (both `times` over, in one go), `drop` [files] with `append`, `size` [w,h] (client), `nc` "min" |
 //! "max" | "close", `shot` name, `close`, `restart`, `second-launch` [args], `burst` [files] (one launch per
 //! file, all at once; `append`; `late` {"index", "ms"} holds one launch up before it hands over; `stall`
 //! {"index", "ms"} creates that launch and the rest that much later), `lose-device` (the render thread acts as if
@@ -18,7 +18,8 @@
 //! `closing` (posts the close and goes on without waiting; "busy": with the window's thread held up, so that the next
 //! launch's file is taken in before the window closes), `next-launch` [files] (after `closing`: a window of its own, with
 //! which the case goes on; `each`: one launch per file, all at once, and with no files the window must come by itself),
-//! `files` folder with `count` or `min` (so many files in it, or at least). `restart`, `kill` and `end-session` take
+//! `files` folder with `count` or `min` (so many files in it, or at least), `picture` file or folder with `size` (the size
+//! of a screenshot, or of the copied picture "{data}/clipboard.dib"). `restart`, `kill` and `end-session` take
 //! other `args` for the new start.
 //! Paths: `phase`, `counters.time-pos`, `queue_items.0`, `controls.<name>.<field>`. Expected: a value, or
 //! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`, `{"eq_saved": name}`,
@@ -540,6 +541,7 @@ fn vk_of(name: &str) -> Option<u16> {
         "pagedown" => 0x22,
         "backspace" => 0x08,
         "apps" | "menu" => 0x5D,
+        "delete" => 0x2E,
         "comma" | "," => 0xBC,
         "period" | "." => 0xBE,
         "[" => 0xDB,
@@ -672,7 +674,26 @@ const OPS: &[&str] = &[
     "closing",
     "next-launch",
     "files",
+    "picture",
 ];
+
+/// The width and height of a PNG file or of a copied picture (`clipboard.dib`). A folder stands for the one file in it.
+fn picture_size(path: &Path) -> Option<(i64, i64)> {
+    let file = if path.is_dir() {
+        std::fs::read_dir(path).ok()?.flatten().next()?.path()
+    } else {
+        path.to_path_buf()
+    };
+    let b = std::fs::read(file).ok()?;
+    let four = |at: usize| b.get(at..at + 4)?.try_into().ok();
+    if b.starts_with(b"\x89PNG") {
+        let n = |at| four(at).map(|b| u32::from_be_bytes(b) as i64);
+        Some((n(16)?, n(20)?))
+    } else {
+        let n = |at| four(at).map(|b| i32::from_le_bytes(b).abs() as i64);
+        Some((n(4)?, n(8)?))
+    }
+}
 
 fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -> Result<(), String> {
     let op = st
@@ -707,8 +728,10 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             }
         }
         "no-overlap" => {
-            // plans/02-ui.md §11 item 5: hit areas at least 40×40 (scaled), neighbours never overlapping.
+            // plans/02-ui.md §11 item 5: hit areas at least 40×40 (scaled), neighbours never overlapping; and nothing
+            // outside the window (a sheet's rows go under its edges as they scroll).
             let d = s.dump(env)?;
+            let side = |i: usize| d["client"][i].as_f64().unwrap_or(0.0) + 0.5;
             let scale = d["dpi"].as_f64().unwrap_or(96.0) / 96.0;
             let ctl: Vec<&Value> = d["controls"]
                 .as_array()
@@ -723,6 +746,10 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             let mut problems = Vec::new();
             for (i, a) in ctl.iter().enumerate() {
                 let ra = r(a);
+                let inside = ra.0 >= -0.5 && ra.1 >= -0.5 && ra.2 <= side(0) && ra.3 <= side(1);
+                if a["layer"] != "Sheet" && !inside {
+                    problems.push(format!("{} leaves the window ({ra:?})", a["name"]));
+                }
                 let big = |k: &str| a[k].as_f64().unwrap_or(0.0) >= 40.0 * scale - 0.5;
                 let small_ok = matches!(a["name"].as_str(), Some("seek" | "volume" | "timeright"))
                     || a["layer"] != "Bottom";
@@ -845,7 +872,12 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             }
             post(s.hwnd, 0x0202, 0, lparam_xy(b.0, b.1));
         }
-        "key" => send_key(s, arg.as_str().ok_or("key needs a string")?)?,
+        "key" => {
+            let key = arg.as_str().ok_or("key needs a string")?;
+            for _ in 0..st["times"].as_u64().unwrap_or(1) {
+                send_key(s, key)?;
+            }
+        }
         "wheel" => {
             let d = s.dump(env)?;
             let (x, y) = point(st, arg, &d)?;
@@ -854,7 +886,9 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             let delta = st["delta"].as_i64().unwrap_or(120) as i16 as u16 as usize;
             let keys = if st["shift"] == true { 0x0004 } else { 0 };
             let msg = if st["horizontal"] == true { 0x020E } else { 0x020A };
-            post(s.hwnd, msg, (delta << 16) | keys, lparam_xy(ox + x, oy + y));
+            for _ in 0..st["times"].as_u64().unwrap_or(1) {
+                post(s.hwnd, msg, (delta << 16) | keys, lparam_xy(ox + x, oy + y));
+            }
         }
         "drop" => {
             let mut lines = vec![if st["append"] == true { "append" } else { "replace" }.to_string()];
@@ -890,6 +924,21 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                 let _ = std::fs::create_dir_all(folder);
             }
             std::fs::write(&to, data).map_err(|e| format!("copy to {to}: {e}"))?;
+        }
+        "picture" => {
+            let path = expand(arg.as_str().ok_or("picture needs a file or a folder")?, env);
+            let want = (st["size"][0].as_i64(), st["size"][1].as_i64());
+            let deadline = Instant::now() + Duration::from_millis(st["timeout"].as_u64().unwrap_or(2000));
+            loop {
+                let size = picture_size(Path::new(&path));
+                if size.map(|(w, h)| (Some(w), Some(h))) == Some(want) {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!("{path} is {size:?}, expected {}", st["size"]));
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
         }
         "warm" => {
             // Reads every file of a folder once, so that timings measure MediaForm and not the drive (the corpus

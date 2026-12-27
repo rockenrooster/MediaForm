@@ -35,9 +35,10 @@ pub enum Prop {
     HwdecCurrent,
     VoConfigured,
     AlbumArt,
+    Rotate,
 }
 
-pub const ALL: [Prop; 30] = [
+pub const ALL: [Prop; 31] = [
     Prop::Pause,
     Prop::IdleActive,
     Prop::CoreIdle,
@@ -68,6 +69,7 @@ pub const ALL: [Prop; 30] = [
     Prop::HwdecCurrent,
     Prop::VoConfigured,
     Prop::AlbumArt,
+    Prop::Rotate,
 ];
 
 impl Prop {
@@ -103,6 +105,7 @@ impl Prop {
             Prop::HwdecCurrent => "hwdec-current",
             Prop::VoConfigured => "vo-configured",
             Prop::AlbumArt => "current-tracks/video/albumart",
+            Prop::Rotate => "video-out-params/rotate",
         }
     }
 
@@ -120,7 +123,7 @@ impl Prop {
             | Prop::VoConfigured
             | Prop::AlbumArt => Format::Flag,
             Prop::Duration | Prop::Volume | Prop::Speed => Format::Double,
-            Prop::Chapter | Prop::PlaylistPos | Prop::Dwidth | Prop::Dheight => Format::Int64,
+            Prop::Chapter | Prop::PlaylistPos | Prop::Dwidth | Prop::Dheight | Prop::Rotate => Format::Int64,
             Prop::MediaTitle | Prop::Path | Prop::HwdecCurrent => Format::String,
             Prop::Metadata
             | Prop::TrackList

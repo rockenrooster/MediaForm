@@ -24,9 +24,63 @@ pub fn speed(speed: f64) -> String {
     format!("{s}×")
 }
 
+/// A codec by the name people know. The engine gives FFmpeg's ("subrip", "hdmv_pgs_subtitle"); what is not listed is an
+/// abbreviation nearly always, and is written in capitals.
+pub fn codec(name: &str) -> String {
+    let known = match name {
+        "subrip" => "SRT",
+        "webvtt" | "webvtt-webm" => "WebVTT",
+        "mov_text" | "text" => "Text",
+        "hdmv_pgs_subtitle" => "PGS",
+        "hdmv_text_subtitle" => "Blu-ray text",
+        "dvd_subtitle" => "VobSub",
+        "dvb_subtitle" => "DVB",
+        "dvb_teletext" => "Teletext",
+        "arib_caption" => "ARIB",
+        "eia_608" => "Closed captions",
+        "ac3" => "AC-3",
+        "eac3" => "E-AC-3",
+        "truehd" => "TrueHD",
+        "opus" => "Opus",
+        "vorbis" => "Vorbis",
+        "speex" => "Speex",
+        "wavpack" => "WavPack",
+        "wmav1" | "wmav2" | "wmapro" | "wmalossless" | "wmavoice" => "WMA",
+        n if n.starts_with("pcm_") => "PCM",
+        n if n.starts_with("adpcm_") => "ADPCM",
+        n => return n.to_uppercase(),
+    };
+    known.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codecs() {
+        for (name, want) in [
+            ("subrip", "SRT"),
+            ("ass", "ASS"),
+            ("hdmv_pgs_subtitle", "PGS"),
+            ("dvd_subtitle", "VobSub"),
+            ("dvb_subtitle", "DVB"),
+            ("webvtt-webm", "WebVTT"),
+            ("eac3", "E-AC-3"),
+            ("ac3", "AC-3"),
+            ("truehd", "TrueHD"),
+            ("pcm_s24le", "PCM"),
+            ("opus", "Opus"),
+            ("vorbis", "Vorbis"),
+            ("aac", "AAC"),
+            ("dts", "DTS"),
+            // Not known here: as it is, in capitals.
+            ("atrac3p", "ATRAC3P"),
+            ("", ""),
+        ] {
+            assert_eq!(codec(name), want);
+        }
+    }
 
     #[test]
     fn times() {

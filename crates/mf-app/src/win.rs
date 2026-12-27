@@ -16,9 +16,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowPlacement, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW,
-    SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT,
+    GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowPlacement, SW_SHOWMAXIMIZED,
+    SW_SHOWMINIMIZED, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT,
+    WPF_RESTORETOMAXIMIZED,
 };
 
 /// Development instances can run entirely off-screen (`MEDIAFORM_DEV_OFFSCREEN=1`): the window sits beyond
@@ -188,6 +189,12 @@ pub fn placement(hwnd: HWND) -> WINDOWPLACEMENT {
     // SAFETY: out-pointer with its size set.
     let _ = unsafe { GetWindowPlacement(hwnd, &mut p) };
     p
+}
+
+/// Whether a window of this placement is maximised, or was when it was minimised and comes back so.
+pub fn is_maximised(p: &WINDOWPLACEMENT) -> bool {
+    p.showCmd == SW_SHOWMAXIMIZED.0 as u32
+        || (p.showCmd == SW_SHOWMINIMIZED.0 as u32 && p.flags.contains(WPF_RESTORETOMAXIMIZED))
 }
 
 /// The monitor rectangle (full and work area) nearest the window. Off-screen instances get a
@@ -504,6 +511,12 @@ mod tests {
                     assert_eq!((rect(), topmost()), (screen, false));
                     normal.restore(hwnd);
                     assert_eq!(state(), before);
+                    // Minimised, it still counts as what it comes back to.
+                    assert_eq!(is_maximised(&placement(hwnd)), maximised);
+                    let _ = ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+                    assert!(IsIconic(hwnd).as_bool());
+                    assert_eq!(is_maximised(&placement(hwnd)), maximised);
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
                 }
                 let _ = DestroyWindow(hwnd);
                 CloseDesktop(desktop);

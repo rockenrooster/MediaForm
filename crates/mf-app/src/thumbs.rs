@@ -46,13 +46,14 @@ struct Line([u8; 64]);
 const MPV_RENDER_UPDATE_FRAME: u64 = 1;
 
 impl Thumbs {
-    /// Starts the worker for `file` at `size` (even width and height, from the video's aspect).
-    pub fn start(file: &str, size: (u32, u32), hwnd: HWND) -> Thumbs {
+    /// Starts the worker for `file` at `size` (even width and height, from the aspect the video is stored in), which is
+    /// shown turned clockwise by `turn` degrees.
+    pub fn start(file: &str, size: (u32, u32), turn: i64, hwnd: HWND) -> Thumbs {
         let sync: Sync = Arc::new((Mutex::new(Shared::default()), Condvar::new()));
         let (s, f, h) = (sync.clone(), file.to_string(), hwnd.0 as isize);
         let thread = std::thread::Builder::new()
             .name("mf-thumbs".into())
-            .spawn(move || worker(&f, size, s, h))
+            .spawn(move || worker(&f, size, turn, s, h))
             .ok();
         Thumbs {
             sync,
@@ -89,7 +90,7 @@ impl Drop for Thumbs {
     }
 }
 
-fn worker(file: &str, size: (u32, u32), sync: Sync, hwnd: isize) {
+fn worker(file: &str, size: (u32, u32), turn: i64, sync: Sync, hwnd: isize) {
     let scratch = std::env::temp_dir();
     let mut cfg = EngineConfig::new(scratch.clone(), scratch.clone(), scratch);
     cfg.hwdec = false;
@@ -178,9 +179,10 @@ fn worker(file: &str, size: (u32, u32), sync: Sync, hwnd: isize) {
                 for a in bgra.iter_mut().skip(3).step_by(4) {
                     *a = 255;
                 }
+                let (w, h, bgra) = crate::photos::turned(bgra, w, ht, turn);
                 sync.0.lock().unwrap_or_else(|e| e.into_inner()).result = Some(Thumb {
                     w,
-                    h: ht,
+                    h,
                     time: sent.unwrap_or(0.0),
                     bgra,
                 });

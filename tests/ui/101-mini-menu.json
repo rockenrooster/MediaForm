@@ -1,0 +1,12 @@
+{ "launch": { "args": ["{corpus}/ui/ten-minutes.mp4", "{corpus}/video/h264.mp4"], "settings": { "queue_folder": false, "resume": true } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "duration": { "min": 599 } }, "timeout": 8000 }, { "key": "5" }, { "wait": { "position": { "min": 299 } } },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini" } }, { "key": "Q" }, { "sleep": 100 }, { "expect": { "sheet": null }, "why": "a sheet has no room here" },
+  { "rclick": [100, 60] }, { "wait": { "flyout": "Mini/Main" } }, { "no-overlap": true },
+  { "click-row": "Pause" }, { "wait": { "paused": true, "flyout": null }, "why": "the rows of its menu work" },
+  { "rclick": [100, 60] }, { "wait": { "flyout": "Mini/Main" } }, { "click-row": "Next" }, { "wait": { "queue_pos": 1, "phase": "Playing" } },
+  { "key": "Apps" }, { "wait": { "flyout": "Mini/Main" } }, { "key": "Down", "times": 3 }, { "wait": { "focus": "flyrow2" } }, { "key": "Enter" },
+  { "wait": { "queue_pos": 0, "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" }, "client.1": 216 }, "timeout": 5000 },
+  { "click": "toastaction" }, { "wait": { "position": { "max": 3 } }, "why": "Start over can be pressed here too" },
+  { "size": [240, 135] }, { "wait": { "client.0": 240 } }, { "rclick": [60, 60] }, { "wait": { "flyout": "Mini/Main" } }, { "no-overlap": true }, { "shot": "small" },
+  { "wheel": [120, 60], "delta": -120, "times": 5 }, { "sleep": 100 }, { "click-row": "Back to full window" }, { "wait": { "mode": "Normal", "flyout": null }, "why": "at its smallest the menu scrolls" }
+] }

@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/video/h264-rotated.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 }, { "key": "Space" }, { "wait": { "paused": true } },
+  { "move": "seek", "at": [0.5, 0.5] }, { "wait": { "thumb_size": [180, 240] }, "timeout": 5000, "why": "a phone's portrait clip is stored on its side with a note to turn it: its preview is upright" }, { "shot": "preview" },
+  { "pixel": [580, 360], "near": [32, 96, 192], "tol": 40 }, { "pixel": [580, 570], "near": [32, 96, 192], "tol": 40, "settle": 0 }, { "pixel": [700, 360], "near": [192, 96, 32], "tol": 40, "settle": 0 }, { "pixel": [700, 570], "near": [192, 96, 32], "tol": 40, "settle": 0, "why": "blue on the left, orange on the right, from top to bottom" },
+  { "move": [640, 300] }, { "key": "Ctrl+C" }, { "wait": { "toast": "Picture copied" } }, { "picture": "{data}/clipboard.dib", "size": [240, 320], "why": "a copied picture is upright" },
+  { "key": "Ctrl+S" }, { "wait": { "toast": { "contains": "Screenshot saved" } } }, { "picture": "{data}/screenshots", "size": [240, 320], "why": "and a screenshot" },
+  { "move": [640, 300] }, { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "window_rect.2": 384, "window_rect.3": 512 }, "why": "and so is the mini player" }, { "shot": "mini" },
+  { "drop": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, { "wait": { "phase": "Playing", "title": "perf-1080p30-h264", "window_rect.2": 384, "window_rect.3": 216 }, "timeout": 5000 },
+  { "drop": ["{corpus}/video/h264-rotated.mp4"] }, { "wait": { "title": "h264-rotated", "window_rect.2": 384, "window_rect.3": 512 }, "timeout": 5000 }
+] }

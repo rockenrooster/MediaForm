@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 }, { "key": "Space" }, { "wait": { "paused": true } },
+  { "drop": ["{corpus}/ui/no-such-file.mp4"] }, { "wait": { "failed": { "contains": "no-such-file.mp4" } }, "timeout": 3000, "why": "the message is about the file that was opened, not the film before it" },
+  { "pixel": "openanother", "at": [0.5, 9.33], "max_luma": 60, "why": "and the film's controls are gone: its play button was still there, dead" }, { "shot": "error" },
+  { "drop": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, { "wait": { "phase": "Playing", "failed": null }, "timeout": 5000 }, { "drop": ["{corpus}/fail/not-media.mkv"] }, { "wait": { "failed": { "contains": "not-media.mkv" } }, "timeout": 3000 }, { "sleep": 300 }, { "expect": { "failed": { "contains": "not-media.mkv" } } },
+  { "drop": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, { "wait": { "phase": "Playing", "failed": null }, "timeout": 5000 }, { "drop": ["{corpus}/ui/no-such-file.mp4"] }, { "wait": { "failed": { "contains": "no-such-file.mp4" } }, "timeout": 3000 },
+  { "size": [480, 400] }, { "wait": { "client.0": 480 } }, { "no-overlap": true }, { "expect": { "controls.openanother.y": { "max": 203 } } },
+  { "drop": ["{corpus}/ui/no such file, but with a name that is much too long for one line of the smallest window.mp4"] }, { "wait": { "failed": { "contains": "smallest window" } }, "timeout": 3000 }, { "sleep": 300 },
+  { "expect": { "controls.openanother.y": { "min": 210 } }, "why": "a long sentence takes more lines, and the buttons move down for it" }, { "no-overlap": true }, { "shot": "long" }
+] }

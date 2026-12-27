@@ -96,6 +96,7 @@ More in the [user guide](docs/user-guide.md).
 | Ctrl+M, Ctrl+T | Mini player, always on top |
 | Ctrl+S, Ctrl+C | Save a screenshot, copy the picture (frame, cover or photo) |
 | Esc | Close a panel, leave full screen or the mini player |
+| ↑ / ↓, Enter, Delete | In an open menu or panel: move, choose, remove from the queue |
 
 Photos have their own keys (zoom, turn, slideshow): see the [user guide](docs/user-guide.md#photos).
 

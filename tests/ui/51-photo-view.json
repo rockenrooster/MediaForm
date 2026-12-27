@@ -17,5 +17,5 @@
   { "key": "F" }, { "wait": { "mode": "Fullscreen" } },
   { "wait": { "photo.shown_quality": "full", "photo.shown_size.1": { "eq_path": "client.1" } }, "timeout": 3000 },
   { "key": "Esc" }, { "wait": { "mode": "Normal" } },
-  { "click": "more" }, { "wait": { "sheet": "Settings" } }, { "key": "Esc" }, { "wait": { "sheet": null } }
+  { "click": "more" }, { "wait": { "flyout": "Photo/Main" } }, { "key": "Esc" }, { "wait": { "flyout": null } }
 ] }

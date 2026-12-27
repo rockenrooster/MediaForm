@@ -1,0 +1,7 @@
+{ "launch": { "args": [], "size": [670, 480], "env": { "MEDIAFORM_DEV_FAKE_UPDATE": "9.9.9.9" }, "settings": { "recent": ["C:/a/one.mp4", "C:/a/two.mp4", "C:/a/three.mp4", "C:/a/four.mp4", "C:/a/five.mp4", "C:/a/six.mp4", "C:/a/seven.mp4"] } }, "steps": [
+  { "wait": { "renderer": true }, "timeout": 8000 }, { "wait": { "controls.bannerinstall": { "not": null } } },
+  { "no-overlap": true, "why": "as many recent files as fit under the update banner" }, { "expect": { "controls.recent0": { "not": null }, "controls.recent5": null, "controls.clearrecent": { "not": null } } }, { "shot": "banner" },
+  { "click": "bannerlater" }, { "wait": { "controls.bannerinstall": null, "controls.recent3": { "not": null } } }, { "no-overlap": true },
+  { "size": [480, 270] }, { "wait": { "client.0": 480 } }, { "no-overlap": true }, { "expect": { "controls.recent0": null, "controls.clearrecent": null, "controls.openfile": { "not": null } } },
+  { "size": [1280, 720] }, { "wait": { "client.0": 1280, "controls.recent5": { "not": null }, "controls.recent6": null } }, { "no-overlap": true }
+] }

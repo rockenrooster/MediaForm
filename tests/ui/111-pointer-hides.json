@@ -1,0 +1,8 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "move": [640, 330] }, { "wait": { "bars_visible": true, "pointer_shown": true } },
+  { "wait": { "bars_visible": false, "pointer_shown": false }, "timeout": 2600, "why": "a pointer at rest over the film goes with the bars: Windows is told, it asks only when the mouse moves" },
+  { "key": "Space" }, { "wait": { "paused": true, "bars_visible": true, "pointer_shown": true }, "why": "and comes back with them" },
+  { "key": "Space" }, { "wait": { "bars_visible": false, "pointer_shown": false }, "timeout": 2600 }, { "move": [600, 300] }, { "wait": { "bars_visible": true, "pointer_shown": true } },
+  { "wait": { "pointer_shown": false }, "timeout": 2600 }, { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "pointer_shown": true } }
+] }

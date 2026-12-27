@@ -1,0 +1,7 @@
+{ "launch": { "args": ["{corpus}/ui/three-subs.mkv"], "settings": { "queue_folder": false, "subs_automatic": true } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "sid": 2 }, "timeout": 8000 },
+  { "key": "Ctrl+Comma" }, { "wait": { "sheet": "Settings" } }, { "click-row": "Show subtitles automatically" }, { "wait": { "settings.subs_automatic": false, "sid": null }, "why": "the setting acts at once, not from the next start" },
+  { "drop": ["{corpus}/ui/many-subs.mkv"] }, { "wait": { "phase": "Playing", "title": "many-subs" }, "timeout": 5000 }, { "sleep": 400 }, { "expect": { "sid": null }, "why": "and for the next file" },
+  { "drop": ["{corpus}/ui/three-subs.mkv"] }, { "wait": { "phase": "Playing", "title": "three-subs" }, "timeout": 5000 }, { "sleep": 300 }, { "expect": { "sid": null } },
+  { "click-row": "Show subtitles automatically" }, { "wait": { "settings.subs_automatic": true, "sid": 2 } }
+] }

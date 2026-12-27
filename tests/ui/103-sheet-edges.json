@@ -1,0 +1,7 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"], "size": [900, 500], "settings": { "queue_folder": true } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "queue": { "min": 40 } }, "timeout": 8000 }, { "key": "Space" }, { "wait": { "paused": true } }, { "remember": ["queue_pos"] },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "wheel": [720, 250], "delta": 120, "times": 60 }, { "sleep": 100 }, { "wheel": [720, 250], "delta": -120, "times": 5 }, { "sleep": 150 },
+  { "expect": { "controls.sheetrow5.y": { "min": 50, "max": 75 } }, "why": "a row half under the header" },
+  { "click": [700, 474] }, { "sleep": 300 }, { "expect": { "sheet": "Queue", "flyout": null, "hover": null, "queue_pos": { "eq_saved": "queue_pos" } }, "why": "between the buttons at the bottom there is nothing to press: no row, though one goes on beneath, and not the speed button under the sheet" },
+  { "click": "sheetclose", "at": [0.5, 0.95] }, { "wait": { "sheet": null } }, { "sleep": 300 }, { "expect": { "queue_pos": { "eq_saved": "queue_pos" } }, "why": "the close button closes over its whole height; the row under it played" }
+] }

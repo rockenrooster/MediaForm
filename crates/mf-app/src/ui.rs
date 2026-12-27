@@ -4,7 +4,8 @@
 use std::time::Instant;
 
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, IDWriteTextFormat,
+    DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_WORD_WRAPPING_WRAP,
+    IDWriteTextFormat,
 };
 
 use crate::gfx::{Color, Gfx, Rect};
@@ -112,6 +113,8 @@ pub struct Fonts {
     pub body: IDWriteTextFormat,
     pub body_strong: IDWriteTextFormat,
     pub subtitle: IDWriteTextFormat,
+    /// As large as `subtitle`, in as many lines as it needs.
+    pub message: IDWriteTextFormat,
     pub title: IDWriteTextFormat,
     pub display: IDWriteTextFormat,
     pub icon10: IDWriteTextFormat,
@@ -158,11 +161,15 @@ impl Fonts {
             ICON_FONT_FALLBACK
         };
         let f = |fam: &str, size: f32, w: DWRITE_FONT_WEIGHT| gfx.text_format(fam, m.px(size), w);
+        let message = f(text, 15.0, DWRITE_FONT_WEIGHT_NORMAL)?;
+        // SAFETY: a property of the format made above.
+        unsafe { message.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)? };
         Ok(Fonts {
             caption: f(text, 12.0, DWRITE_FONT_WEIGHT_NORMAL)?,
             body: f(text, 13.0, DWRITE_FONT_WEIGHT_NORMAL)?,
             body_strong: f(text, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
             subtitle: f(text, 15.0, DWRITE_FONT_WEIGHT_NORMAL)?,
+            message,
             title: f(text, 20.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
             display: f(text, 28.0, DWRITE_FONT_WEIGHT_SEMI_BOLD)?,
             icon10: f(icon, 10.0, DWRITE_FONT_WEIGHT_NORMAL)?,
@@ -216,6 +223,8 @@ pub enum Id {
     OpenAnother,
     /// Try again: the failed file may play now (it was still downloading, in use, or away).
     Retry,
+    /// The title row of a menu's page: back to the page before.
+    FlyBack,
     FlyRow(u16),
     SheetClose,
     SheetRow(u16),
@@ -359,6 +368,10 @@ pub enum Action {
     Page(Page),
     SetAudio(i64),
     SetSub(Option<i64>),
+    /// Photos: a quarter turn right (1) or left (-1); fitted to the window (none) or at this scale; the slideshow on or off.
+    Turn(i32),
+    Zoom(Option<f32>),
+    Slideshow,
     AddSubtitle,
     Speed(f64),
     Loop(mf_core::LoopMode),
@@ -395,6 +408,8 @@ pub enum FlyoutKind {
     More,
     Context,
     Mini,
+    /// The photo view's menu, from a right-click and from its More button.
+    Photo,
 }
 
 pub struct Flyout {
@@ -403,6 +418,10 @@ pub struct Flyout {
     /// Anchor in window pixels: the opening control's rectangle, or a point (zero-size rectangle).
     pub anchor: Rect,
     pub rows: Vec<Row>,
+    /// The first row in view: more rows than fit in the window scroll.
+    pub scroll: usize,
+    /// Turns of the wheel that did not make a whole row yet.
+    pub wheel: f32,
     pub rect: Rect,
     pub title: String,
 }
@@ -442,6 +461,13 @@ pub enum SettingRow {
     Text {
         text: String,
     },
+}
+
+impl SettingRow {
+    /// Whether the row does something; headings and texts do not.
+    pub fn works(&self) -> bool {
+        !matches!(self, SettingRow::Section(_) | SettingRow::Text { .. })
+    }
 }
 
 #[allow(dead_code)]

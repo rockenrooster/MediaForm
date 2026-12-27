@@ -1,0 +1,6 @@
+{ "launch": { "args": ["{corpus}/ui/long-names/映画のとても長いタイトルの動画ファイル第一話.mp4", "{corpus}/ui/long-names/映画のとても長いタイトルの動画ファイル第二話.mp4", "{corpus}/ui/white.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "queue": 3 }, "timeout": 8000 },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "remember": ["queue_items.0"] }, { "move": "sheetrow0" }, { "wait": { "tooltip": { "eq_path": "queue_items.0" } }, "timeout": 2000, "why": "a name that is cut shows whole as its row's tooltip" }, { "shot": "tip" },
+  { "move": "sheetrow2" }, { "sleep": 900 }, { "expect": { "tooltip": null, "hover": "sheetrow2" }, "why": "one that fits has none" }, { "key": "Esc" },
+  { "key": "End" }, { "wait": { "queue_pos": 1, "toast": { "contains": "Now playing: 映画" }, "toast_cut": false }, "timeout": 9000, "why": "a message is as wide as its text, also in letters twice as wide as Latin ones" }, { "shot": "toast" }
+] }

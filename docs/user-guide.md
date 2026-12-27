@@ -17,9 +17,12 @@
 The controls appear when the mouse moves and fade after 1.75 seconds while a video plays. Click the
 picture to pause, double-click it for full screen. The seek bar shows a preview of the frame under the pointer.
 **Subtitles and audio** (the CC button) lists the tracks and lets you add a subtitle file; dropping a subtitle file
-on a playing video adds it too, and a video and its subtitles can be dropped or opened together. **Speed**, the **queue** (loop, shuffle, remove, clear) and **More** (always on top,
-screenshot, copy picture, show in folder, Settings) are on the right. **Ctrl+C** copies the frame, cover or photo on
-screen, to paste elsewhere. See the README for every key.
+on a playing video adds it too, and a video and its subtitles can be dropped or opened together. **Speed**, the **queue**
+(loop, shuffle, remove, clear) and **More** (always on top, screenshot, copy picture, show in folder, Settings) are on the
+right. **Ctrl+C** copies the frame, cover or photo on screen, to paste elsewhere.
+
+In an open menu, the queue or Settings, the arrow keys, **Page Up** and **Page Down**, **Home** and **End** move, **Enter**
+chooses and **Esc** closes; **Delete** takes a file out of the queue. See the README for every key.
 
 ## When a file ends
 
@@ -51,6 +54,9 @@ move one photo, **Home** and **End** to the ends; hold an arrow and they run pas
 - **Turn:** **R** turns the view a quarter clockwise, **Shift+R** back. The file itself is never changed.
 - **Slideshow:** **S**, **Space** or the bar's slideshow button; the next photo comes every 4 seconds (2, 4, 8 or 15
   in Settings → Photos), the screen stays on, and **Esc** ends it.
+- **Menu:** a right-click, or **More** on the bar: copy the photo, show it in its folder, turn, zoom, full screen.
+
+The bar hides after a moment, as over a film; move the mouse to bring it back.
 
 HEIC (iPhone photos), AVIF and camera RAW need free Microsoft Store extensions that Windows usually has; when one is
 missing, MediaForm says which and offers its Store page. Animated GIFs play like short videos.

@@ -1,0 +1,15 @@
+{ "launch": { "args": ["{corpus}/ui/many-subs.mkv"], "size": [900, 500], "settings": { "queue_folder": false, "volume": 50 } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 }, { "key": "Space" }, { "wait": { "paused": true } },
+  { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main", "flyout_rows": { "len": 35 } } }, { "no-overlap": true },
+  { "wheel": [560, 250], "delta": -120, "times": 20 }, { "wait": { "controls.flyrow34": { "not": null }, "controls.flyrow3": null, "volume": 50 }, "why": "with 30 subtitle tracks the wheel moves the menu to its end, and not the volume" },
+  { "no-overlap": true }, { "shot": "end" },
+  { "click-row": "Croatian" }, { "wait": { "sid": 29, "flyout": null } },
+  { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main", "controls.flyrow32": { "not": null } }, "why": "it opens with the track in force in view" },
+  { "wheel": [560, 250], "delta": 120, "times": 20 }, { "wait": { "controls.flyrow1": { "not": null }, "controls.flyrow32": null, "volume": 50 } },
+  { "wheel": [560, 250], "delta": -30, "times": 4 }, { "sleep": 100 }, { "expect": { "controls.flyrow1": null }, "why": "small turns of a fine wheel add up to rows" },
+  { "key": "Up" }, { "wait": { "focus": "flyrow34" }, "why": "a menu goes round, and the row with the focus comes into view" },
+  { "key": "Down" }, { "wait": { "focus": "flyrow1" } }, { "key": "Down", "times": 25 }, { "wait": { "focus": "flyrow27" } }, { "no-overlap": true },
+  { "key": "Enter" }, { "wait": { "sid": 24, "flyout": null } },
+  { "size": [480, 270] }, { "wait": { "client.0": 480 } }, { "click": "more" }, { "wait": { "flyout": "More/Main" } }, { "no-overlap": true },
+  { "wheel": [330, 140], "delta": -120, "times": 12 }, { "sleep": 100 }, { "click-row": "Settings" }, { "wait": { "sheet": "Settings", "flyout": null }, "why": "in the smallest window every row can be reached" }
+] }

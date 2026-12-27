@@ -161,12 +161,12 @@ impl Cmd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reply {
     Cover,
-    /// The frame for `Cmd::CopyPicture`.
-    Copy,
+    /// The frame for `Cmd::CopyPicture`, of a film that shows turned by so many degrees (`photos::turned`).
+    Copy(i64),
     /// The engine has read the queue's list file of this number; whether a folder plays now (`Player::open_folder`).
     List(u32, bool),
-    /// The toast says what the engine did: it saves nothing when the name exists already.
-    Screenshot,
+    /// The toast says what the engine did: it saves nothing when the name exists already. Of a turned film like `Copy`.
+    Screenshot(i64),
     ResumeCheck,
     FileFormat,
     LossPosition,
@@ -276,6 +276,8 @@ pub struct App {
     saved: Option<win::NormalWindow>,
     /// The picture's shape (height over width) the mini player was last placed for.
     mini_shape: f32,
+    /// Whether the pointer shows over this window: it goes with the bars (`show_pointer`).
+    pointer_shown: bool,
     maximized: bool,
     size: (u32, u32),
     title: String,
@@ -396,6 +398,7 @@ pub struct App {
 macro_rules! ctx {
     ($s:ident) => {
         Ctx {
+            gfx: &$s.gfx,
             m: &$s.m,
             f: &$s.fonts,
             st: &$s.state,
@@ -692,10 +695,11 @@ impl App {
         self.settings_rows = self.build_settings_rows();
         self.refresh_banner();
         self.place_art();
-        if let Some(f) = self.ix.flyout.take() {
+        if let Some(mut f) = self.ix.flyout.take() {
             let c = ctx!(self);
-            let r = views::place_flyout(&c, f.anchor, f.rows.len(), !f.title.is_empty());
-            self.ix.flyout = Some(Flyout { rect: r, ..f });
+            f.rect = views::place_flyout(&c, f.anchor, f.rows.len(), !f.title.is_empty());
+            f.scroll = views::flyout_shown(&c, &f).start;
+            self.ix.flyout = Some(f);
         }
         if let Some(s) = self.ix.sheet.take() {
             let c = ctx!(self);
@@ -713,13 +717,12 @@ impl App {
         }
         let c = ctx!(self);
         self.controls = views::layout(&c);
-        // The focus goes with its control: a row of a closed menu is not the same row of the next one.
-        if self
-            .ix
-            .focus
-            .is_some_and(|f| !self.controls.iter().any(|c| c.id == f))
-        {
-            self.ix.focus = None;
+        // The focus goes with its control: a row of a closed menu is not the same row of the next one. A row that is only
+        // scrolled out of view keeps it.
+        if let Some(f) = self.ix.focus {
+            if !self.controls.iter().any(|c| c.id == f) && !self.focus_order().contains(&f) {
+                self.ix.focus = None;
+            }
         }
         self.update_frame_info();
         self.sync_video_hidden();
@@ -784,10 +787,6 @@ impl App {
             ((w.saturating_sub(cs)) / 2) as f32,
             ((h.saturating_sub(cs)) / 2) as f32,
         );
-        // The empty view's surface covers its content column only.
-        let ew = (self.px(440.0) as u32).min(w);
-        self.layers.empty.set_size_lazy(ew, h);
-        self.layers.empty.set_offset(((w - ew) / 2) as f32, 0.0);
         self.video.resize(w, h);
         self.dirty_all = true;
     }
@@ -1052,6 +1051,13 @@ impl App {
             && !mini
             && (self.cover.is_some() || !self.state.albumart);
         let empty_on = !has_media && !mini;
+        if empty_on {
+            // The empty view's surface covers its content column only.
+            let (w, h) = (self.size.0.max(1), self.size.1.max(1));
+            let ew = (self.px(views::empty_width(self.failed.is_some())) as u32).min(w);
+            self.layers.empty.set_size_lazy(ew, h);
+            self.layers.empty.set_offset(((w - ew) / 2) as f32, 0.0);
+        }
         let gfx = &self.gfx;
         for (layer, on) in [
             (&mut self.layers.mini, mini),
@@ -1146,16 +1152,19 @@ impl App {
         if chrome_on && (all || self.layers.top.dirty) {
             let _ = self.layers.top.draw(|p| views::draw_top(p, &c));
         }
-        if chrome_on && has_media && (all || self.layers.bottom.dirty) {
+        if chrome_on && (all || self.layers.bottom.dirty) {
             let oy = c.h - self.layers.bottom.h as f32;
-            if photo {
+            if !has_media {
+                // Nothing to control: the bar of the film before goes.
+                let _ = self.layers.bottom.draw(|_| {});
+            } else if photo {
                 let _ = self.layers.bottom.draw(|p| views::draw_photo_bar(p, &c, oy));
             } else {
                 let _ = self.layers.bottom.draw(|p| views::draw_bottom(p, &c, oy));
             }
         }
         if !has_media && !mini && (all || self.layers.empty.dirty) {
-            let ox = (c.w - self.layers.empty.w as f32) / 2.0;
+            let ox = self.layers.empty.offset().0;
             let _ = self.layers.empty.draw(|p| {
                 // Draw in window coordinates: compose a translation by the layer's origin.
                 // SAFETY: transform changes inside BeginDraw/EndDraw.
@@ -1230,7 +1239,8 @@ impl App {
             let (pw, ph) = thumb
                 .map(|t| (t.w as f32, t.h as f32 + self.px(6.0)))
                 .unwrap_or((0.0, 0.0));
-            let tw = label_w.max(pw);
+            let tw = label_w.max(pw).min(c.w - self.px(8.0));
+            let label_w = label_w.min(tw);
             let th = self.px(28.0) + ph;
             let x = ((anchor.left + anchor.right) / 2.0 - tw / 2.0)
                 .round()
@@ -1320,11 +1330,23 @@ impl App {
             return true;
         }
         let st = &self.state;
-        if matches!(
-            st.phase,
-            Phase::Paused | Phase::Loading | Phase::Ended | Phase::Failed | Phase::Idle | Phase::Starting
-        ) || st.kind == MediaKind::Audio
-            || st.paused
+        let stays = match &self.photo {
+            // The engine's state behind a photo is what the last film or song left. A photo that cannot be shown says so.
+            Some(v) => v.error(v.index).is_some(),
+            None => {
+                matches!(
+                    st.phase,
+                    Phase::Paused
+                        | Phase::Loading
+                        | Phase::Ended
+                        | Phase::Failed
+                        | Phase::Idle
+                        | Phase::Starting
+                ) || st.kind == MediaKind::Audio
+                    || st.paused
+            }
+        };
+        if stays
             || self.ix.flyout.is_some()
             || self.ix.sheet.is_some()
             || self.ix.drag.is_some()
@@ -1341,6 +1363,28 @@ impl App {
             tokens::BARS_LEAVE_HIDE
         };
         self.ix.last_activity.elapsed() < Duration::from_millis(limit)
+    }
+
+    /// The pointer goes with the bars over a picture.
+    fn pointer_hides(&self) -> bool {
+        !self.ix.bars_visible && self.picture_shown() && self.mode != Mode::Mini
+    }
+
+    /// Shows or hides the pointer while it is over this window. Windows asks which pointer to show (`WM_SETCURSOR`) only
+    /// when the mouse moves, so for bars that hide after a rest it is told.
+    fn show_pointer(&mut self, on: bool) {
+        if !self.ix.pointer_in_window || self.pointer_shown == on {
+            return;
+        }
+        self.pointer_shown = on;
+        // Off-screen test instances only think that the pointer is over them.
+        if !self.offscreen {
+            // SAFETY: the pointer over our own window; the arrow is the system's own.
+            unsafe {
+                let arrow = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
+                SetCursor(on.then_some(arrow));
+            }
+        }
     }
 
     /// Subtitles move up while the transport bar covers the bottom of the picture (M3.4).
@@ -1413,9 +1457,10 @@ impl App {
             self.sync_position_timer();
         }
         self.lift_subtitles();
+        self.show_pointer(!self.pointer_hides());
+        let still = self.photo.is_none() && (self.state.paused || self.state.kind == MediaKind::Audio);
         let want_timer = self.has_media()
-            && !self.state.paused
-            && self.state.kind != MediaKind::Audio
+            && !still
             && self.mode != Mode::Mini
             && (self.ix.bars_visible || self.chrome_fading());
         if want_timer != self.hide_timer {
@@ -1720,7 +1765,7 @@ impl App {
                     changed = true;
                 }
                 Effect::Failed { code, entry_id } => {
-                    let (message, path) = self.state.failure(code, entry_id);
+                    let (message, path) = self.state.failure(code, entry_id, self.asked.as_deref());
                     if !self.left {
                         self.asked = None;
                     }
@@ -1770,8 +1815,8 @@ impl App {
                         self.left = false;
                     }
                     match what {
-                        Some(Reply::Screenshot) => self.toast("The screenshot could not be saved"),
-                        Some(Reply::Copy) => self.toast("The picture could not be copied"),
+                        Some(Reply::Screenshot(_)) => self.toast("The screenshot could not be saved"),
+                        Some(Reply::Copy(_)) => self.toast("The picture could not be copied"),
                         Some(Reply::List(n, _)) => self.list_read(n, false),
                         Some(Reply::Subtitles(file)) => self.next_subtitles(file),
                         _ => {}
@@ -1798,8 +1843,8 @@ impl App {
                             }
                             // Answered as a command result, never as a property.
                             Reply::Cover
-                            | Reply::Screenshot
-                            | Reply::Copy
+                            | Reply::Screenshot(_)
+                            | Reply::Copy(_)
                             | Reply::List(..)
                             | Reply::Subtitles(_) => {}
                             // The position the engine had when the video device was lost, and again once it was
@@ -1825,24 +1870,32 @@ impl App {
                     }
                 }
                 Effect::CommandResult { reply, value } => {
-                    if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
-                        let (_, what) = self.pending_replies.remove(i);
-                        if matches!(what, Reply::Cover) {
+                    let i = self.pending_replies.iter().position(|(id, _)| *id == reply);
+                    match i.map(|i| self.pending_replies.remove(i).1) {
+                        Some(Reply::Cover) => {
                             self.take_cover(&value);
                             relayout = true;
                         }
-                        if matches!(what, Reply::Screenshot) {
+                        Some(Reply::Screenshot(turn)) => {
+                            // The engine saves the frame as it is stored.
+                            if let (true, Some(file)) = (turn != 0, value.get_str("filename")) {
+                                let file = file.to_string();
+                                self.ask(move || {
+                                    if let Err(e) = crate::photos::turn_file(&file, turn) {
+                                        mf_core::log::warn(&format!("a screenshot could not be turned: {e}"));
+                                    }
+                                    None
+                                });
+                            }
                             self.toast("Screenshot saved to Pictures\\MediaForm");
                         }
-                        if let Reply::List(n, plays) = what {
-                            self.list_read(n, plays);
-                        }
-                        if matches!(what, Reply::Copy) {
-                            self.copy_picture(raw_picture(&value));
-                        }
-                        if let Reply::Subtitles(file) = what {
-                            self.next_subtitles(file);
-                        }
+                        Some(Reply::Copy(turn)) => self.copy_picture(move || {
+                            let p = raw_picture(&value)?;
+                            Some(crate::photos::turned(p.bgra, p.w, p.h, turn))
+                        }),
+                        Some(Reply::List(n, plays)) => self.list_read(n, plays),
+                        Some(Reply::Subtitles(file)) => self.next_subtitles(file),
+                        _ => {}
                     }
                 }
                 Effect::Changed => changed = true,
@@ -1873,7 +1926,7 @@ impl App {
         // The last item failed and the engine went idle: the error view, not only a toast.
         if self.state.phase == Phase::Failed && self.state.idle && self.failed.is_none() {
             if let Some((code, entry_id)) = self.state.error {
-                let (m, path) = self.state.failure(code, entry_id);
+                let (m, path) = self.state.failure(code, entry_id, self.asked.as_deref());
                 self.explain_failure(&m, &path);
                 self.failed = Some(m);
                 self.failed_again = false;
@@ -2045,7 +2098,7 @@ impl App {
             match cmd {
                 Cmd::Next => return self.photo_key(1, false),
                 Cmd::Prev => return self.photo_key(-1, false),
-                Cmd::Flyout(FlyoutKind::More) => return self.run(Cmd::Sheet(SheetKind::Settings)),
+                Cmd::Flyout(FlyoutKind::More) => return self.open_flyout(FlyoutKind::Photo, None),
                 Cmd::TogglePause
                 | Cmd::SeekBy(_)
                 | Cmd::SeekTo(..)
@@ -2233,7 +2286,8 @@ impl App {
                 if self.picture_shown() {
                     if let Some(p) = self.player.as_mut() {
                         let id = p.command(&["screenshot", "video"]);
-                        self.pending_replies.push((id, Reply::Screenshot));
+                        self.pending_replies
+                            .push((id, Reply::Screenshot(self.state.rotate)));
                     }
                 }
             }
@@ -2247,15 +2301,11 @@ impl App {
                 } else if self.picture_shown() {
                     if let Some(p) = self.player.as_mut() {
                         let id = p.command(&["screenshot-raw", "video", "bgra"]);
-                        self.pending_replies.push((id, Reply::Copy));
+                        self.pending_replies.push((id, Reply::Copy(self.state.rotate)));
                     }
                 } else if let Some(c) = self.cover.as_ref().filter(|_| self.has_media()) {
-                    let c = views::Cover {
-                        w: c.w,
-                        h: c.h,
-                        bgra: c.bgra.clone(),
-                    };
-                    self.copy_picture(Some(c));
+                    let c = (c.w, c.h, c.bgra.clone());
+                    self.copy_picture(move || Some(c));
                 }
             }
             Cmd::Retry => {
@@ -2379,6 +2429,11 @@ impl App {
     }
 
     fn toggle_sheet(&mut self, kind: SheetKind) {
+        // There is no room for one in the mini player (plans/02-ui.md §9).
+        if self.mode == Mode::Mini {
+            return;
+        }
+        self.end_tooltip();
         if self.ix.sheet.as_ref().map(|s| s.kind) == Some(kind) {
             self.ix.sheet = None;
         } else {
@@ -2601,15 +2656,18 @@ impl App {
     }
 
     /// The shape (height over width) the mini player should have: the picture's, 16:9 for sound, whose cover is shown
-    /// inside. None while a file is loading: what is known then is still about the file before.
+    /// inside. None until a file has started: what is known of the picture till then is still about the file before.
     fn picture_shape(&self) -> Option<f32> {
         let st = &self.state;
         if !st.loaded {
             None
         } else if st.kind == MediaKind::Audio {
             Some(MINI_SHAPE)
+        } else if !st.started {
+            None
         } else {
-            (st.width > 0 && st.height > 0).then(|| st.height as f32 / st.width as f32)
+            let (w, h) = st.picture_size();
+            (w > 0 && h > 0).then(|| h as f32 / w as f32)
         }
     }
 
@@ -2645,7 +2703,7 @@ impl App {
         let anchor_id = match kind {
             FlyoutKind::Tracks => Some(Id::Tracks),
             FlyoutKind::Speed => Some(Id::Speed),
-            FlyoutKind::More => Some(Id::More),
+            FlyoutKind::More | FlyoutKind::Photo => Some(Id::More),
             _ => None,
         };
         let anchor = match (
@@ -2661,39 +2719,60 @@ impl App {
         } else {
             Page::Main
         };
-        let rows = self.flyout_rows(kind, page);
-        let c = ctx!(self);
-        let r = views::place_flyout(&c, anchor, rows.len(), false);
-        self.ix.flyout = Some(Flyout {
-            kind,
-            page,
-            anchor,
-            rows,
-            rect: r,
-            title: String::new(),
-        });
-        self.ix.tooltip = None;
-        self.relayout();
+        self.ix.flyout = None;
+        self.show_page(kind, page, anchor);
     }
 
     fn set_flyout_page(&mut self, page: Page) {
-        let Some(f) = self.ix.flyout.take() else { return };
-        let rows = self.flyout_rows(f.kind, page);
+        if let Some((kind, anchor)) = self.ix.flyout.as_ref().map(|f| (f.kind, f.anchor)) {
+            self.show_page(kind, page, anchor);
+        }
+    }
+
+    /// Shows a menu, or another page of the one that is open. A choice opens with what is in force in view, and going back
+    /// with the row the page was opened from; the keyboard, if that opened the page, goes on there.
+    fn show_page(&mut self, kind: FlyoutKind, page: Page, anchor: crate::gfx::Rect) {
+        let by_key = self.focus_shown().is_some();
+        let before = self.ix.flyout.take().map(|f| f.page);
+        let rows = self.flyout_rows(kind, page);
         let title = match page {
-            Page::Main => String::new(),
-            Page::Speed => "Speed".into(),
-            Page::Loop => "Loop".into(),
-            Page::Tracks => "Subtitles and audio".into(),
+            // The Speed button's own menu is this page alone.
+            _ if before.is_none() => "",
+            Page::Main => "",
+            Page::Speed => "Speed",
+            Page::Loop => "Loop",
+            Page::Tracks => "Subtitles and audio",
         };
+        let choice = page != Page::Main || kind == FlyoutKind::Tracks;
+        let start = rows
+            .iter()
+            .position(|r| before.is_some_and(|b| r.action == Action::Page(b)))
+            .or_else(|| rows.iter().rposition(|r| choice && r.checked));
         let c = ctx!(self);
-        let r = views::place_flyout(&c, f.anchor, rows.len(), !title.is_empty());
-        self.ix.flyout = Some(Flyout {
+        let mut f = Flyout {
+            kind,
             page,
+            anchor,
+            rect: views::place_flyout(&c, anchor, rows.len(), !title.is_empty()),
             rows,
-            rect: r,
-            title,
-            ..f
-        });
+            scroll: 0,
+            wheel: 0.0,
+            title: title.into(),
+        };
+        if let Some(i) = start {
+            f.scroll = i.saturating_sub(views::flyout_shown(&c, &f).len() / 2);
+        }
+        if before.is_some() {
+            if by_key {
+                let first = f.rows.iter().position(|r| r.enabled);
+                self.ix.focus = start.or(first).map(|i| Id::FlyRow(i as u16));
+            }
+            // Another page shows at once, also while the menu is still fading in.
+            self.gfx.set_opacity(&self.layers.flyout.visual, 1.0);
+            self.layers.flyout.forget_offset();
+        }
+        self.ix.flyout = Some(f);
+        self.end_tooltip();
         self.relayout();
     }
 
@@ -2714,6 +2793,15 @@ impl App {
 
     fn flyout_rows(&self, kind: FlyoutKind, page: Page) -> Vec<Row> {
         let st = &self.state;
+        let full_screen = Row::item(
+            if self.mode == Mode::Fullscreen {
+                "Exit full screen"
+            } else {
+                "Full screen"
+            },
+            Action::Fullscreen,
+        )
+        .detail("F");
         match (kind, page) {
             (_, Page::Speed) => SPEEDS
                 .iter()
@@ -2798,15 +2886,7 @@ impl App {
                     .chevron()
                     .detail(mf_core::format::speed(st.speed)),
                 Row::item("Loop", Action::Page(Page::Loop)).chevron(),
-                Row::item(
-                    if self.mode == Mode::Fullscreen {
-                        "Exit full screen"
-                    } else {
-                        "Full screen"
-                    },
-                    Action::Fullscreen,
-                )
-                .detail("F"),
+                full_screen,
                 Row::item("Mini player", Action::Mini).detail("Ctrl+M"),
                 Row::item("Always on top", Action::OnTop).checked(self.settings.always_on_top),
                 Row::item("Open file…", Action::OpenFile).detail("Ctrl+O"),
@@ -2819,7 +2899,58 @@ impl App {
                 Row::item("Back to full window", Action::BackToWindow),
                 Row::item("Close", Action::Close),
             ],
+            (FlyoutKind::Photo, _) => {
+                let (shown, zoomed, slideshow) = self.photo.as_ref().map_or((false, false, false), |v| {
+                    (v.error(v.index).is_none(), v.zoom.is_some(), v.slideshow)
+                });
+                vec![
+                    Row::item("Copy picture", Action::CopyPicture)
+                        .detail("Ctrl+C")
+                        .enabled(shown),
+                    Row::item("Show in folder", Action::ShowInFolder),
+                    Row::item("Turn right", Action::Turn(1))
+                        .detail("R")
+                        .enabled(shown),
+                    Row::item("Turn left", Action::Turn(-1))
+                        .detail("Shift+R")
+                        .enabled(shown),
+                    if zoomed {
+                        Row::item("Fit to window", Action::Zoom(None)).detail("0")
+                    } else {
+                        Row::item("Actual size", Action::Zoom(Some(1.0)))
+                            .detail("1")
+                            .enabled(shown)
+                    },
+                    Row::item(
+                        if slideshow {
+                            "Stop the slideshow"
+                        } else {
+                            "Slideshow"
+                        },
+                        Action::Slideshow,
+                    )
+                    .detail("S"),
+                    full_screen,
+                    Row::item("Always on top", Action::OnTop)
+                        .checked(self.settings.always_on_top)
+                        .detail("Ctrl+T"),
+                    Row::item("Open file…", Action::OpenFile).detail("Ctrl+O"),
+                    Row::item("Open folder…", Action::OpenFolder).detail("Ctrl+Shift+O"),
+                    Row::item("Settings", Action::Settings).detail("Ctrl+,"),
+                ]
+            }
             (FlyoutKind::Speed, _) => Vec::new(),
+        }
+    }
+
+    /// The menu of a right-click and of the menu key.
+    fn context_menu(&self) -> FlyoutKind {
+        if self.photo.is_some() {
+            FlyoutKind::Photo
+        } else if self.mode == Mode::Mini {
+            FlyoutKind::Mini
+        } else {
+            FlyoutKind::Context
         }
     }
 
@@ -2874,7 +3005,13 @@ impl App {
             Action::OnTop => self.run(Cmd::ToggleOnTop),
             Action::Screenshot => self.run(Cmd::Screenshot),
             Action::CopyPicture => self.run(Cmd::CopyPicture),
-            Action::ShowInFolder => crate::platform::show_in_folder(&self.state.path),
+            Action::ShowInFolder => {
+                let photo = self.photo.as_ref().map(|v| v.path());
+                crate::platform::show_in_folder(photo.unwrap_or(&self.state.path));
+            }
+            Action::Turn(by) => self.photo_rotate(by),
+            Action::Zoom(z) => self.photo_zoom_to(z),
+            Action::Slideshow => self.activate(Id::Slideshow),
             Action::OpenFile => self.run(Cmd::Open { folder: false }),
             Action::OpenFolder => self.run(Cmd::Open { folder: true }),
             Action::Settings => self.toggle_sheet(SheetKind::Settings),
@@ -3160,7 +3297,14 @@ impl App {
                     p.set_str("sub-auto", if on { "fuzzy" } else { "no" });
                 }
             }
-            SettingKey::SubsAutomatic => self.settings.subs_automatic = !self.settings.subs_automatic,
+            SettingKey::SubsAutomatic => {
+                self.settings.subs_automatic = !self.settings.subs_automatic;
+                let on = self.settings.subs_automatic;
+                if let Some(p) = self.player.as_mut() {
+                    // Also for the file that plays; "auto" is the engine's own choice.
+                    p.set_str("sid", if on { "auto" } else { "no" });
+                }
+            }
             SettingKey::AutoCheck => self.settings.check_updates = !self.settings.check_updates,
             SettingKey::Register => {
                 let m = crate::platform::register();
@@ -3438,11 +3582,11 @@ impl App {
         });
     }
 
-    /// Puts a picture on the clipboard, made ready off the UI thread (`Answer::Copied`).
-    fn copy_picture(&self, picture: Option<views::Cover>) {
+    /// Puts a picture (width, height, BGRA) on the clipboard, made ready off the UI thread (`Answer::Copied`).
+    fn copy_picture(&self, make: impl FnOnce() -> Option<(u32, u32, Vec<u8>)> + Send + 'static) {
         self.ask(move || {
             Some(Answer::Copied(
-                picture.map(|p| crate::platform::dib(p.w, p.h, &p.bgra)),
+                make().map(|(w, h, bgra)| crate::platform::dib(w, h, &bgra)),
             ))
         });
     }
@@ -3582,6 +3726,9 @@ impl App {
         self.show_photo();
         self.compute_title();
         self.relayout();
+        // They show for a moment, as over a film that starts.
+        self.ix.last_activity = Instant::now();
+        self.update_bars();
     }
 
     /// Leaves the photo view for media: its pictures and the layer's surface go; the decoders stay for next time.
@@ -3722,6 +3869,8 @@ impl App {
         self.photo_requests();
         if stepped {
             self.photo_moved();
+        } else {
+            self.update_bars();
         }
     }
 
@@ -3791,9 +3940,16 @@ impl App {
             self.photo_requests();
             self.show_photo();
         }
+        self.photo_bar_changed();
+    }
+
+    /// What the photo bar shows changed by the user's doing: it comes back to show it.
+    fn photo_bar_changed(&mut self) {
+        self.ix.last_activity = Instant::now();
         let c = ctx!(self);
         self.controls = views::layout(&c);
         self.layers.bottom.dirty = true;
+        self.update_bars();
     }
 
     /// Zooms by `factor` about a window point (the pointer), or about the centre.
@@ -3849,9 +4005,7 @@ impl App {
             }
         }
         self.sync_shell();
-        let c = ctx!(self);
-        self.controls = views::layout(&c);
-        self.layers.bottom.dirty = true;
+        self.photo_bar_changed();
     }
 
     /// The slideshow's next photo, or the first after the last.
@@ -3886,6 +4040,8 @@ impl App {
         self.controls = views::layout(&c);
         self.layers.top.dirty = true;
         self.layers.bottom.dirty = true;
+        // Steps do not bring the bars back, but a photo that cannot be shown keeps them.
+        self.update_bars();
     }
 
     /// Where a handed-over file was selected in Explorer (DEC-054): the launch's own hint (development instances,
@@ -4178,6 +4334,12 @@ impl App {
             LayerId::Bottom,
             LayerId::Empty,
         ];
+        let body = self.ix.sheet.as_ref().map(|s| views::sheet_body(&ctx!(self), s));
+        // A sheet's row that is half scrolled under its header or footer is not there for the pointer.
+        let covered = |id: Id| {
+            matches!(id, Id::SheetRow(_) | Id::SheetRemove(_))
+                && !body.is_some_and(|b| crate::gfx::contains(&b, x, y))
+        };
         for layer in order {
             match layer {
                 LayerId::Flyout
@@ -4205,13 +4367,15 @@ impl App {
                 _ => {}
             }
             // The last control added is drawn on top (a queue row's remove button over its row).
-            if let Some(c) = self
-                .controls
-                .iter()
-                .rev()
-                .find(|c| c.layer == layer && c.enabled && crate::gfx::contains(&c.rect, x, y))
-            {
+            if let Some(c) = self.controls.iter().rev().find(|c| {
+                c.layer == layer && c.enabled && crate::gfx::contains(&c.rect, x, y) && !covered(c.id)
+            }) {
                 return Some(c.id);
+            }
+            // A menu or a sheet covers what is under it, also between its own controls: on a heading, a disabled row or
+            // the space beside a button.
+            if matches!(layer, LayerId::Flyout | LayerId::Sheet) {
+                return None;
             }
         }
         None
@@ -4247,6 +4411,9 @@ impl App {
             if self.ix.tooltip.as_ref().map(|t| Some(t.0) != id).unwrap_or(false) {
                 self.ix.tooltip = None;
             }
+            // Laid out for it: a queue row shows its remove button, and a name that is cut gets its tooltip.
+            let c = ctx!(self);
+            self.controls = views::layout(&c);
             if id.is_some() {
                 // SAFETY: a timer on our own window.
                 unsafe {
@@ -4258,11 +4425,25 @@ impl App {
                     )
                 };
             }
-            // Queue rows show their remove button only while hovered.
-            if self.ix.sheet.is_some() {
-                let c = ctx!(self);
-                self.controls = views::layout(&c);
-            }
+        }
+    }
+
+    /// Ends the tooltip that shows and the one that is due: the control was pressed, or what it opened covers it. It has
+    /// to be hovered anew for another. The seek bar's time is no tooltip in this sense.
+    fn end_tooltip(&mut self) {
+        // SAFETY: stopping our own timer.
+        let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_TOOLTIP) };
+        if self.ix.tooltip.as_ref().is_some_and(|t| t.0 != Id::Seek) {
+            self.ix.tooltip = None;
+        }
+    }
+
+    /// While a menu or a sheet is open, only its own controls have tooltips.
+    fn has_tooltip(&self, layer: LayerId) -> bool {
+        match layer {
+            LayerId::Flyout => true,
+            LayerId::Sheet => self.ix.flyout.is_none(),
+            _ => self.ix.flyout.is_none() && self.ix.sheet.is_none(),
         }
     }
 
@@ -4394,6 +4575,7 @@ impl App {
     fn request_thumb(&mut self, t: f64) {
         let st = &self.state;
         let eligible = st.kind == MediaKind::Video
+            && st.started
             && st.seekable
             && self.mode != Mode::Mini
             && st.width > 0
@@ -4410,9 +4592,12 @@ impl App {
             .unwrap_or(true)
         {
             self.drop_thumbs();
-            let w = (self.px(240.0) as u32).max(2) & !1;
-            let h = ((w as f64 * self.state.height as f64 / self.state.width as f64) as u32).max(2) & !1;
-            self.thumbs = Some(crate::thumbs::Thumbs::start(&self.state.path, (w, h), self.hwnd));
+            // Its longer side 240, so that a portrait clip's preview fits above the bar too.
+            let st = &self.state;
+            let scale = self.px(240.0) as f64 / st.width.max(st.height) as f64;
+            let side = |n: i64| ((n as f64 * scale) as u32).max(2) & !1;
+            let size = (side(st.width), side(st.height));
+            self.thumbs = Some(crate::thumbs::Thumbs::start(&st.path, size, st.rotate, self.hwnd));
         }
         if let Some(th) = &self.thumbs {
             th.request(t);
@@ -4623,6 +4808,7 @@ impl App {
                     crate::platform::open_url(&url);
                 }
             }
+            Id::FlyBack => self.set_flyout_page(Page::Main),
             Id::FlyRow(i) => {
                 let action = self
                     .ix
@@ -4724,6 +4910,22 @@ impl App {
         let steps = delta as f64 / 120.0;
         let (x, y) = self.ix.pointer;
         let px48 = self.px(48.0);
+        if let Some(mut f) = self.ix.flyout.take_if(|f| crate::gfx::contains(&f.rect, x, y)) {
+            // A menu moves by whole rows, two for each notch; its wheel never reaches the volume.
+            f.wheel -= steps as f32 * 2.0;
+            let rows = f.wheel.trunc();
+            f.wheel -= rows;
+            let c = ctx!(self);
+            let from = views::flyout_shown(&c, &f).start;
+            f.scroll = from.saturating_add_signed(rows as isize);
+            f.scroll = views::flyout_shown(&c, &f).start;
+            let moved = f.scroll != from;
+            self.ix.flyout = Some(f);
+            if moved {
+                self.scrolled();
+            }
+            return;
+        }
         if let Some(s) = &self.ix.sheet {
             if crate::gfx::contains(&s.rect, x, y) {
                 // Only the sheet moves, and only when it can: at its ends the wheel does nothing at all (it used to
@@ -4736,12 +4938,7 @@ impl App {
                     if let Some(s) = self.ix.sheet.as_mut() {
                         s.scroll = to;
                     }
-                    let c = ctx!(self);
-                    self.controls = views::layout(&c);
-                    self.layers.sheet.dirty = true;
-                    // The row under the pointer moved with the content.
-                    let under = self.hit(x, y);
-                    self.set_hover(under);
+                    self.scrolled();
                 }
                 return;
             }
@@ -4759,6 +4956,19 @@ impl App {
             self.run(Cmd::SeekBy(-steps * 5.0));
         } else {
             self.run(Cmd::VolumeBy(steps * 5.0));
+        }
+    }
+
+    /// The rows of the open menu or sheet moved: they are laid out where they are now, and another one may be under the
+    /// pointer.
+    fn scrolled(&mut self) {
+        let c = ctx!(self);
+        self.controls = views::layout(&c);
+        self.layers.flyout.dirty = true;
+        self.layers.sheet.dirty = true;
+        if self.ix.pointer_in_window {
+            let under = self.hit(self.ix.pointer.0, self.ix.pointer.1);
+            self.set_hover(under);
         }
     }
 
@@ -4797,9 +5007,19 @@ impl App {
             }
             return true;
         }
-        if self.ix.flyout.is_some() && (k == VK_UP || k == VK_DOWN) {
-            self.move_focus(k == VK_DOWN);
-            return true;
+        if !ctrl && !shift && (self.ix.flyout.is_some() || self.ix.sheet.is_some()) {
+            if matches!(k, VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT | VK_HOME | VK_END) {
+                self.move_row(k);
+                return true;
+            }
+            // The queue's remove button shows for the pointer only.
+            let queue = self.ix.sheet.as_ref().is_some_and(|s| s.kind == SheetKind::Queue);
+            if let (VK_DELETE, true, Some(Id::SheetRow(i))) = (k, queue, self.focus_shown()) {
+                if !repeat {
+                    self.activate(Id::SheetRemove(i));
+                }
+                return true;
+            }
         }
         // The photo view's keys (plans/05-photos.md §1, §3.5); the rest fall through, and media-only commands are
         // ignored there (`run`).
@@ -4935,7 +5155,7 @@ impl App {
                 VK_APPS => {
                     if self.has_media() && !repeat {
                         let (w, h) = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
-                        self.open_flyout(FlyoutKind::Context, Some((w, h)));
+                        self.open_flyout(self.context_menu(), Some((w, h)));
                     }
                     return true;
                 }
@@ -4948,20 +5168,116 @@ impl App {
         true
     }
 
+    /// What the keyboard goes through: everything in an open menu or sheet, in view or scrolled out of it; else the
+    /// controls that show.
+    fn focus_order(&self) -> Vec<Id> {
+        if let Some(f) = &self.ix.flyout {
+            let back = (!f.title.is_empty()).then_some(Id::FlyBack);
+            let rows = (0..f.rows.len()).filter(|&i| f.rows[i].enabled);
+            return back
+                .into_iter()
+                .chain(rows.map(|i| Id::FlyRow(i as u16)))
+                .collect();
+        }
+        if let Some(s) = &self.ix.sheet {
+            let (rows, foot): (Vec<usize>, &[Id]) = match s.kind {
+                SheetKind::Queue => (
+                    (0..self.state.queue.len()).collect(),
+                    &[Id::QueueLoop, Id::QueueShuffle, Id::QueueClear],
+                ),
+                SheetKind::Settings => (
+                    (0..self.settings_rows.len())
+                        .filter(|&i| self.settings_rows[i].works())
+                        .collect(),
+                    &[],
+                ),
+            };
+            return std::iter::once(Id::SheetClose)
+                .chain(rows.into_iter().map(|i| Id::SheetRow(i as u16)))
+                .chain(foot.iter().copied())
+                .collect();
+        }
+        let shows = |c: &&Control| c.enabled && !matches!(c.layer, LayerId::Flyout | LayerId::Sheet);
+        self.controls.iter().filter(shows).map(|c| c.id).collect()
+    }
+
+    /// Up, Down, Page Up, Page Down, Home and End in an open menu or sheet. A menu goes round; a list stops at its ends.
+    fn move_row(&mut self, k: VIRTUAL_KEY) {
+        let mut rows = self.focus_order();
+        rows.retain(|id| matches!(id, Id::FlyBack | Id::FlyRow(_) | Id::SheetRow(_)));
+        let Some(last) = rows.len().checked_sub(1) else {
+            return;
+        };
+        let menu = self.ix.flyout.is_some();
+        let page = {
+            let c = ctx!(self);
+            match (&self.ix.flyout, &self.ix.sheet) {
+                (Some(f), _) => views::flyout_shown(&c, f).len(),
+                (None, Some(s)) => {
+                    let body = views::sheet_body(&c, s);
+                    ((body.bottom - body.top) / self.px(44.0)) as usize
+                }
+                _ => 1,
+            }
+        };
+        let page = page.saturating_sub(1).max(1);
+        let at = self.ix.focus.and_then(|f| rows.iter().position(|x| *x == f));
+        let next = match (k, at) {
+            (VK_HOME, _) => 0,
+            (VK_END, _) => last,
+            (VK_UP, None) if menu => last,
+            // The queue is taken up at the item that plays.
+            (_, None) if !menu => self
+                .state
+                .queue_pos
+                .filter(|_| self.ix.sheet.as_ref().is_some_and(|s| s.kind == SheetKind::Queue))
+                .unwrap_or(0)
+                .min(last),
+            (_, None) => 0,
+            (VK_UP, Some(0)) if menu => last,
+            (VK_DOWN, Some(i)) if menu && i == last => 0,
+            (VK_UP, Some(i)) => i.saturating_sub(1),
+            (VK_PRIOR, Some(i)) => i.saturating_sub(page),
+            (VK_NEXT, Some(i)) => (i + page).min(last),
+            (_, Some(i)) => (i + 1).min(last),
+        };
+        self.focus_on(rows[next]);
+    }
+
+    /// Gives a control the keyboard's focus and its ring; a row of a menu or sheet comes into view for it.
+    fn focus_on(&mut self, id: Id) {
+        self.ix.focus = Some(id);
+        self.ix.keyboard_used = true;
+        self.ix.last_activity = Instant::now();
+        let c = ctx!(self);
+        let flyout = match (id, &self.ix.flyout) {
+            (Id::FlyRow(i), Some(f)) => Some(views::flyout_scroll_to(&c, f, i as usize)),
+            _ => None,
+        };
+        let sheet = match (id, &self.ix.sheet) {
+            (Id::SheetRow(i), Some(s)) => {
+                Some(views::sheet_scroll_to(&c, s, i as usize).clamp(0.0, views::sheet_max_scroll(&c, s)))
+            }
+            _ => None,
+        };
+        let mut moved = false;
+        if let (Some(f), Some(to)) = (self.ix.flyout.as_mut(), flyout) {
+            moved = std::mem::replace(&mut f.scroll, to) != to;
+        }
+        if let (Some(s), Some(to)) = (self.ix.sheet.as_mut(), sheet) {
+            moved = (std::mem::replace(&mut s.scroll, to) - to).abs() >= 0.5;
+        }
+        if moved {
+            self.scrolled();
+            // The row that came under the resting pointer is not what the user is at.
+            self.end_tooltip();
+        }
+        self.mark_ui();
+        self.update_bars();
+    }
+
     fn move_focus(&mut self, forward: bool) {
-        let ids: Vec<Id> = self
-            .controls
-            .iter()
-            .filter(|c| {
-                c.enabled
-                    && match c.layer {
-                        LayerId::Flyout => self.ix.flyout.is_some(),
-                        LayerId::Sheet => self.ix.sheet.is_some() && self.ix.flyout.is_none(),
-                        _ => self.ix.flyout.is_none() && self.ix.sheet.is_none(),
-                    }
-            })
-            .map(|c| c.id)
-            .collect();
+        let ids = self.focus_order();
         if ids.is_empty() {
             return;
         }
@@ -4972,11 +5288,7 @@ impl App {
             (Some(i), true) => (i + 1) % ids.len(),
             (Some(i), false) => (i + ids.len() - 1) % ids.len(),
         };
-        self.ix.focus = Some(ids[next]);
-        self.ix.keyboard_used = true;
-        self.ix.last_activity = Instant::now();
-        self.mark_ui();
-        self.update_bars();
+        self.focus_on(ids[next]);
     }
 
     fn on_drop(&mut self, hdrop: HDROP) {
@@ -5022,10 +5334,13 @@ impl App {
                 | WM_NCLBUTTONDOWN
                 | WM_NCRBUTTONDOWN
         );
-        if press && self.ix.focus.take().is_some() {
-            self.ix.keyboard_used = false;
-            self.mark_ui();
-            self.flush();
+        if press {
+            self.end_tooltip();
+            if self.ix.focus.take().is_some() {
+                self.ix.keyboard_used = false;
+                self.mark_ui();
+                self.flush();
+            }
         }
         match msg_id {
             WM_NCCALCSIZE => frame::nccalcsize(self.hwnd, wp, lp),
@@ -5190,7 +5505,8 @@ impl App {
             WM_ERASEBKGND => Some(LRESULT(1)),
             WM_SETCURSOR => {
                 let in_client = win::loword(lp.0 as usize) as u32 == HTCLIENT;
-                if in_client && !self.ix.bars_visible && self.picture_shown() && self.mode != Mode::Mini {
+                self.pointer_shown = !(in_client && self.pointer_hides());
+                if !self.pointer_shown {
                     // SAFETY: hiding the cursor over the picture.
                     unsafe { SetCursor(None) };
                     return Some(LRESULT(1));
@@ -5217,6 +5533,7 @@ impl App {
             }
             WM_MOUSELEAVE => {
                 self.ix.pointer_in_window = false;
+                self.pointer_shown = true;
                 self.set_hover(None);
                 if self.mode == Mode::Mini {
                     self.mini_hover = false;
@@ -5250,12 +5567,7 @@ impl App {
             WM_RBUTTONUP => {
                 let (x, y) = win::point_from_lparam(lp.0);
                 if self.has_media() {
-                    let kind = if self.mode == Mode::Mini {
-                        FlyoutKind::Mini
-                    } else {
-                        FlyoutKind::Context
-                    };
-                    self.open_flyout(kind, Some((x as f32, y as f32)));
+                    self.open_flyout(self.context_menu(), Some((x as f32, y as f32)));
                     self.update_bars();
                     self.flush();
                 }
@@ -5264,7 +5576,7 @@ impl App {
             WM_CONTEXTMENU => {
                 if lp.0 == -1 && self.has_media() {
                     let (w, h) = (self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0);
-                    self.open_flyout(FlyoutKind::Context, Some((w, h)));
+                    self.open_flyout(self.context_menu(), Some((w, h)));
                     self.flush();
                     return Some(LRESULT(0));
                 }
@@ -5716,7 +6028,8 @@ impl App {
                 // SAFETY: stopping our own timer.
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_TOOLTIP) };
                 if let Some(id) = self.ix.hover.filter(|id| *id != Id::Seek) {
-                    if let Some(c) = self.controls.iter().find(|c| c.id == id && !c.tip.is_empty()) {
+                    let tip = |c: &&Control| c.id == id && !c.tip.is_empty() && self.has_tooltip(c.layer);
+                    if let Some(c) = self.controls.iter().find(tip) {
                         self.ix.tooltip = Some((id, c.tip.clone(), c.rect));
                         self.layers.tooltip.dirty = true;
                     }
@@ -5743,7 +6056,7 @@ impl App {
             top: n.top,
             right: n.right,
             bottom: n.bottom,
-            maximized: placement.showCmd == SW_SHOWMAXIMIZED.0 as u32,
+            maximized: win::is_maximised(&placement),
         });
         self.settings_dirty = true;
         self.save_settings();
@@ -5969,8 +6282,10 @@ impl App {
             "high_contrast": crate::gfx::contrast().is_some(),
             "private_kb": dev::process_now().2,
             "thumb_time": self.thumb_img.as_ref().map(|t| t.time),
+            "thumb_size": self.thumb_img.as_ref().map(|t| [t.w, t.h]),
             "thumb_latencies_ms": self.thumb_latencies,
             "toast": self.ix.toast.as_ref().map(|t| t.text.clone()),
+            "toast_cut": self.ix.toast.as_ref().map(|_| views::toast_cut(&ctx!(self))),
             "end_card": end_card,
             "banner": self.banner.as_ref().map(|b| b.version.clone()),
             "tooltip": self.ix.tooltip.as_ref().map(|t| t.1.clone()),
@@ -6011,7 +6326,8 @@ impl App {
             "monitor_rect": [mr.left, mr.top, mr.right - mr.left, mr.bottom - mr.top],
             "topmost": topmost,
             "topmost_requested": self.settings.always_on_top || self.mode == Mode::Mini,
-            "cursor_hidden": !self.ix.bars_visible && self.picture_shown() && self.mode != Mode::Mini,
+            "cursor_hidden": self.pointer_hides(),
+            "pointer_shown": self.pointer_shown,
             "renderer": self.gfx.has_renderer(),
             "queue_items": self.state.queue.iter().map(|q| q.display()).collect::<Vec<_>>(),
             "dpi": self.m.dpi,
@@ -6364,6 +6680,7 @@ pub fn run(args: Args) -> i32 {
         mode: Mode::Normal,
         saved: None,
         mini_shape: MINI_SHAPE,
+        pointer_shown: true,
         maximized: false,
         size,
         title: String::new(),

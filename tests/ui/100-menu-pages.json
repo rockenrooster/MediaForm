@@ -1,0 +1,12 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 }, { "key": "Space" }, { "wait": { "paused": true } },
+  { "rclick": [640, 300] }, { "wait": { "flyout": "Context/Main" } }, { "click-row": "Loop" }, { "wait": { "flyout": "Context/Loop" } },
+  { "move": "flyback" }, { "wait": { "hover": "flyback" } }, { "click": "flyback" }, { "wait": { "flyout": "Context/Main" }, "why": "the title of a page goes back" },
+  { "key": "Esc" }, { "wait": { "flyout": null } },
+  { "rclick": [640, 300] }, { "wait": { "flyout": "Context/Main" } }, { "key": "Down", "times": 3 }, { "wait": { "focus": "flyrow2" } },
+  { "key": "Enter" }, { "wait": { "flyout": "Context/Speed", "focus": "flyrow3" }, "why": "opened by a key, the page starts at the speed in force" },
+  { "key": "Down" }, { "key": "Enter" }, { "wait": { "speed": 1.25, "flyout": null } },
+  { "rclick": [640, 300] }, { "wait": { "flyout": "Context/Main" } }, { "key": "Down", "times": 3 }, { "key": "Enter" }, { "wait": { "flyout": "Context/Speed", "focus": "flyrow4" } },
+  { "key": "Home" }, { "wait": { "focus": "flyback" } }, { "key": "Enter" }, { "wait": { "flyout": "Context/Main", "focus": "flyrow2" }, "why": "and goes back to the row that opened it" },
+  { "key": "Esc" }, { "wait": { "flyout": null, "focus": null } }, { "key": "Space" }, { "wait": { "paused": false } }
+] }

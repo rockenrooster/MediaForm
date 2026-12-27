@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "size": [1280, 720], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 }, { "key": "Space" }, { "wait": { "paused": true } },
+  { "move": "more" }, { "wait": { "tooltip": "More options" }, "timeout": 2000 }, { "move": [640, 300] }, { "wait": { "tooltip": null } },
+  { "click": "more" }, { "wait": { "flyout": "More/Main" } }, { "sleep": 900 }, { "expect": { "tooltip": null, "hover": "more" }, "why": "no tooltip over the menu the button has just opened" },
+  { "click-row": "Settings" }, { "wait": { "sheet": "Settings" } }, { "sleep": 900 }, { "expect": { "tooltip": null } }, { "move": "playpause" }, { "sleep": 900 }, { "expect": { "tooltip": null }, "why": "nor for what is beside an open sheet" },
+  { "move": "sheetclose" }, { "wait": { "tooltip": "Close (Esc)" }, "timeout": 2000 }, { "key": "Esc" }, { "wait": { "sheet": null } },
+  { "move": [640, 300] }, { "click": "mini" }, { "wait": { "mode": "Mini" } }, { "key": "Esc" }, { "wait": { "mode": "Normal" } },
+  { "move": "fullscreen" }, { "wait": { "tooltip": { "contains": "Full screen" } }, "timeout": 2000 }, { "move": [640, 300] }, { "wait": { "tooltip": null } }
+] }

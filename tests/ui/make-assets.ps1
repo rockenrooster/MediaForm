@@ -93,3 +93,17 @@ foreach ($n in "film.en", "other") { Set-Content (Join-Path $pair "$n.srt") -Val
 $srt = Join-Path $pair "other.srt"
 Make "three-subs.mkv" (@(& $picture "320x180" 20) + @("-i", $srt, "-i", $srt, "-i", $srt, "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s", "-map", "4:s") + $encode + @("-c:s", "srt", "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=ger", "-metadata:s:s:2", "language=jpn", "-disposition:s:0", "0", "-disposition:s:1", "default", "-disposition:s:2", "0"))
 Make "pair\film.mkv" (@(& $picture "320x180" 20) + $encode)
+# Thirty subtitle tracks: more than a menu has room for.
+$languages = "eng ger fre spa ita por dut swe nor dan fin pol rus tur gre ara heb hin tha vie jpn kor chi cze hun rum ukr bul hrv slv".Split(" ")
+$inputs = $languages | ForEach-Object { "-i", $srt }
+$maps = 1..30 | ForEach-Object { "-map", "$($_ + 1):s" }
+$names = 0..29 | ForEach-Object { "-metadata:s:s:$_", "language=$($languages[$_])" }
+Make "many-subs.mkv" (@(& $picture "320x180" 20) + $inputs + @("-map", "0:v", "-map", "1:a") + $maps + $encode + @("-c:s", "srt") + $names)
+# Names wider than a queue row, in letters twice as wide as Latin ones.
+$long = Join-Path $out "long-names"
+New-Item -ItemType Directory -Force $long | Out-Null
+foreach ($n in "第一話", "第二話") {
+    $p = Join-Path $long "映画のとても長いタイトルの動画ファイル$n.mp4"
+    if (-not (Test-Path -LiteralPath $p)) { Copy-Item (Join-Path $out "white.mp4") $p }
+}
+"ready $long"

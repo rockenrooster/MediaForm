@@ -83,8 +83,10 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
 ### 3.5 The interface
 
 - The photo bar replaces the transport bar: previous, next, "3 of 120" and the file name; zoom out, the zoom
-  percentage (click: fit), zoom in; rotate; slideshow; fullscreen; More (Settings). Same tokens, sizes, hover and
-  pressed states as the transport bar; it hides like the video bars.
+  percentage (click: fit), zoom in; rotate; slideshow; fullscreen; More (the photo menu, `plans/02-ui.md` §7.1, which a
+  right-click opens too). Same tokens, sizes, hover and pressed states as the transport bar; it hides like the video
+  bars. Steps, also the slideshow's, leave it hidden; zoom, turn and the slideshow's start and end show it, and a photo
+  that cannot be shown keeps it.
 - Keys (§1) plus PageUp/PageDown (previous/next even when zoomed), the arrows pan a tenth of the window when zoomed
   in, F/F11/double-click fullscreen. A narrow window drops the zoom group, then the turn button, from the bar.
 - The title bar shows the file name; the taskbar and media overlay show nothing for photos (no playback).
