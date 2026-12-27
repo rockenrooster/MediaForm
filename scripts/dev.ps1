@@ -27,7 +27,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     $engine = Join-Path $root "engine\bin"
     if (-not (Test-Path (Join-Path $engine "libmpv-2.dll"))) { throw "The engine is missing: run scripts\fetch-engine.ps1 first." }
-    $exe = Join-Path $root ("target\{0}\MediaForm.exe" -f $(if ($Release) { "release" } else { "debug" }))
+    $exe = Join-Path (& (Join-Path $PSScriptRoot "build-dir.ps1")) ("{0}\MediaForm.exe" -f $(if ($Release) { "release" } else { "debug" }))
     $env:MEDIAFORM_DEV = $Name
     $env:MEDIAFORM_ENGINE_DIR = $engine
     $paths = @($Files | ForEach-Object { (Resolve-Path -LiteralPath $_).Path })

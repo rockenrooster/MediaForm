@@ -1,4 +1,4 @@
-{ "launch": {"args": []}, "steps": [
+{ "alone": true, "launch": {"args": []}, "steps": [
   {"drop": ["{corpus}/ui/album/01 first.mp3", "{corpus}/ui/album/none {1..3000}.mp3"]},
   {"wait": {"phase": "Playing", "title": "01 first", "queue": 3001}, "timeout": 4000},
   {"drop": ["{corpus}/ui/album/02 second.mp3"]},

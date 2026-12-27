@@ -18,6 +18,7 @@ param()
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $dist = Join-Path $root "dist\win-x64"
+$mfcheck = Join-Path (& (Join-Path $PSScriptRoot "build-dir.ps1")) "release\mfcheck.exe"
 if (-not (Test-Path (Join-Path $dist "MediaForm.exe"))) { throw "Run scripts\build.ps1 first." }
 $work = Join-Path ([IO.Path]::GetTempPath()) "mediaform-robust"
 $roaming = Join-Path $env:APPDATA "MediaForm.robust"
@@ -186,12 +187,12 @@ try {
 
     # 4. Settings unreadable or from a newer version: interface cases 23 and 35.
     $env:MEDIAFORM_ENGINE_DIR = Join-Path $root "engine\bin"
-    $u = & (Join-Path $root "target\release\mfcheck.exe") ui run (Join-Path $root "tests\ui\23-corrupt-settings.json") (Join-Path $root "tests\ui\35-newer-settings.json") 2>&1 | ForEach-Object { "$_" }
+    $u = & $mfcheck ui run (Join-Path $root "tests\ui\23-corrupt-settings.json") (Join-Path $root "tests\ui\35-newer-settings.json") 2>&1 | ForEach-Object { "$_" }
     Report "settings unreadable or newer" (V ($LASTEXITCODE -eq 0)) (($u | Select-String '^ui: ').Line)
 
     # 5. The video device lost while playing, paused, on a file without sound and in an empty window, simulated by the
     # render thread itself (DEC-056): interface cases 49 and 50.
-    $u = & (Join-Path $root "target\release\mfcheck.exe") ui run (Join-Path $root "tests\ui\49-device-loss.json") (Join-Path $root "tests\ui\50-device-loss-empty.json") 2>&1 | ForEach-Object { "$_" }
+    $u = & $mfcheck ui run (Join-Path $root "tests\ui\49-device-loss.json") (Join-Path $root "tests\ui\50-device-loss-empty.json") 2>&1 | ForEach-Object { "$_" }
     Report "video device lost (simulated)" (V ($LASTEXITCODE -eq 0)) (($u | Select-String '^ui: ').Line)
 
     foreach ($row in @(

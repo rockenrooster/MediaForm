@@ -25,8 +25,9 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $Prebuilt) { $Prebuilt = Join-Path $root "engine\prebuilt" }
 $engines = [ordered]@{ prebuilt = (Resolve-Path $Prebuilt).Path; own = (Resolve-Path $Own).Path }
-$mfcheck = Join-Path $root "target\release\mfcheck.exe"
-$mf = Join-Path $root "target\release\MediaForm.exe"
+$build = & (Join-Path $root "scripts\build-dir.ps1")
+$mfcheck = Join-Path $build "release\mfcheck.exe"
+$mf = Join-Path $build "release\MediaForm.exe"
 $perf = Join-Path $root "tools\corpus\out\perf"
 $magenta = Join-Path $perf "startup-magenta-1080p30-h264.mp4"
 $play1080 = Join-Path $perf "perf-1080p30-h264.mp4"

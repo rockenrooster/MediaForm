@@ -141,7 +141,8 @@ scripts\check.ps1            # format, lint, tests, privacy scan
 scripts\build.ps1 -Zip       # dist\win-x64 and the portable zip (-Installer: the setup; -Sign: its signed manifest)
 scripts\dev.ps1 clip.mkv     # build and run a development instance
 cargo run -p mf-check -- doctor
-cargo run -p mf-check -- ui run tests\ui    # the interface cases, off-screen and silent
+cargo build --release
+cargo run --release -p mf-check -- ui run tests\ui --jobs 6    # the interface cases, off-screen and silent
 ```
 
 Measuring and testing (everything automated runs off-screen and silent):

@@ -1,4 +1,4 @@
-{ "launch": { "args": ["{corpus}/photos/browse-jpeg/IMG_0001.jpg"], "size": [1920, 1080] }, "steps": [
+{ "alone": true, "launch": { "args": ["{corpus}/photos/browse-jpeg/IMG_0001.jpg"], "size": [1920, 1080] }, "steps": [
   { "warm": "{corpus}/photos/browse-jpeg" },
   { "wait": { "photo.count": 120, "photo.shown_index": 0, "photo.shown_quality": "full" }, "timeout": 5000 },
   { "sleep": 1000 },

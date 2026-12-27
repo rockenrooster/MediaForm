@@ -42,7 +42,7 @@ fn wait_status(s: &GlobalSystemMediaTransportControlsSession, want: Status) -> b
 }
 
 pub fn run(root: &Path) -> i32 {
-    let exe = root.join("target").join("release").join("MediaForm.exe");
+    let exe = crate::util::built_app();
     let clip = root
         .join("tools")
         .join("corpus")

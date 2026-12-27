@@ -22,7 +22,8 @@ $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $out = Join-Path $root "scoreboard\local\baselines"
 New-Item -ItemType Directory -Force $out | Out-Null
 $perf = Join-Path $root "tools\corpus\out\perf"
-$mfcheck = Join-Path $root "target\release\mfcheck.exe"
+$build = & (Join-Path $root "scripts\build-dir.ps1")
+$mfcheck = Join-Path $build "release\mfcheck.exe"
 $engine = Join-Path $root "engine\bin"
 # Comparison players run as isolated copies (portable VLC, portable mpv): nothing touches the owner's settings.
 # Every player decodes sound but sends it to a null output, so nothing is heard and the comparison stays fair (DEC-023).
@@ -31,7 +32,7 @@ if (-not (Test-Path $vlc)) { throw "Make the portable VLC copy first: copy the V
 Add-Type -Path (Join-Path $root "tools\probe\WinProbe.cs") -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core, System.Runtime.InteropServices, System.Runtime, System.Collections
 $offX = [WinProbe]::OffscreenX(); $offY = [WinProbe]::OffscreenY()
 $mpv = Join-Path $root "tools\floor\mpv\mpv.exe"
-$mf = Join-Path $root "target\release\MediaForm.exe"
+$mf = Join-Path $build "release\MediaForm.exe"
 $magenta = Join-Path $perf "startup-magenta-1080p30-h264.mp4"
 $play1080 = Join-Path $perf "perf-1080p30-h264.mp4"
 if (-not (Test-Path $play1080)) {

@@ -22,7 +22,7 @@ $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutDir) { $OutDir = Join-Path $root "scoreboard\local\shots" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot "WinProbe.cs") -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core, System.Runtime.InteropServices, System.Runtime, System.Collections
-$exe = Join-Path $root "target\release\MediaForm.exe"
+$exe = Join-Path (& (Join-Path $root "scripts\build-dir.ps1")) "release\MediaForm.exe"
 $env:MEDIAFORM_DEV = $Name
 $env:MEDIAFORM_DEV_OFFSCREEN = "1"
 $env:MEDIAFORM_ENGINE_DIR = Join-Path $root "engine\bin"

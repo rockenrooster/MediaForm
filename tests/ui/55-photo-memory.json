@@ -1,4 +1,4 @@
-{ "launch": { "args": [], "size": [1920, 1080], "settings": { "queue_folder": false } }, "steps": [
+{ "alone": true, "launch": { "args": [], "size": [1920, 1080], "settings": { "queue_folder": false } }, "steps": [
   { "warm": "{corpus}/photos/browse-jpeg" },
   { "wait": { "phase": "Idle", "renderer": true }, "timeout": 8000 },
   { "drop": ["{corpus}/fail/empty.mp4"] }, { "wait": { "failed": { "not": null } }, "timeout": 5000 },

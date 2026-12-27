@@ -856,3 +856,24 @@ starts in eleven days; nothing of it is kept here), and each finding was reprodu
 
 The harness can run independent cases side by side (`mfcheck ui run … --instance <name>`), has a `copy` step, and
 expands `{1..3000}` in dropped names. `.codegraph/` is ignored by git: `release.ps1` adds everything it finds.
+
+**DEC-069 — The review of 2026-12-26.** The owner asked for another review of the whole program: optimisations, good ideas
+and bug fixes, and faster tests along with it. Each finding was reproduced on v0.1.0.13 before it was changed.
+
+*Tools*
+
+- *Everything finds the build folder.* With `CARGO_TARGET_DIR` set, the scripts and `mfcheck` still took the programs in
+  `target\release`, so they would have tested an old one without a word. The scripts now ask `scripts\build-dir.ps1`, and
+  `mfcheck` takes the `MediaForm.exe` beside itself (a debug `mfcheck` so tests the debug program). `reverify.ps1` gives
+  its clone a build folder of its own beside the usual one. Without the variable nothing changes.
+- *The interface cases run side by side.* `mfcheck ui run … --jobs N` runs N cases at a time, each worker as a
+  development instance of its own; what a case prints comes out with its verdict. The eleven cases that measure time,
+  memory or load say `"alone": true` and run one by one afterwards. An unreadable case, a crash and a program that cannot
+  start still count as failed (tried with cases made for it). The engine is copied beside `mfcheck` and loaded from there:
+  the reference PC's repository is on a StableBit pool, whose driver can hang the PC when several processes load the same
+  file at once. For the same reason a program on such a drive gets one job, whatever was asked for.
+  `gate.ps1` uses six jobs for "all".
+- *Measured* on all 77 cases with the program of v0.1.0.13: 408 s with one job (76 passed), 242 s with six (75 passed). The
+  66 cases that do not measure took 222 s before and about 56 s now, and all passed both times; the other eleven take
+  186 s by themselves. Case 53 failed in both runs and 32 in the second, with other work keeping the PC 92 to 98 % busy;
+  the untouched v0.1.0.13 missed the same two limits at that moment.

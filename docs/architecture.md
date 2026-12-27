@@ -65,7 +65,7 @@ exactly); updater (`updates.rs` over `mf_core::update`).
 
 `scripts\check.ps1` (fmt, clippy, tests, privacy scan) before every commit. `mfcheck corpus` runs every corpus row
 through the oracles; `mfcheck ui run tests\ui` drives an off-screen, silent development instance through JSON cases
-by posted input and its state dump; `mfcheck fuzz` hammers the engine; `tools\measure\baselines.ps1` compares
+by posted input and its state dump (`--jobs N`: N cases at a time; those that measure run alone afterwards); `mfcheck fuzz` hammers the engine; `tools\measure\baselines.ps1` compares
 start-up, CPU and memory with the mpv floor and VLC, all off-screen and silent (DEC-011, DEC-023). `scripts\gate.ps1`
 runs a milestone's gates into a scoreboard entry. `scripts\update-drill.ps1` installs a build into a temporary folder
 and updates it from `mfcheck update-host` (DEC-027); `scripts\test-installer.ps1` and `scripts\test-robustness.ps1`

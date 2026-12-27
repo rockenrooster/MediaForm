@@ -32,7 +32,7 @@ commands:
   corpus [--hw] [--filter id] [--json <file>]   every corpus row through the oracles
   firstframe [--runs N] [--away-secs N] [--env K=V] -- <exe> [args]   time to the first frame, off-screen
   launch [--watch-ms N] [--away-secs N] [--env K=V] -- <exe> [args]   start a player off-screen, no focus; pid=
-  ui run <case.json | folder>... [--exe <path>] [--json <file>]   interface cases, off-screen
+  ui run <case.json | folder>... [--jobs N] [--exe <path>] [--json <file>]   interface cases, off-screen
   ui soak (--minutes N | --opens N | --every) [--exe <path>]   long runs; --every opens each corpus file once
   fuzz --seconds N --seed S   random engine commands; invariants of plans/04-quality.md 5.1
   smtc-probe                  the media overlay session of an off-screen instance

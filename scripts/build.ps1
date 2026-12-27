@@ -30,7 +30,7 @@ if ((Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant() -ne $lock.dll.
 # locations name `cargo\…` and `mediaform\…` instead of a user profile (plan rule 9, gate G7.5). The prefixes are
 # computed here, never committed; `--config` adds them to .cargo\config.toml's flags (the static C runtime) instead
 # of replacing them, as RUSTFLAGS would. The last matching prefix wins in rustc, so the most specific comes last.
-$distTarget = Join-Path $root "target\dist"
+$distTarget = Join-Path (& (Join-Path $PSScriptRoot "build-dir.ps1")) "dist"
 if (-not $SkipBuild) {
     $env:CARGO_INCREMENTAL = "0"
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }

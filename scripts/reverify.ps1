@@ -22,12 +22,16 @@ $root = Split-Path $PSScriptRoot -Parent
 # the repository's drive while MediaForm barely moved, which alone tipped B2's "half of VLC" (DEC-046). M6 builds the engine
 # from the clone's own engine\build\ (WSL reads it under /mnt/<drive>); the sources come from WSL's hash-checked cache.
 $clone = Join-Path $root "target\reverify"
+# With CARGO_TARGET_DIR set the clone would build into this checkout's own folder: it gets one beside it.
+$ownBuild = if ($env:CARGO_TARGET_DIR) { (& (Join-Path $PSScriptRoot "build-dir.ps1")).TrimEnd('\', '/') + "-reverify" }
+$savedBuild = $env:CARGO_TARGET_DIR
 # Scoreboard entries not yet committed are outputs, not code; anything else must be committed first.
 if (& git -C $root status --porcelain --untracked-files=no -- . ":!scoreboard") { throw "Commit first: the clone takes only what is committed." }
 Remove-Item $clone -Recurse -Force -ErrorAction SilentlyContinue
 & git clone --quiet $root $clone
 if ($LASTEXITCODE -ne 0) { throw "git clone failed" }
 try {
+    if ($ownBuild) { $env:CARGO_TARGET_DIR = $ownBuild }
     New-Item -ItemType Directory -Force (Join-Path $clone "engine\cache") | Out-Null
     Copy-Item (Join-Path $root "engine\cache\*") (Join-Path $clone "engine\cache")
     Copy-Item (Join-Path $root "tools\corpus\out") (Join-Path $clone "tools\corpus\out") -Recurse
@@ -56,5 +60,7 @@ try {
     exit $code
 }
 finally {
+    $env:CARGO_TARGET_DIR = $savedBuild
     Remove-Item $clone -Recurse -Force -ErrorAction SilentlyContinue
+    if ($ownBuild) { Remove-Item $ownBuild -Recurse -Force -ErrorAction SilentlyContinue }
 }

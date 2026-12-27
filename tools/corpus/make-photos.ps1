@@ -13,6 +13,7 @@ param([switch]$Force)
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $out = Join-Path $PSScriptRoot "out\photos"
+$mfcheck = Join-Path (& (Join-Path $root "scripts\build-dir.ps1")) "release\mfcheck.exe"
 $jpeg = Join-Path $out "browse-jpeg"
 if ($Force -and (Test-Path $jpeg)) { Remove-Item -Recurse -Force $jpeg }
 if (-not (Test-Path (Join-Path $jpeg "IMG_0120.jpg"))) {
@@ -29,7 +30,7 @@ if (-not (Test-Path (Join-Path $heic "IMG_0024.heic"))) {
     $stage = Join-Path $out "_heic-stage"
     New-Item -ItemType Directory -Force (Join-Path $stage "browse") | Out-Null
     Get-ChildItem $jpeg -Filter *.jpg | Sort-Object Name | Select-Object -First 24 | Copy-Item -Destination (Join-Path $stage "browse")
-    & (Join-Path $root "target\release\mfcheck.exe") photo-spike $stage --heic-browse --no-measure | Out-Host
+    & $mfcheck photo-spike $stage --heic-browse --no-measure | Out-Host
     if (Test-Path (Join-Path $stage "browse-heic")) {
         if (Test-Path $heic) { Remove-Item -Recurse -Force $heic }
         Move-Item (Join-Path $stage "browse-heic") $heic
@@ -62,7 +63,6 @@ if (-not (Test-Path (Join-Path $formats "orient-8.jpg"))) {
     Make "picture.avif" @("-c:v", "libaom-av1", "-still-picture", "1", "-crf", "20", "-pix_fmt", "yuv444p")
     # An icon is at most 256 pixels: the same layout at 256x171.
     Make "picture.ico" @() "scale=256:171:flags=neighbor"
-    $mfcheck = Join-Path $root "target\release\mfcheck.exe"
     foreach ($o in @("picture.heic", "picture.jxr")) {
         & $mfcheck photo-convert (Join-Path $formats "rgb.png") (Join-Path $formats $o)
     }

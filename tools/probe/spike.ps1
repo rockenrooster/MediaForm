@@ -13,7 +13,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-if (-not $Exe) { $Exe = Join-Path $root "target\release\MediaForm.exe" }
+if (-not $Exe) { $Exe = Join-Path (& (Join-Path $root "scripts\build-dir.ps1")) "release\MediaForm.exe" }
 if (-not $OutDir) { $OutDir = Join-Path $root "scoreboard\local\spike" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot "WinProbe.cs") -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core, System.Runtime.InteropServices, System.Runtime, System.Collections

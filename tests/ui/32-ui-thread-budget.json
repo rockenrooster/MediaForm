@@ -1,4 +1,4 @@
-{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "size": [1280, 720] }, "steps": [
+{ "alone": true, "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "size": [1280, 720] }, "steps": [
   { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
   { "sleep": 1500 },
   { "move": [200, 200] }, { "move": [900, 400] }, { "move": "seek", "at": [0.3, 0.5] }, { "move": "seek", "at": [0.6, 0.5] },

@@ -21,6 +21,72 @@ pub fn fresh_scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// Cargo's build folder, where this program is: `target\release` or wherever `CARGO_TARGET_DIR` put it.
+fn build_folder() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .unwrap_or_default()
+}
+
+/// The `MediaForm.exe` built beside this program, never one left in another build folder.
+pub fn built_app() -> PathBuf {
+    build_folder().join("MediaForm.exe")
+}
+
+/// Puts the pinned engine into the build folder, unless it is there already, and returns that folder. Instances that run
+/// side by side load it from there: on the reference PC the repository is on a drive that must not serve several
+/// loads at once (`on_a_drive_pool`).
+pub fn engine_beside(root: &Path) -> Result<PathBuf, String> {
+    use mf_engine::loader::DLL_NAME;
+    let (from, dir) = (root.join("engine").join("bin").join(DLL_NAME), build_folder());
+    let engine = std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;
+    let to = dir.join(DLL_NAME);
+    if std::fs::read(&to).is_ok_and(|there| there == engine) {
+        return Ok(dir);
+    }
+    // Under another name first: a copy cut off half-way is never loaded.
+    let part = dir.join(format!("{DLL_NAME}.part"));
+    std::fs::write(&part, engine)
+        .and_then(|()| std::fs::rename(&part, &to))
+        .map_err(|e| format!("{}: {e}", to.display()))?;
+    Ok(dir)
+}
+
+/// Whether a folder is on a StableBit DrivePool pool. The pool calls itself NTFS, but its driver loses a file lock when
+/// several processes map the same file at the same moment, as starting a program or loading a library does, and from
+/// then on the whole PC hangs: nothing there is started side by side.
+pub fn on_a_drive_pool(dir: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Wdk::Storage::FileSystem::{FileFsDriverPathInformation, NtQueryVolumeInformationFile};
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+    use windows::Win32::System::IO::IO_STATUS_BLOCK;
+    let mut open = std::fs::OpenOptions::new();
+    open.access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0);
+    let Ok(folder) = open.open(dir) else { return false };
+    // FILE_FS_DRIVER_PATH_INFORMATION: the answer (one byte), the length of the driver's name in bytes, its name.
+    let name: Vec<u16> = "\\FileSystem\\CoveFS".encode_utf16().collect();
+    let mut info = vec![0u32; 2 + name.len().div_ceil(2)];
+    info[1] = name.len() as u32 * 2;
+    for (i, c) in name.iter().enumerate() {
+        info[2 + i / 2] |= (*c as u32) << (16 * (i % 2));
+    }
+    let mut io = IO_STATUS_BLOCK::default();
+    // SAFETY: an open handle, and a buffer laid out as this class of information asks, with its size.
+    let r = unsafe {
+        NtQueryVolumeInformationFile(
+            HANDLE(folder.as_raw_handle()),
+            &mut io,
+            info.as_mut_ptr().cast(),
+            (info.len() * 4) as u32,
+            FileFsDriverPathInformation,
+        )
+    };
+    r.is_ok() && info[0] & 0xff != 0
+}
+
 pub fn ffmpeg() -> String {
     std::env::var("MEDIAFORM_FFMPEG").unwrap_or_else(|_| "ffmpeg".to_string())
 }

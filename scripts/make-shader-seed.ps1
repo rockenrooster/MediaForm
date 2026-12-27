@@ -17,7 +17,7 @@ setups it was made on (DEC-045). Without -Merge (after an engine change) it is r
 param([switch]$Merge)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root "target\release\MediaForm.exe"
+$exe = Join-Path (& (Join-Path $PSScriptRoot "build-dir.ps1")) "release\MediaForm.exe"
 if (-not (Test-Path $exe)) { throw "Build first: cargo build --release -p mf-app" }
 $out = Join-Path $root "tools\corpus\out"
 $cache = Join-Path $env:LOCALAPPDATA "MediaForm.seed\shader_cache"

@@ -17,9 +17,15 @@
 //! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`, `{"eq_saved": name}`,
 //! `{"saved_plus": [name, n]}`.
 //! Strings may use `{root}` and `{corpus}`.
+//!
+//! `--jobs N` runs N cases at a time, each worker as a development instance of its own (`uitest`, `uitest2`, …). A case
+//! that measures time, memory or load says `"alone": true` and runs by itself once the others are done.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
@@ -32,29 +38,51 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-const INSTANCE: &str = "uitest";
-
-/// The development instance the cases run as: `--instance <name>` lets independent cases run side by side, each run with
-/// data folders and a window of its own.
-fn instance() -> &'static str {
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        let args: Vec<String> = std::env::args().collect();
-        args.iter()
-            .position(|a| a == "--instance")
-            .and_then(|i| args.get(i + 1).cloned())
-            .unwrap_or_else(|| INSTANCE.to_string())
-    })
+/// The development instance the cases run as: `--instance <name>` lets separate runs go side by side.
+fn instance(args: &[String]) -> &str {
+    crate::flag_value(args, "--instance").unwrap_or("uitest")
 }
+
 const COPY_DEV_DROP: usize = 0x4D46_0100;
 const COPY_DEV_COMMAND: usize = 0x4D46_0101;
 
 struct Env {
     root: PathBuf,
     exe: PathBuf,
+    /// The folder the program loads the engine from.
+    engine: PathBuf,
     shots: PathBuf,
+    /// The development instance, with data folders and a window of its own.
+    instance: String,
     roaming: PathBuf,
     local: PathBuf,
+    /// What the running case printed: it comes out with the case's verdict, not between the lines of another.
+    said: RefCell<String>,
+}
+
+impl Env {
+    fn new(root: &Path, exe: &Path, engine: &Path, shots: &Path, instance: &str) -> Env {
+        let data = |name: &str| {
+            let base = std::env::var_os(name).map(PathBuf::from).unwrap_or_default();
+            base.join(format!("MediaForm.{instance}"))
+        };
+        Env {
+            root: root.to_path_buf(),
+            exe: exe.to_path_buf(),
+            engine: engine.to_path_buf(),
+            shots: shots.to_path_buf(),
+            instance: instance.to_string(),
+            roaming: data("APPDATA"),
+            local: data("LOCALAPPDATA"),
+            said: RefCell::default(),
+        }
+    }
+
+    fn say(&self, line: String) {
+        let mut said = self.said.borrow_mut();
+        said.push_str(&line);
+        said.push('\n');
+    }
 }
 
 struct Session {
@@ -129,9 +157,9 @@ impl Session {
                 cmd.arg(expand(s, env));
             }
         }
-        cmd.env("MEDIAFORM_DEV", instance())
+        cmd.env("MEDIAFORM_DEV", &env.instance)
             .env("MEDIAFORM_DEV_OFFSCREEN", "1")
-            .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"))
+            .env("MEDIAFORM_ENGINE_DIR", &env.engine)
             .env_remove("MEDIAFORM_DEV_HC");
         for (k, v) in launch["env"].as_object().into_iter().flatten() {
             cmd.env(k, v.as_str().unwrap_or(""));
@@ -754,7 +782,10 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
         "print" => {
             let d = s.dump(env)?;
             for p in arg.as_array().into_iter().flatten().filter_map(Value::as_str) {
-                println!("  {p} = {}", lookup(&d, p).cloned().unwrap_or(Value::Null));
+                env.say(format!(
+                    "  {p} = {}",
+                    lookup(&d, p).cloned().unwrap_or(Value::Null)
+                ));
             }
         }
         "exited" => {
@@ -819,9 +850,9 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                     .filter_map(Value::as_str)
                     .map(|a| expand(a, env)),
             )
-            .env("MEDIAFORM_DEV", instance())
+            .env("MEDIAFORM_DEV", &env.instance)
             .env("MEDIAFORM_DEV_OFFSCREEN", "1")
-            .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"));
+            .env("MEDIAFORM_ENGINE_DIR", &env.engine);
             let mut c = cmd.spawn().map_err(|e| e.to_string())?;
             let deadline = Instant::now() + Duration::from_secs(10);
             let mut found = None;
@@ -897,9 +928,9 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                 }
                 let mut cmd = Command::new(&env.exe);
                 cmd.args(&set)
-                    .env("MEDIAFORM_DEV", instance())
+                    .env("MEDIAFORM_DEV", &env.instance)
                     .env("MEDIAFORM_DEV_OFFSCREEN", "1")
-                    .env("MEDIAFORM_ENGINE_DIR", env.root.join("engine").join("bin"))
+                    .env("MEDIAFORM_ENGINE_DIR", &env.engine)
                     .env_remove("MEDIAFORM_DEV_HANDOVER_DELAY_MS")
                     .env_remove("MEDIAFORM_DEV_SELECTION");
                 if late.0 == Some(i) {
@@ -929,12 +960,12 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
                 }
             }
             lifetimes.sort_by(f64::total_cmp);
-            println!(
+            env.say(format!(
                 "  hand-over process lifetime: median {:.1} ms, max {:.1} ms (n={})",
                 lifetimes[lifetimes.len() / 2],
                 lifetimes[lifetimes.len() - 1],
                 lifetimes.len()
-            );
+            ));
         }
         _ => return Err(format!("unknown step {op}")),
     }
@@ -1030,10 +1061,19 @@ fn collect(paths: &[String]) -> Vec<PathBuf> {
     out
 }
 
+/// A case that measures time, memory or load: nothing may run beside it.
+fn runs_alone(file: &Path) -> bool {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|case| case["alone"] == true)
+}
+
 pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
     let root = repo_root();
     let mut files = Vec::new();
-    let mut exe = root.join("target").join("release").join("MediaForm.exe");
+    let mut jobs = 1usize;
+    let mut exe = crate::util::built_app();
     let mut shots = root.join("scoreboard").join("local").join("shots").join("ui");
     let mut i = 0;
     while i < args.len() {
@@ -1044,6 +1084,10 @@ pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
                 i += 1;
             }
             "--instance" => i += 1,
+            "--jobs" if i + 1 < args.len() => {
+                jobs = args[i + 1].parse().unwrap_or(1).max(1);
+                i += 1;
+            }
             "--shots" if i + 1 < args.len() => {
                 shots = PathBuf::from(&args[i + 1]);
                 i += 1;
@@ -1052,38 +1096,75 @@ pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
         }
         i += 1;
     }
-    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-    let localappdata = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let env = Env {
-        root,
-        exe,
-        shots,
-        roaming: appdata.join(format!("MediaForm.{}", instance())),
-        local: localappdata.join(format!("MediaForm.{}", instance())),
-    };
     let cases = collect(&files);
     if cases.is_empty() {
         eprintln!(
-            "usage: mfcheck ui run <case.json | folder>... [--exe <MediaForm.exe>] [--shots <folder>] [--instance <name>]"
+            "usage: mfcheck ui run <case.json | folder>... [--jobs N] [--exe <MediaForm.exe>] [--shots <folder>] [--instance <name>]"
         );
         return 2;
     }
-    let started = SystemTime::now();
-    let mut results = Vec::new();
-    let mut passed = 0;
-    for f in &cases {
-        let (name, r, secs) = run_case(&env, f);
-        match &r {
-            Ok(()) => {
-                passed += 1;
-                println!("PASS {name} ({secs:.1} s)");
-            }
-            Err(e) => println!("FAIL {name}: {e}"),
+    let engine = match crate::util::engine_beside(&root) {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("ui: the engine could not be put beside mfcheck: {e}");
+            return 1;
         }
-        results.push(json!({"case": name, "pass": r.is_ok(), "error": r.err(), "seconds": secs}));
+    };
+    let program = exe.parent().unwrap_or(Path::new("")).to_path_buf();
+    if jobs > 1
+        && [&program, &engine]
+            .iter()
+            .any(|d| crate::util::on_a_drive_pool(d))
+    {
+        println!(
+            "ui: one job only: the program is on a StableBit pool (set CARGO_TARGET_DIR to another drive)"
+        );
+        jobs = 1;
     }
+    let started = SystemTime::now();
+    let results: Vec<Mutex<Value>> = cases.iter().map(|_| Mutex::default()).collect();
+    let one = |env: &Env, i: usize| {
+        let (name, r, secs) = run_case(env, &cases[i]);
+        let verdict = match &r {
+            Ok(()) => format!("PASS {name} ({secs:.1} s)"),
+            Err(e) => format!("FAIL {name}: {e}"),
+        };
+        println!("{}{verdict}", env.said.take());
+        *results[i].lock().unwrap_or_else(|e| e.into_inner()) =
+            json!({"case": name, "pass": r.is_ok(), "error": r.err(), "seconds": secs});
+    };
+    let worker = |n: usize| {
+        let name = instance(args);
+        let name = if n == 1 {
+            name.to_string()
+        } else {
+            format!("{name}{n}")
+        };
+        Env::new(&root, &exe, &engine, &shots, &name)
+    };
+    let (alone, together): (Vec<usize>, Vec<usize>) =
+        (0..cases.len()).partition(|i| jobs == 1 || runs_alone(&cases[*i]));
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for n in 1..=jobs.min(together.len()) {
+            let (one, worker, together, next) = (&one, &worker, &together, &next);
+            s.spawn(move || {
+                let env = worker(n);
+                while let Some(i) = together.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    one(&env, *i);
+                }
+            });
+        }
+    });
+    let env = worker(1);
+    for i in alone {
+        one(&env, i);
+    }
+    let results: Vec<Value> = results
+        .into_iter()
+        .map(|r| r.into_inner().unwrap_or_else(|e| e.into_inner()))
+        .collect();
+    let passed = results.iter().filter(|r| r["pass"] == true).count();
     println!("ui: {passed}/{} cases passed", cases.len());
     if let Some(p) = json_out {
         let body = json!({
@@ -1207,24 +1288,16 @@ pub fn soak(args: &[String]) -> i32 {
         .position(|a| a == "--opens")
         .and_then(|i| args.get(i + 1))
         .and_then(|v| v.parse().ok());
-    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-    let localappdata = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_default();
     // `--exe`: another build, such as the debug build for G1.4.
     let exe = args
         .iter()
         .position(|a| a == "--exe")
         .and_then(|i| args.get(i + 1))
         .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("target").join("release").join("MediaForm.exe"));
-    let env = Env {
-        exe,
-        shots: root.join("scoreboard").join("local").join("shots").join("ui"),
-        roaming: appdata.join(format!("MediaForm.{}", instance())),
-        local: localappdata.join(format!("MediaForm.{}", instance())),
-        root,
-    };
+        .unwrap_or_else(crate::util::built_app);
+    let shots = root.join("scoreboard").join("local").join("shots").join("ui");
+    let engine = root.join("engine").join("bin");
+    let env = Env::new(&root, &exe, &engine, &shots, instance(args));
     clear_data(&env);
     let error_log = env.roaming.join("logs").join("error.log");
     let _ = std::fs::remove_file(&error_log);

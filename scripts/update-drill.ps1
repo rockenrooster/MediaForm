@@ -46,7 +46,8 @@ $pubKey = Join-Path $work "drill-public.pem"
 $roaming = Join-Path $env:APPDATA "MediaForm.drill"
 $local = Join-Path $env:LOCALAPPDATA "MediaForm.drill"
 $updates = Join-Path $roaming "updates"
-$mfcheck = Join-Path $root "target\release\mfcheck.exe"
+$build = & (Join-Path $PSScriptRoot "build-dir.ps1")
+$mfcheck = Join-Path $build "release\mfcheck.exe"
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) is needed to build the installers." }
 Add-Type -Path (Join-Path $root "tools\probe\WinProbe.cs") -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Private.Windows.GdiPlus, System.Private.Windows.Core, System.Runtime.InteropServices, System.Runtime, System.Collections
@@ -164,7 +165,7 @@ try {
         $env:MEDIAFORM_BUILD_VERSION = $versionN1
         & cargo build --release -p mf-app 2>&1 | Select-Object -Last 1 | Write-Host
         if ($LASTEXITCODE -ne 0) { throw "the N+1 build failed" }
-        Copy-Item (Join-Path $root "target\release\MediaForm.exe") $distN1 -Force
+        Copy-Item (Join-Path $build "release\MediaForm.exe") $distN1 -Force
     } finally {
         Remove-Item Env:MEDIAFORM_BUILD_VERSION -ErrorAction SilentlyContinue
         & cargo build --release -p mf-app 2>&1 | Select-Object -Last 1 | Write-Host

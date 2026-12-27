@@ -28,7 +28,8 @@ try {
     $dirty = [bool](& git status --porcelain --untracked-files=no -- . ":!scoreboard")
     $dir = Join-Path $root ("scoreboard\{0}-{1}-{2}" -f (Get-Date -Format "yyyy-MM-dd"), $Milestone, $commit)
     New-Item -ItemType Directory -Force $dir | Out-Null
-    $mfcheck = Join-Path $root "target\release\mfcheck.exe"
+    $build = & (Join-Path $PSScriptRoot "build-dir.ps1")
+    $mfcheck = Join-Path $build "release\mfcheck.exe"
     $perf = Join-Path $root "tools\corpus\out\perf"
     $started = Get-Date
 
@@ -77,7 +78,9 @@ try {
         [string[]]$paths = @(if ($Cases -contains "all") { "tests\ui" } else {
                 $Cases | ForEach-Object { (Get-ChildItem tests\ui -Filter "$_-*.json" | Select-Object -First 1).FullName }
             })
-        Invoke-Step $Name { & $mfcheck ui run @paths }
+        # The whole suite runs side by side; the cases that measure say "alone" and follow one by one.
+        [string[]]$jobs = @(if ($Cases -contains "all") { "--jobs", "6" })
+        Invoke-Step $Name { & $mfcheck ui run @jobs @paths }
     }
     function Add-CaseGate([string]$Id, [string]$Threshold, [string]$Name, [string[]]$Cases) {
         $r = Invoke-Cases $Name $Cases
@@ -124,7 +127,7 @@ try {
         # seeds an empty folder with, DEC-035) is the verdict; the bare build with nothing to seed is reported beside it.
         # The floor runs with --no-config and keeps no shader cache, so its median is its first-run figure.
         $magenta = Join-Path $perf "startup-magenta-1080p30-h264.mp4"
-        $mfExe = Join-Path $root "target\release\MediaForm.exe"
+        $mfExe = Join-Path $build "release\MediaForm.exe"
         $shipped = Join-Path $root "dist\win-x64\MediaForm.exe"
         function Measure-Cold([string]$Exe) {
             $times = [System.Collections.Generic.List[double]]::new()
@@ -189,7 +192,7 @@ try {
             Add-CaseGate "G1.3" "natural-order folder queue; queue ends; several files open as exactly that set; 10-minute file resumes within 1 s, 2-minute file does not" "ui-g1.3" @("04", "16", "25", "26", "27", "28") | Out-Null
 
             & cargo build -p mf-app 2>&1 | Select-Object -Last 1 | Write-Host
-            $d = Invoke-Step "debug-every-file" { & $mfcheck ui soak --every --exe (Join-Path $root "target\debug\MediaForm.exe") }
+            $d = Invoke-Step "debug-every-file" { & $mfcheck ui soak --every --exe (Join-Path $build "debug\MediaForm.exe") }
             Add-Gate "G1.4" "debug build opens every corpus file; the blocking-call assertion (plans/01-engine.md 6.4) never fires" (Get-Line $d '(PASS|FAIL) (every file|soak)') (V ($d.Exit -eq 0))
         }
         "M2" {
@@ -221,7 +224,7 @@ try {
             Add-Gate "G4.1" "twenty launches make one queue of exactly those files; separate windows with the setting off; B4: forwarding process <= 30 ms, hand-over to first frame <= 250 ms" ("{0}; process lifetime worst median {1:N1} ms; first frame worst {2:N1} ms" -f (Get-Line $r '^ui: '), $worstLife, $worstFf) (V ($r.Exit -eq 0 -and $life.Count -gt 0 -and $worstLife -le 30 -and $ff.Count -gt 0 -and $worstFf -le 250))
             $p = Invoke-Step "smtc-probe" { & $mfcheck smtc-probe }
             Add-Gate "G4.2" "the media overlay shows the session, title, artist and status, and pauses and resumes through it" (Get-Line $p '(PASS|FAIL)') (V ($p.Exit -eq 0))
-            $f = Invoke-Step "filetypes" { pwsh -NoProfile -File scripts\test-filetypes.ps1 -Exe (Join-Path $root "target\release\MediaForm.exe") }
+            $f = Invoke-Step "filetypes" { pwsh -NoProfile -File scripts\test-filetypes.ps1 -Exe (Join-Path $build "release\MediaForm.exe") }
             Add-Gate "G4.3" "--register then --unregister restores the touched keys exactly; listed as a handler; UserChoice untouched" (Get-Line $f '(PASS|FAIL)') (V ($f.Exit -eq 0))
             $t = Invoke-Step "cargo-test-power" { cargo test -p mf-core power }
             Add-Gate "G4.4" "power-state unit tests; taskbar buttons and jump list checked by the owner" ((Get-TestTotal $t) + "; owner: demo 2") "owner"
