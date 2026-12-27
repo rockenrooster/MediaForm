@@ -1079,4 +1079,6 @@ memory. It found the damaged cover (above) and two more:
   now; tried with 70,002 files.
 
 Memory levels off in every activity. At rest after 180 songs with covers it is 164 MB where it was 333, and after 600 sizes of
-a window with a cover 180 where it was 559.
+a window with a cover 180 where it was 559. The update drill passes 10 of 10. Two rows of the robustness test had stopped
+working when folders could be opened: their pipe had no file type, so it was looked at as a folder first, which used up
+its one connection. It has one now, and 9 of 9 pass.

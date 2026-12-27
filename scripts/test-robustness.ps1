@@ -139,7 +139,7 @@ try {
     # the PC). It sends the first 64 KB of a clip, then stalls; MediaForm opens the pipe as a file and is closed while
     # it waits. The window must go at once and the process end within 3 s.
     Clear-Data
-    $pipeName = "mediaform-slow-$PID"
+    $pipeName = "mediaform-slow-$PID.mp4" # Without a file type it would first be looked at as a folder.
     $bytes = [IO.File]::ReadAllBytes((Join-Path $root "tools\corpus\out\perf\perf-1080p30-h264.mp4"))
     $server = Start-ThreadJob -ArgumentList $pipeName, $bytes -ScriptBlock {
         param($name, $data)
@@ -166,7 +166,7 @@ try {
     # closes. Playback must end on its own and the window keep answering; a pulled drive (a read error rather than
     # the end of the data) still needs a person.
     Clear-Data
-    $pipeName = "mediaform-gone-$PID"
+    $pipeName = "mediaform-gone-$PID.mkv"
     # Matroska streams without seeking (an MP4's index may sit at its end, which a pipe cannot reach).
     $mkv = [IO.File]::OpenRead((Join-Path $root "tools\corpus\out\perf\perf-2160p60-hevc10.mkv"))
     $part = [byte[]]::new(4MB); [void]$mkv.Read($part, 0, $part.Length); $mkv.Dispose()
