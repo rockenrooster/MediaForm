@@ -4,53 +4,78 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.14 - 2026-12-27
+
+### Your place and your settings
+
 - Shutting down, restarting or signing out of Windows while MediaForm is open keeps your place in the film, the volume, the recent files and the window's position. Before, all of it was lost.
 - A crash or a power cut costs at most a minute of your place in a film: it is saved every minute and whenever you pause. Before, a film that had been resumed lost its place altogether.
 - Short clips always start at the beginning. They went on where they were left when another file had been opened in the same window. For the same reason, an opened season folder could go on at an episode you had only looked into; it now goes on at the right one.
-- A file opened in the moment the last window closes now opens. Before, nothing happened.
-- An installer that is run while MediaForm is open closes it properly, with your place kept.
 - Removing the film that plays from the queue keeps your place in it.
+- An installer that is run while MediaForm is open closes it properly, with your place kept.
+- A window that was maximised and then closed while minimised opens maximised again.
+
+### Opening files
+
+- A file opened in the moment the last window closes now opens. Before, nothing happened.
 - A video opened or dropped together with its subtitle file plays with those subtitles. The subtitle file became a queue item of its own, often the first, and failed.
 - Several files opened at once while MediaForm starts on a busy PC are the queue, all of them and nothing else. Other files of the folder could end up in it.
 - Videos and photos selected together in Explorer play the videos. A photo among them stopped the queue for good, and if it came first the videos never played.
 - Subtitles opened while no video is open say what to do, and leave what plays alone.
 - A recent file on a network share that does not answer no longer freezes the window.
-- The installer of an update (17 MB) is deleted once it has done its work.
+- When a file cannot be played after another one, the message names the right file and shows in full, over several lines if it is long, and the controls of the film before it are gone. They stayed on screen and did nothing.
+- In a short window the start view shows as many recent files as fit, below the update message; the last ones ran out of the window.
+
+### Full screen and the mini player
+
 - Going straight from full screen to the mini player, or the other way, and then back gives you your window as it was. It came back without a frame, as large as the screen or as small as the mini player.
 - Full screen no longer stays above every other window after the mini player.
 - The mini player opens where you last left it on any monitor; before, only on the one the main window is on.
 - The mini player takes the shape of each video. After an upright clip, the next one played in a tall window with black bars.
+- The mini player's right-click menu works, and so does "Start over" there. Both ignored every click.
+- A photo opened while the mini player shows opens in the normal window. It gave a black mini window with buttons that did nothing.
+- The mini player shows music: the album cover, or a note with the title and the artist. It was an empty dark box.
+- The mouse pointer disappears together with the controls over a film. A pointer at rest stayed on the picture.
+
+### Keyboard
+
 - Space pauses again after you have used Tab and then the mouse. It pressed the button Tab had reached, although nothing showed that any more: often it muted the sound.
 - Holding a key no longer switches things on and off many times a second: Space, F, M, N and all others that switch something act once. Seeking, volume, speed, frames and photos still run on.
 - Alt+Enter switches full screen.
 - C brings back the subtitles that were showing, not the first in the list; the first time, the ones the file marks as its default. In a file without subtitles, C and V say so.
 - Turning the volume up while muted unmutes for good; the next start was muted again.
 - End does nothing in a file whose length is not known; it jumped to the start.
-- A photo opened while the mini player shows opens in the normal window. It gave a black mini window with buttons that did nothing.
-- Menus with more rows than fit scroll with the wheel and the arrow keys. A film with many subtitle tracks hid the last ones and "Add subtitle file…", a small window hid Settings, and the wheel changed the volume.
-- The mini player's right-click menu works, and so does "Start over" there. Both ignored every click.
-- The title of a menu page ("‹ Speed") goes back when you click it.
 - Settings and the queue work with the keyboard: the arrows, Page Up and Down, Home and End go through all rows, Enter or Space uses one, and Delete takes a file out of the queue. The arrows changed the volume, and Tab reached only the rows in view.
+
+### Menus and messages
+
+- Menus with more rows than fit scroll with the wheel and the arrow keys. A film with many subtitle tracks hid the last ones and "Add subtitle file…", a small window hid Settings, and the wheel changed the volume.
+- The title of a menu page ("‹ Speed") goes back when you click it.
 - Clicks no longer go through an open panel or menu to the buttons under it. A click beside the queue's buttons could open the speed menu, and the lower part of the panel's close button could play a file.
+- Messages are as wide as their text, also for Japanese or Chinese titles. Names that are cut off in the queue, a menu or the recent files show in full when the mouse rests on them.
+- Tracks are named as you know them: SRT, PGS, VobSub, AC-3, E-AC-3, TrueHD and so on.
+- "Show subtitles automatically" takes effect at once, also for the film that plays; it waited for the next start.
+- In high contrast, the row under the mouse is marked in menus and in Settings.
+
+### Photos and upright clips
+
 - Photos have a menu of their own on a right-click and under More: copy, show in folder, turn, actual size, slideshow, full screen. The film's menu came up, and its Speed and Loop changed the player in the background.
 - The controls over a photo hide like those over a film, also during a slideshow, and come back when you move the mouse, zoom or turn.
-- The mouse pointer disappears together with the controls over a film. A pointer at rest stayed on the picture.
 - Upright clips from a phone: the mini player has their shape, and seek-bar previews, copied pictures and screenshots are no longer lying on their side.
-- "Show subtitles automatically" takes effect at once, also for the film that plays; it waited for the next start.
-- Messages are as wide as their text, also for Japanese or Chinese titles. Names that are cut off in the queue, a menu or the recent files show in full when the mouse rests on them.
-- When a file cannot be played after another one, the message names the right file and shows in full, over several lines if it is long, and the controls of the film before it are gone. They stayed on screen and did nothing.
-- In a short window the start view shows as many recent files as fit, below the update message; the last ones ran out of the window.
-- Tracks are named as you know them: SRT, PGS, VobSub, AC-3, E-AC-3, TrueHD and so on.
-- A window that was maximised and then closed while minimised opens maximised again.
-- In high contrast, the row under the mouse is marked in menus and in Settings.
-- The mini player shows music: the album cover, or a note with the title and the artist. It was an empty dark box.
+
+### Music
+
 - From one song to the next the view changes once, to the new cover. It flickered between the old picture, a note and the new cover in the size of the window.
 - A song whose album cover is damaged shows the note. It got the last picture of the film before it as its cover.
 - In a minimised window the next song starts at once; there was a gap of a quarter of a second.
+
+### Speed and size
+
 - Music uses about a third of the processor time it did while the window shows, and large album covers no longer make the window stutter when you pause or resize it.
 - Songs with large covers need half the memory they did.
 - Dropping or opening thousands of files at once no longer holds up the window: 20,000 files are sorted in less than a tenth of a second instead of more than a whole one.
 - In a queue of more than 65,536 files every row plays its own file.
+- The installer of an update (17 MB) is deleted once it has done its work.
 
 ## 0.1.0.13 - 2026-12-21
 
