@@ -1,0 +1,10 @@
+{ "launch": { "args": ["{corpus}/video/h264.mp4"] }, "steps": [
+  { "burst": ["{corpus}/video/h264.mkv", "{corpus}/ui/album/cover.jpg", "{corpus}/video/h264.mov"] },
+  { "wait": { "queue": 3, "queue_items.0": "h264.mkv", "queue_items.1": "h264.mov", "queue_items.2": "h264.mp4", "phase": "Playing", "path": { "contains": "h264.mp4" } }, "timeout": 5000, "why": "the picture is left out, and the file that plays goes on" },
+  { "restart": true, "args": ["{corpus}/ui/album/cover.jpg"] }, { "burst": ["{corpus}/video/h264.mkv", "{corpus}/video/h264.mov"] },
+  { "wait": { "photo": null, "phase": "Playing", "queue": 2, "queue_items.0": "h264.mkv" }, "timeout": 6000, "why": "the picture came first: the videos play all the same" },
+  { "restart": true, "args": ["{corpus}/ui/pair/film.mkv"] }, { "burst": ["{corpus}/ui/pair/other.srt"] },
+  { "wait": { "phase": "Playing", "queue": 1, "title": "film", "sid": 2 }, "timeout": 5000 }, { "click": "tracks" }, { "wait": { "flyout_rows": { "len": 7 } }, "why": "a video and its subtitles, one launch each" }, { "key": "Esc" },
+  { "restart": true, "args": ["{corpus}/ui/no-such-file.mp4"] }, { "burst": ["{corpus}/video/h264.mov"] },
+  { "wait": { "phase": "Playing", "path": { "contains": "h264.mov" } }, "timeout": 6000, "why": "the first file of the set failed: the rest plays" }
+] }

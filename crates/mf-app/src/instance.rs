@@ -128,15 +128,14 @@ pub fn give_up() {
     }
 }
 
-/// Starts MediaForm again with what a window that was already closing had taken in: the launches it came from are gone.
-pub fn start_again(taken: Vec<Forwarded>) {
-    if taken.is_empty() {
+/// Starts MediaForm again with files that a window took in and had not opened when it closed: the launches they came from
+/// are gone.
+pub fn start_again(files: &[String]) {
+    if files.is_empty() {
         return;
     }
-    let append = taken.iter().all(|f| f.append);
     let mut again = std::process::Command::new(std::env::current_exe().unwrap_or_default());
-    again.args(append.then_some("--append"));
-    match again.args(taken.iter().flat_map(|f| &f.paths)).spawn() {
+    match again.args(files).spawn() {
         // SAFETY: passes on the right to come to the front that the launch gave this process.
         Ok(child) => unsafe {
             let _ = AllowSetForegroundWindow(child.id());

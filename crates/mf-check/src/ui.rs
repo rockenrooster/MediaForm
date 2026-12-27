@@ -17,8 +17,9 @@
 //! again), "setup" (the same from an installer: the program must end by itself, and is started again) or "cancelled",
 //! `closing` (posts the close and goes on without waiting; "busy": with the window's thread held up, so that the next
 //! launch's file is taken in before the window closes), `next-launch` [files] (after `closing`: a window of its own, with
-//! which the case goes on; `each`: one launch per file, all at once), `files` folder with `count` or `min` (so many files in it, or at least).
-//! `restart`, `kill` and `end-session` take other `args` for the new start.
+//! which the case goes on; `each`: one launch per file, all at once, and with no files the window must come by itself),
+//! `files` folder with `count` or `min` (so many files in it, or at least). `restart`, `kill` and `end-session` take
+//! other `args` for the new start.
 //! Paths: `phase`, `counters.time-pos`, `queue_items.0`, `controls.<name>.<field>`. Expected: a value, or
 //! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`, `{"eq_saved": name}`,
 //! `{"saved_plus": [name, n]}`.

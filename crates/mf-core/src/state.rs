@@ -137,6 +137,9 @@ pub struct Metadata {
 pub struct PlayerState {
     pub phase: Phase,
     pub path: String,
+    /// `path` is that of the file that started last. The engine tells it a little later, on a busy PC even after the file
+    /// has loaded; until then it is the path of the file before.
+    pub path_told: bool,
     pub media_title: String,
     pub kind: MediaKind,
     pub duration: f64,
@@ -378,6 +381,7 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             s.last_sub = None;
             s.metadata = Metadata::default();
             s.file_serial += 1;
+            s.path_told = false;
             s.phase = Phase::Loading;
             s.auto_started = std::mem::take(&mut s.ended_at_eof);
             fx.push(Effect::FileStarted);
@@ -485,7 +489,10 @@ fn apply_property(s: &mut PlayerState, prop: Prop, v: &Node, fx: &mut Vec<Effect
         Prop::Seekable => s.seekable = v.as_bool().unwrap_or(false),
         Prop::Duration => s.duration = v.as_f64().unwrap_or(0.0).max(0.0),
         Prop::MediaTitle => s.media_title = v.as_str().unwrap_or("").to_string(),
-        Prop::Path => s.path = v.as_str().unwrap_or("").to_string(),
+        Prop::Path => {
+            s.path = v.as_str().unwrap_or("").to_string();
+            s.path_told = !s.path.is_empty();
+        }
         Prop::Metadata => {
             let get = |keys: &[&str]| {
                 for (k, val) in v.as_map() {
@@ -753,6 +760,23 @@ mod tests {
             &subs(&[(1, false, false), (2, true, false), (3, false, false)]),
         );
         assert_eq!(s.subtitles_on(), Some(2));
+    }
+
+    #[test]
+    fn a_path_is_the_new_files_only_once_it_is_told() {
+        let mut s = PlayerState::default();
+        reduce(&mut s, &Event::StartFile { entry_id: 1 });
+        reduce(&mut s, &prop(Prop::Path, Node::str("C:\\a.mp4")));
+        reduce(&mut s, &Event::FileLoaded);
+        assert!(s.path_told);
+        // The next one, on a busy PC: loaded before its path comes, and between the two the engine may have none.
+        reduce(&mut s, &Event::StartFile { entry_id: 2 });
+        reduce(&mut s, &Event::FileLoaded);
+        assert!(s.loaded && !s.path_told && s.path == "C:\\a.mp4");
+        reduce(&mut s, &prop(Prop::Path, Node::None));
+        assert!(!s.path_told);
+        reduce(&mut s, &prop(Prop::Path, Node::str("C:\\b.mp4")));
+        assert!(s.path_told);
     }
 
     #[test]

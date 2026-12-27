@@ -17,7 +17,7 @@
 The controls appear when the mouse moves and fade after 1.75 seconds while a video plays. Click the
 picture to pause, double-click it for full screen. The seek bar shows a preview of the frame under the pointer.
 **Subtitles and audio** (the CC button) lists the tracks and lets you add a subtitle file; dropping a subtitle file
-on a playing video adds it too. **Speed**, the **queue** (loop, shuffle, remove, clear) and **More** (always on top,
+on a playing video adds it too, and a video and its subtitles can be dropped or opened together. **Speed**, the **queue** (loop, shuffle, remove, clear) and **More** (always on top,
 screenshot, copy picture, show in folder, Settings) are on the right. **Ctrl+C** copies the frame, cover or photo on
 screen, to paste elsewhere. See the README for every key.
 

@@ -43,7 +43,7 @@ fn main() {
             s if s.starts_with("--") => std::process::exit(2),
             _ => files.push(
                 std::path::absolute(&a)
-                    .map(|p| p.to_string_lossy().into_owned())
+                    .map(|p| mf_core::paths::plain(&p.to_string_lossy()))
                     .unwrap_or(a),
             ),
         }

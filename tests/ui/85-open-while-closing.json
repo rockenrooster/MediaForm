@@ -9,5 +9,8 @@
   { "drop": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, { "wait": { "phase": "Playing", "title": "perf-1080p30-h264" }, "timeout": 5000 }, { "sleep": 300 },
   { "closing": "busy" },
   { "next-launch": ["{corpus}/video/h264.mkv"], "why": "a file taken in just before the window closes opens in a new one" },
-  { "wait": { "phase": "Playing", "path": { "contains": "h264.mkv" }, "queue": 1 }, "timeout": 5000 }
+  { "wait": { "phase": "Playing", "path": { "contains": "h264.mkv" }, "queue": 1 }, "timeout": 5000 }, { "sleep": 2000 },
+  { "burst": ["{corpus}/video/h264.mp4"] }, { "burst": ["{corpus}/video/h264.mov"] }, { "closing": true },
+  { "next-launch": [], "each": true, "why": "and so does one that still waited for the rest of its selection" },
+  { "wait": { "phase": "Playing", "path": { "contains": "h264.mov" }, "queue": 1 }, "timeout": 5000 }
 ] }

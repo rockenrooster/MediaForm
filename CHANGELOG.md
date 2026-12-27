@@ -10,6 +10,12 @@ All notable changes to MediaForm are documented here. Each version's section is 
 - A file opened in the moment the last window closes now opens. Before, nothing happened.
 - An installer that is run while MediaForm is open closes it properly, with your place kept.
 - Removing the film that plays from the queue keeps your place in it.
+- A video opened or dropped together with its subtitle file plays with those subtitles. The subtitle file became a queue item of its own, often the first, and failed.
+- Several files opened at once while MediaForm starts on a busy PC are the queue, all of them and nothing else. Other files of the folder could end up in it.
+- Videos and photos selected together in Explorer play the videos. A photo among them stopped the queue for good, and if it came first the videos never played.
+- Subtitles opened while no video is open say what to do, and leave what plays alone.
+- A recent file on a network share that does not answer no longer freezes the window.
+- The installer of an update (17 MB) is deleted once it has done its work.
 - Going straight from full screen to the mini player, or the other way, and then back gives you your window as it was. It came back without a frame, as large as the screen or as small as the mini player.
 - Full screen no longer stays above every other window after the mini player.
 - The mini player opens where you last left it on any monitor; before, only on the one the main window is on.

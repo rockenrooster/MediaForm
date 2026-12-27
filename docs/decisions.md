@@ -904,8 +904,9 @@ and bug fixes, and faster tests along with it. Each finding was reproduced on v0
 - *A file opened while the last window closes* (case 85, a unit test). The window hides at once, but its engine took 330 to
   720 ms to stop, and until then it still accepted files, which nobody opened any more. It now refuses them, gives its slot
   up as soon as everything is saved, and only then stops the engine; a waiting launch notices, because it lets go of its
-  own handle on the mutex each time it asks. A file accepted in the last moment before closing starts a new instance,
-  unless an installer is replacing the program: then it is put at the top of the recent files.
+  own handle on the mutex each time it asks. A file accepted before the close and not opened yet, also one that waits
+  250 ms for the rest of its selection, starts a new instance, unless an installer is replacing the program: then it is
+  put at the top of the recent files.
 
 Not checked: a real shutdown, a real installer run and a power cut; the messages and a killed process stand in for them.
 
@@ -943,3 +944,29 @@ Not checked: two real monitors, with the same scale or not; the function is test
   from the engine's own list of tracks, else the file's default, else the first.
 - *Volume and mute* (case 91): turning the volume up unmuted the engine and left the setting on, so the next start was
   muted. *End* (case 93) in a file of unknown length went to its start.
+
+*Opening*
+
+- *Files opened together are sorted by kind in one place* (cases 95 and 96, a unit test). A video dropped with its subtitle
+  file put both in the queue, the subtitles often first, where they failed; photos in an Explorer selection or on the
+  command line went to the engine, which stops on a picture for good; and when the photo came first, the videos behind
+  it were queued and never played, because an empty path was taken for "the first of them plays". Every way in now goes
+  through `Opening::sort`: drop, dialog, hand-over, burst and start.
+- *Subtitles find their video.* The one video of a set gets the set's subtitles once it has loaded, bound to its path, so
+  nothing that is opened meanwhile gets them; also when they are dropped before the engine has named the new file. The
+  engine opens several beside each other, so they go one by one, and the first is named again at the end to be the one
+  that shows (`cached` finds it, as it finds one that loaded by its name).
+- *A selection folded in while its first file is still opening* (found while testing case 96, two of three runs on a busy PC;
+  the code of v0.1.0.13 has the same three gaps). The engine adds a file's folder when it opens the file, so the queue made
+  for the selection got the folder's other files as well, or lost its first: a file that has not loaded is now asked for
+  again, alone, before the rest is added. While the engine itself was still starting, the whole set was opened anew and
+  played from another file: the set now waits for the engine. And the engine can say that a file has loaded one batch of
+  events before it says its name: the file that was asked for is remembered until it plays, which also keeps it from
+  missing among the recent files. After that the case passed 42 times out of 42, six cases at a time.
+- *Paths have one form* (`paths::plain`, unit test). A path given with `\\?\` in front did not match the one the engine
+  reports: the file was missing from the recent ones, and a burst did not know that it played.
+- *Recent files* (case 97). Whether one is still there was asked on the UI thread (against DEC-066), which held the window
+  for as long as a dead share does. It is asked beside it now, as folders are: the file opens, or the message comes and
+  the entry goes, and anything opened meanwhile wins. The search for other such calls found one: the exact Pictures folder
+  was verified on the UI thread, and it can be redirected to a share; it is no longer verified there.
+- *The installer of an update* (case 98) stayed in the data folder. It goes at the next start.

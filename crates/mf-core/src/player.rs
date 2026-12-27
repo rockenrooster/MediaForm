@@ -143,6 +143,12 @@ impl Player {
         }
     }
 
+    /// Opens one file without the others of its folder, whatever the setting says.
+    pub fn open_alone(&mut self, path: &str) {
+        self.set("pause", Node::Flag(false));
+        self.load(path, "replace", true);
+    }
+
     /// `loadfile`; `alone`: without the files of its folder. Those are only ever files: the engine would queue the
     /// folder's sub-folders too, and run on into them after its last file (DEC-068). A file of a type MediaForm does not
     /// queue (an animated GIF) comes alone: the engine would bring the folder's pictures along, and stay on the first.
@@ -172,8 +178,7 @@ impl Player {
         if mode == OpenMode::Append {
             return self.load_list(files, "append+play", list);
         }
-        self.set("pause", Node::Flag(false));
-        self.load(files.first()?, "replace", true);
+        self.open_alone(files.first()?);
         self.load_list(&files[1..], "append", list)
     }
 

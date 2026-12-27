@@ -1,0 +1,15 @@
+{ "launch": { "args": ["{corpus}/ui/pair/film.mkv", "{corpus}/ui/pair/other.srt", "{corpus}/ui/album/cover.jpg"], "settings": { "queue_folder": false, "subs_automatic": false } }, "steps": [
+  { "wait": { "phase": "Playing", "title": "film", "queue": 1, "sid": { "not": null }, "photo": null }, "timeout": 8000, "why": "started with a video, subtitles and a picture: the video plays, with those subtitles" },
+  { "sleep": 300 }, { "click": "tracks" }, { "wait": { "flyout": "Tracks/Main", "flyout_rows": { "len": 7 } }, "why": "its own, found by name, and the one it came with" }, { "key": "Esc" },
+  { "drop": ["{corpus}/ui/pair/film.mkv", "{corpus}/ui/pair/film.en.srt"] }, { "wait": { "phase": "Playing", "title": "film", "queue": 1, "sid": 1, "failed": null }, "timeout": 5000 },
+  { "sleep": 500 }, { "click": "tracks" }, { "wait": { "flyout_rows": { "len": 6 } }, "why": "the one that loads by its name is not there twice" }, { "key": "Esc" },
+  { "drop": ["{corpus}/ui/pair/film.mkv", "{corpus}/ui/pair/other.srt", "{corpus}/ui/pair/film.en.srt"] }, { "wait": { "phase": "Playing", "queue": 1, "sid": { "not": null } }, "timeout": 5000 }, { "sleep": 500 },
+  { "expect": { "sid": 1 }, "why": "of several, the first by name shows" },
+  { "drop": ["{corpus}/ui/pair/film.mkv", "{corpus}/ui/pair/other.srt"] }, { "drop": ["{corpus}/ui/white.mp4"] }, { "wait": { "phase": "Playing", "title": "white" }, "timeout": 5000 }, { "sleep": 700 },
+  { "key": "C" }, { "wait": { "toast": "No subtitles in this file" }, "why": "subtitles that waited for a video do not end up in the next one" },
+  { "drop": ["{corpus}/ui/pair/other.srt", "{corpus}/ui/pair/film.en.srt"] }, { "wait": { "toast": "Subtitles added", "sid": { "not": null }, "queue": 1 }, "timeout": 3000 }, { "sleep": 300 }, { "expect": { "title": "white", "phase": "Playing", "sid": 1 } },
+  { "drop": ["{corpus}/ui/album/01 first.mp3"] }, { "wait": { "phase": "Playing", "title": "01 first" }, "timeout": 5000 },
+  { "drop": ["{corpus}/ui/pair/other.srt"] }, { "wait": { "toast": "Open a video first, then its subtitles" }, "timeout": 3000 }, { "expect": { "title": "01 first", "phase": "Playing", "queue": 1 }, "why": "the song goes on" },
+  { "drop": ["{corpus}/ui/album/cover.jpg"] }, { "wait": { "photo.name": "cover.jpg" }, "timeout": 3000 }, { "drop": ["{corpus}/ui/pair/other.srt"] }, { "wait": { "toast": "Open a video first, then its subtitles", "photo.name": "cover.jpg" }, "timeout": 3000 },
+  { "restart": true, "args": ["{corpus}/ui/pair/other.srt"] }, { "wait": { "renderer": true, "phase": "Idle", "toast": "Open a video first, then its subtitles", "failed": null }, "timeout": 5000 }
+] }

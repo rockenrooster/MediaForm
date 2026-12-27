@@ -1,0 +1,8 @@
+{ "launch": { "args": [], "settings": { "queue_folder": false, "recent": ["\\\\192.0.2.1\\mf-unreachable\\a.mp4", "C:\\mf-no-such-folder\\gone.mp4"] } }, "steps": [
+  { "wait": { "renderer": true, "recent": 2 }, "timeout": 8000 },
+  { "click": "recent1" }, { "wait": { "toast": "That file is no longer there.", "recent": 1 }, "timeout": 3000 },
+  { "click": "recent0" }, { "sleep": 300 }, { "expect": { "recent": 1, "phase": "Idle" }, "why": "a share that does not answer is asked beside the window, which goes on" },
+  { "drop": ["{corpus}/video/h264.mp4"] }, { "wait": { "phase": "Playing", "title": "h264" }, "timeout": 5000, "why": "what is opened meanwhile opens at once" },
+  { "restart": true }, { "wait": { "renderer": true, "phase": "Idle", "recent": 2 }, "timeout": 8000 },
+  { "click": "recent0" }, { "wait": { "phase": "Playing", "title": "h264" }, "timeout": 5000 }
+] }

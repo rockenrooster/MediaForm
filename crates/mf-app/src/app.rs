@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use mf_core::filetypes::Opening;
+use mf_core::filetypes::{self, Opening, Sorted};
 use mf_core::player::OpenMode;
 use mf_core::resume::{self, Leave};
 use mf_core::settings::{LoadOutcome, Placement};
@@ -171,6 +171,9 @@ enum Reply {
     FileFormat,
     LossPosition,
     RecoverPosition,
+    /// A subtitle file was added to the file of this number (`PlayerState::file_serial`), or could not be: the next one
+    /// follows (`add_subtitles`).
+    Subtitles(u64),
 }
 
 /// What a worker learned from the file system for the UI thread, which never waits on it: a share that does not answer
@@ -181,10 +184,20 @@ enum Answer {
     Failure(String, String, bool),
     /// Open number `u64`, once its folders were looked into (`filetypes::expand`).
     Opened(u64, Opening, OpenMode),
+    /// Open number `u64` was a recent file that is no longer there.
+    Gone(u64, String),
     /// The photos beside the photo opened alone, for photo view number `u64`.
     Photos(u64, Vec<String>),
     /// A picture for the clipboard (`platform::dib`), or that it could not be made.
     Copied(Option<Vec<u8>>),
+}
+
+/// An open that waits its turn (`App::next_open`).
+struct Waiting {
+    files: Vec<String>,
+    mode: OpenMode,
+    /// From the list of recent files: it may be gone, which the file system says first.
+    recent: bool,
 }
 
 const TICKS_PER_MS: u64 = 10_000;
@@ -274,10 +287,16 @@ pub struct App {
     settings_dirty: bool,
     pending_open: Opening,
     /// Opens waiting, in order, behind the one whose folders are being looked into (`Answer::Opened`), and its number.
-    open_waiting: VecDeque<(Vec<String>, OpenMode)>,
+    open_waiting: VecDeque<Waiting>,
     open_asking: Option<(u64, OpenMode)>,
     open_asks: u64,
     answers: Arc<Mutex<Vec<Answer>>>,
+    /// The file that was asked to play, until it plays (`path_loaded`).
+    asked: Option<String>,
+    /// Subtitles opened together with a video, until that video has loaded: its path, and the files.
+    subtitles_for: Vec<(String, Vec<String>)>,
+    /// The subtitle files still to add to the file that plays (`add_subtitles`).
+    subtitles_next: VecDeque<String>,
     /// Numbers the queue's list files (`list_file`).
     lists: u32,
     /// Numbers the photo views, so the photos beside one arrive only to it.
@@ -1623,6 +1642,7 @@ impl App {
                 Effect::FileStarted => {
                     self.left = false;
                     self.place_written = None;
+                    self.subtitles_next.clear();
                     self.drop_thumbs();
                     // The layout below shows the engine's picture again if this file has one.
                     self.cover = None;
@@ -1634,10 +1654,11 @@ impl App {
                     relayout = true;
                 }
                 Effect::FileLoaded => {
+                    let path = self.path_loaded();
                     // Continues where playback was (after an update, or a driver restart) only in that file: another
                     // that was already on its way loads as it is.
                     let continued = match self.pending_continue.take() {
-                        Some(c) if c.path.eq_ignore_ascii_case(&self.state.path) => {
+                        Some(c) if mf_core::paths::same(&c.path, &path) => {
                             if let Some(p) = self.player.as_mut() {
                                 p.seek_absolute(c.position, true);
                                 if c.paused {
@@ -1658,7 +1679,6 @@ impl App {
                     {
                         self.smtc = crate::smtc::Smtc::new(self.hwnd);
                     }
-                    let path = self.state.path.clone();
                     if self.user_opened.remove(&path.to_lowercase()) {
                         self.settings.add_recent(&path);
                         self.settings_dirty = true;
@@ -1680,6 +1700,9 @@ impl App {
                     relayout = true;
                 }
                 Effect::PlaybackRestarted => {
+                    if !self.left {
+                        self.asked = None;
+                    }
                     self.set_spinner(false);
                     // The position is polled only while playing; after a seek it is asked for once.
                     if let Some(p) = self.player.as_mut() {
@@ -1698,6 +1721,9 @@ impl App {
                 }
                 Effect::Failed { code, entry_id } => {
                     let (message, path) = self.state.failure(code, entry_id);
+                    if !self.left {
+                        self.asked = None;
+                    }
                     mf_core::log::warn(&message);
                     self.explain_failure(&message, &path);
                     self.set_spinner(false);
@@ -1737,16 +1763,18 @@ impl App {
                 Effect::LogLine { level, text } => log_lines.push((level, text)),
                 Effect::CommandFailed { reply, error } => {
                     mf_core::log::warn(&format!("command {reply} failed ({error})"));
-                    // If that was a move to another file, this one goes on.
-                    self.left = false;
-                    if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
-                        let (_, what) = self.pending_replies.remove(i);
-                        match what {
-                            Reply::Screenshot => self.toast("The screenshot could not be saved"),
-                            Reply::Copy => self.toast("The picture could not be copied"),
-                            Reply::List(n, _) => self.list_read(n, false),
-                            _ => {}
-                        }
+                    let i = self.pending_replies.iter().position(|(id, _)| *id == reply);
+                    let what = i.map(|i| self.pending_replies.remove(i).1);
+                    if matches!(what, None | Some(Reply::List(..))) {
+                        // If that was a move to another file, this one goes on.
+                        self.left = false;
+                    }
+                    match what {
+                        Some(Reply::Screenshot) => self.toast("The screenshot could not be saved"),
+                        Some(Reply::Copy) => self.toast("The picture could not be copied"),
+                        Some(Reply::List(n, _)) => self.list_read(n, false),
+                        Some(Reply::Subtitles(file)) => self.next_subtitles(file),
+                        _ => {}
                     }
                 }
                 Effect::PropertyReply { reply, name, value } => {
@@ -1769,7 +1797,11 @@ impl App {
                                 }
                             }
                             // Answered as a command result, never as a property.
-                            Reply::Cover | Reply::Screenshot | Reply::Copy | Reply::List(..) => {}
+                            Reply::Cover
+                            | Reply::Screenshot
+                            | Reply::Copy
+                            | Reply::List(..)
+                            | Reply::Subtitles(_) => {}
                             // The position the engine had when the video device was lost, and again once it was
                             // back: the latest one in the same file is where it opens again (the position held here
                             // is not kept up while the bars are hidden).
@@ -1807,6 +1839,9 @@ impl App {
                         }
                         if matches!(what, Reply::Copy) {
                             self.copy_picture(raw_picture(&value));
+                        }
+                        if let Reply::Subtitles(file) = what {
+                            self.next_subtitles(file);
                         }
                     }
                 }
@@ -1856,6 +1891,7 @@ impl App {
             self.ensure_renderer();
         }
         self.ask_cover();
+        self.join_subtitles();
         let paused = self.state.paused && !before.1;
         if paused || heard_position {
             self.keep_place(paused);
@@ -2370,6 +2406,7 @@ impl App {
     /// §7.4). Once for each file: left again before the engine's news of the next one has come, it is no longer the file
     /// that the engine would write about.
     fn leave_current(&mut self) {
+        self.asked = None;
         if std::mem::replace(&mut self.left, true) {
             return;
         }
@@ -3192,24 +3229,31 @@ impl App {
     /// nothing else (`filetypes::expand`), and a shortcut as what it points to; so a path that may be either is looked
     /// into first, off the UI thread (`Answer::Opened`). Adding to the queue meanwhile waits behind it, in order;
     /// anything that replaces it goes ahead, so a folder on a share that does not answer holds up nothing.
-    fn open(&mut self, mut files: Vec<String>, mode: OpenMode) {
+    fn open(&mut self, files: Vec<String>, mode: OpenMode) {
+        self.open_as(files, mode, false);
+    }
+
+    fn open_as(&mut self, mut files: Vec<String>, mode: OpenMode, recent: bool) {
         if files.is_empty() {
             return;
+        }
+        for f in files.iter_mut() {
+            *f = mf_core::paths::plain(f);
         }
         // Several become exactly that set, in natural order of path (plans/01-engine.md §7.1); what a folder among them
         // holds keeps its own order (a film before its extras).
         if files.len() > 1 {
             mf_core::natural::sort_unique(&mut files);
         }
-        // A subtitle file joins the video that plays; it replaces nothing.
-        let subtitle = files.len() == 1 && crate::platform::is_subtitle(&files[0]);
-        if mode == OpenMode::Replace && !subtitle {
+        // Subtitles alone join the video that plays; they replace nothing.
+        let subtitles = files.iter().all(|f| filetypes::is_subtitle(f));
+        if mode == OpenMode::Replace && !subtitles {
             if let Some((_, OpenMode::Replace)) = self.open_asking.take() {
                 self.set_spinner(false);
             }
             self.open_waiting.clear();
         }
-        self.open_waiting.push_back((files, mode));
+        self.open_waiting.push_back(Waiting { files, mode, recent });
         self.next_open();
     }
 
@@ -3218,10 +3262,10 @@ impl App {
         // files added to it. It is a matter of milliseconds, and its answer comes back here.
         let reading = |r: &[(u64, Reply)]| r.iter().any(|(_, what)| matches!(what, Reply::List(..)));
         while self.open_asking.is_none() && !reading(&self.pending_replies) {
-            let Some((files, mode)) = self.open_waiting.pop_front() else {
+            let Some(Waiting { files, mode, recent }) = self.open_waiting.pop_front() else {
                 return;
             };
-            if !files.iter().any(|f| mf_core::filetypes::may_be_folder(f)) {
+            if !recent && !files.iter().any(|f| filetypes::may_be_folder(f)) {
                 self.open_now(files.into(), mode);
                 continue;
             }
@@ -3233,31 +3277,31 @@ impl App {
                 self.set_spinner(true);
             }
             self.ask(move || {
+                if recent && !files[0].contains("://") && !std::path::Path::new(&files[0]).exists() {
+                    return files.into_iter().next().map(|f| Answer::Gone(id, f));
+                }
                 let files = crate::platform::follow_shortcuts(files);
-                Some(Answer::Opened(id, mf_core::filetypes::expand(files), mode))
+                Some(Answer::Opened(id, filetypes::expand(files), mode))
             });
         }
     }
 
-    fn open_now(&mut self, mut open: Opening, mode: OpenMode) {
-        let files = &mut open.files;
-        // A subtitle file dropped on a playing video is added as a track (plans/01-engine.md §7.1).
-        if files.len() == 1 && self.state.vid.is_some() && crate::platform::is_subtitle(&files[0]) {
-            if let Some(p) = self.player.as_mut() {
-                p.command(&["sub-add", &files[0], "select"]);
+    fn open_now(&mut self, open: Opening, mode: OpenMode) {
+        let set = open.sort();
+        if set.media.files.is_empty() {
+            // Photos go to the photo view (plans/05-photos.md); subtitles join the video that is open.
+            if set.photos.is_empty() {
+                self.open_subtitles(set.subtitles);
+            } else {
+                self.open_photos(set.photos, None);
             }
-            self.toast("Subtitles added");
             return;
         }
-        // Photos go to the photo view (plans/05-photos.md); media leaves it.
-        if files.iter().all(|f| mf_core::filetypes::is_photo(f)) {
-            self.open_photos(open.files, None);
-            return;
+        if mode == OpenMode::Replace {
+            self.subtitles_for.clear();
         }
-        // A set of media and photos together plays the media; the photos would stop it (the engine holds a picture
-        // for good).
-        files.retain(|f| !mf_core::filetypes::is_photo(f));
-        open.chosen.retain(|f| !mf_core::filetypes::is_photo(f));
+        self.keep_subtitles(&set);
+        let open = set.media;
         self.leave_photos();
         for f in &open.chosen {
             self.user_opened.insert(f.to_lowercase());
@@ -3268,6 +3312,8 @@ impl App {
         self.reset_open_state();
         if mode == OpenMode::Replace {
             self.leave_current();
+            // Of a folder's files the engine starts with the one it kept a position for.
+            self.asked = (!open.from_folder()).then(|| open.files[0].clone());
         }
         self.lists += 1;
         let list = self.list_file(self.lists);
@@ -3282,6 +3328,74 @@ impl App {
         }
         self.loadfile_at = Some(Instant::now());
         self.relayout();
+    }
+
+    /// The path of the file that has just loaded: the one that was asked for, if the engine has not told it yet. (While
+    /// that file was `left` already for another, it is the other one that is asked for.)
+    fn path_loaded(&self) -> String {
+        let asked = self.asked.clone().filter(|_| !self.state.path_told && !self.left);
+        asked.unwrap_or_else(|| self.state.path.clone())
+    }
+
+    /// Subtitles opened by themselves: they join the video that is open, or that is on its way.
+    fn open_subtitles(&mut self, files: Vec<String>) {
+        let st = &self.state;
+        let loading = (st.phase == Phase::Loading && st.path_told).then(|| st.path.clone());
+        let coming = self.asked.clone().or(loading);
+        let plays = coming.is_none() && st.loaded && st.vid.is_some() && st.kind != MediaKind::Audio;
+        let coming = coming.filter(|f| filetypes::kind_of(f) != Some(filetypes::Kind::Audio));
+        if self.photo.is_some() || !(plays || coming.is_some()) {
+            self.toast("Open a video first, then its subtitles");
+            return;
+        }
+        match coming {
+            Some(video) => {
+                self.subtitles_for.push((video, files));
+                self.join_subtitles();
+            }
+            None => self.add_subtitles(files),
+        }
+        self.toast("Subtitles added");
+    }
+
+    /// Subtitles opened together with one video wait until it has loaded.
+    fn keep_subtitles(&mut self, set: &Sorted) {
+        if let Some(video) = set.video() {
+            self.subtitles_for.push((video.clone(), set.subtitles.clone()));
+        }
+    }
+
+    /// The video that subtitles wait for has loaded: they are added to it, and to no other file that is open meanwhile.
+    fn join_subtitles(&mut self) {
+        if self.left || !self.state.loaded {
+            return;
+        }
+        let here = |(video, _): &(String, Vec<String>)| mf_core::paths::same(video, &self.state.path);
+        if let Some(i) = self.subtitles_for.iter().position(here) {
+            let (_, files) = self.subtitles_for.remove(i);
+            self.add_subtitles(files);
+        }
+    }
+
+    /// Adds subtitle files to the video that plays and shows the first of them. One after the other: the engine opens
+    /// each beside its other work, and the last to be ready would be the one that shows. The first is named again at the
+    /// end for that.
+    fn add_subtitles(&mut self, files: Vec<String>) {
+        let again = files.first().filter(|_| files.len() > 1).cloned();
+        self.subtitles_next = files.into_iter().chain(again).collect();
+        self.next_subtitles(self.state.file_serial);
+    }
+
+    fn next_subtitles(&mut self, file: u64) {
+        // The file they are for was left meanwhile: the engine would add them to the next one.
+        if self.left || file != self.state.file_serial {
+            return;
+        }
+        if let (Some(f), Some(p)) = (self.subtitles_next.pop_front(), self.player.as_mut()) {
+            // "cached": one that is there already, loaded because of its name, is shown and not added again.
+            let id = p.command(&["sub-add", &f, "cached"]);
+            self.pending_replies.push((id, Reply::Subtitles(file)));
+        }
     }
 
     /// Where a long queue is written for the engine to read (`play`): a file for each open, there for a moment.
@@ -3360,6 +3474,17 @@ impl App {
                     self.open_now(files, mode);
                     self.next_open();
                 }
+                Answer::Gone(id, path) => {
+                    if self.open_asking.map(|(n, _)| n) != Some(id) {
+                        continue;
+                    }
+                    self.open_asking = None;
+                    self.set_spinner(false);
+                    self.settings.recent.retain(|r| !mf_core::paths::same(r, &path));
+                    self.settings_dirty = true;
+                    self.toast("That file is no longer there.");
+                    self.next_open();
+                }
                 Answer::Photos(view, list) => {
                     if view != self.photo_gen {
                         continue;
@@ -3426,6 +3551,8 @@ impl App {
         self.settings.add_recent(&files[0]);
         self.settings_dirty = true;
         self.reset_open_state();
+        self.asked = None;
+        self.subtitles_for.clear();
         if self.photo.is_none() {
             // Media stops: its resume position is kept as for any other leave.
             if !self.state.path.is_empty() || self.loadfile_at.is_some() {
@@ -3912,6 +4039,13 @@ impl App {
     /// whole set are kept, so a member that arrives later still (its launch was held up) is folded in by the same
     /// steps, in order; a launch that started well after the burst begins a new set (DEC-043).
     fn flush_burst(&mut self) {
+        // The engine is still starting: the set waits for it, and is then folded in around the file it was given first.
+        if self.player.is_none() && self.failed.is_none() {
+            self.arm_burst();
+            return;
+        }
+        // Whether that file has loaded meanwhile makes a difference (`fold_in`).
+        self.drain_engine();
         let anchor = std::mem::take(&mut self.burst_anchor);
         let arrivals = std::mem::take(&mut self.burst_open);
         let mut append = std::mem::take(&mut self.burst_append);
@@ -3921,58 +4055,27 @@ impl App {
             let mut all = anchor;
             all.extend(arrivals);
             mf_core::natural::sort_unique(&mut all);
-            self.burst_anchor = all.clone();
-            // A selection of photos: the photo view gets exactly that set and stays on the photo it shows.
-            if all.iter().all(|f| mf_core::filetypes::is_photo(f)) {
+            let set = Opening::from(all.clone()).sort();
+            // `open` ends a burst (a user's own open); this one goes on.
+            let kept = (
+                self.burst_started,
+                all.clone(),
+                self.burst_checked,
+                self.burst_last,
+            );
+            if set.media.files.is_empty() && !set.photos.is_empty() {
+                // A selection of photos: the photo view gets exactly that set and stays on the photo it shows.
                 let keep = self.photo.as_ref().map(|v| v.path().to_string());
-                let kept = (self.burst_started, self.burst_checked, self.burst_last);
-                self.open_photos(all.clone(), keep);
-                (self.burst_started, self.burst_checked, self.burst_last) = kept;
-                self.burst_anchor = all;
-                self.bring_to_front();
-                if !append.is_empty() {
-                    mf_core::natural::sort_unique(&mut append);
-                    self.open(append, OpenMode::Append);
-                }
-                return;
+                self.open_photos(set.photos, keep);
+            } else if !self.fold_in(&set) {
+                self.open(all, OpenMode::Replace);
             }
-            let current = if self.state.path.is_empty() {
-                all[0].clone()
-            } else {
-                self.state.path.clone()
-            };
-            let k = all.iter().position(|p| p.eq_ignore_ascii_case(&current));
-            match (self.player.as_mut(), k) {
-                (Some(p), Some(k)) => {
-                    // Keeps the playing entry and drops the folder siblings the engine queued.
-                    p.command(&["playlist-clear"]);
-                    for f in all.iter().filter(|f| !f.eq_ignore_ascii_case(&current)) {
-                        p.command(&["loadfile", f, "append"]);
-                    }
-                    if k > 0 {
-                        p.command(&["playlist-move", "0", &(k + 1).to_string()]);
-                    }
-                    for f in &all {
-                        self.user_opened.insert(f.to_lowercase());
-                    }
-                }
-                _ => {
-                    // `open` ends a burst (a user's own open); this one goes on.
-                    let kept = (
-                        self.burst_started,
-                        all.clone(),
-                        self.burst_checked,
-                        self.burst_last,
-                    );
-                    self.open(all, OpenMode::Replace);
-                    (
-                        self.burst_started,
-                        self.burst_anchor,
-                        self.burst_checked,
-                        self.burst_last,
-                    ) = kept;
-                }
-            }
+            (
+                self.burst_started,
+                self.burst_anchor,
+                self.burst_checked,
+                self.burst_last,
+            ) = kept;
             self.bring_to_front();
         }
         if !append.is_empty() {
@@ -3981,6 +4084,44 @@ impl App {
             self.bring_to_front();
         }
     }
+
+    /// Makes the queue the media of a selection, around the one of them that plays already or is on its way. False when
+    /// none of them is: photos came first, or the first file failed.
+    fn fold_in(&mut self, set: &Sorted) -> bool {
+        if self.photo.is_some() {
+            return false;
+        }
+        let playing = self.asked.clone().unwrap_or_else(|| self.state.path.clone());
+        let files = &set.media.files;
+        let at = files
+            .iter()
+            .position(|f| !playing.is_empty() && mf_core::paths::same(f, &playing));
+        let (Some(k), Some(p)) = (at, self.player.as_mut()) else {
+            return false;
+        };
+        if self.asked.is_some() && (self.left || !self.state.loaded) {
+            // It has not loaded yet, and the engine would add its folder's files as it opens it, after the queue was
+            // made here: it is opened again without them. (Once it has loaded they are there, and so is its place.)
+            p.open_alone(&files[k]);
+            self.left = true;
+        } else {
+            // Keeps the playing entry and drops the folder siblings the engine queued.
+            p.command(&["playlist-clear"]);
+        }
+        for (_, f) in files.iter().enumerate().filter(|(i, _)| *i != k) {
+            p.command(&["loadfile", f, "append"]);
+        }
+        if k > 0 {
+            p.command(&["playlist-move", "0", &(k + 1).to_string()]);
+        }
+        for f in files {
+            self.user_opened.insert(f.to_lowercase());
+        }
+        self.keep_subtitles(set);
+        self.join_subtitles();
+        true
+    }
+
     /// Restores and raises the window after a hand-over (never for off-screen test instances).
     fn bring_to_front(&self) {
         if self.offscreen {
@@ -4016,9 +4157,7 @@ impl App {
         win::defer(move || {
             if let Some(path) = crate::platform::pick_subtitle(hwnd) {
                 with_app(|app| {
-                    if let Some(p) = app.player.as_mut() {
-                        p.command(&["sub-add", &path, "select"]);
-                    }
+                    app.add_subtitles(vec![path]);
                     app.flush();
                 });
             }
@@ -4451,14 +4590,7 @@ impl App {
             Id::Retry => self.run(Cmd::Retry),
             Id::Recent(i) => {
                 if let Some(p) = self.settings.recent.get(i as usize).cloned() {
-                    if std::path::Path::new(&p).exists() {
-                        self.open(vec![p], OpenMode::Replace);
-                    } else {
-                        self.settings.recent.retain(|r| r != &p);
-                        self.settings_dirty = true;
-                        self.toast("That file is no longer there.");
-                        self.relayout();
-                    }
+                    self.open_as(vec![p], OpenMode::Replace, true);
                 }
             }
             Id::ClearRecent => {
@@ -5534,8 +5666,8 @@ impl App {
             msg::TIMER_POST_START => {
                 // SAFETY: a one-shot timer; stop it and run the deferred start-up work.
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_POST_START) };
-                // A download cut off by the process ending leaves a partial file; it goes now (plans/03 §11).
-                crate::updates::remove_partial(&self.paths);
+                // What an update left behind goes now (plans/03 §11).
+                crate::updates::remove_downloads(&self.paths);
                 // B10's counters start at the first frame (+2 s); if none comes, 4 s from here.
                 if self.interactive_from.is_none() {
                     self.interactive_from = Some(Instant::now() + Duration::from_secs(4));
@@ -5626,9 +5758,11 @@ impl App {
         // A file handed over from here on stays with its launch, which waits for this window to give its slot up. One
         // taken in just before, and not opened yet, opens in a new window; not while an installer replaces the program:
         // then it is the first of the recent files.
-        let taken = crate::instance::refuse();
+        let mut taken = std::mem::take(&mut self.burst_open);
+        taken.append(&mut self.burst_append);
+        taken.extend(crate::instance::refuse().into_iter().flat_map(|f| f.paths));
         if self.for_setup {
-            for path in taken.iter().flat_map(|f| &f.paths) {
+            for path in &taken {
                 self.settings.add_recent(path);
             }
         }
@@ -5655,7 +5789,7 @@ impl App {
         // Everything is saved: the next launch is an instance of its own while the engine here takes its time to stop.
         crate::instance::give_up();
         if !self.for_setup {
-            crate::instance::start_again(taken);
+            crate::instance::start_again(&taken);
         }
         self.video.shutdown();
         if let Some(p) = self.player.take() {
@@ -6038,26 +6172,20 @@ pub fn run(args: Args) -> i32 {
         Some(c) => (vec![c.path.clone()], false),
         None => args,
     };
-    // Started with a path that may be a folder: it opens through `open` once the window exists, so the folder is looked
-    // into off the UI thread (a share that does not answer must not hold the window back, PLAN D8).
-    let (args, look_first) = if args.0.iter().any(|f| mf_core::filetypes::may_be_folder(f)) {
-        ((Vec::new(), false), Some(args))
-    } else {
-        (args, None)
-    };
-    // Started with photos: they go to the photo view, not the engine (plans/05-photos.md §3.1); the window starts as it
-    // does without a file and shows them as soon as it exists.
-    let (args, start_photos) =
-        if !args.1 && !args.0.is_empty() && args.0.iter().all(|f| mf_core::filetypes::is_photo(f)) {
-            ((Vec::new(), false), args.0)
-        } else {
-            (args, Vec::new())
-        };
-    let has_file = !args.0.is_empty();
-    let first_files = if args.1 { Vec::new() } else { args.0.clone() };
+    // The media the program is started with goes to the engine at once. Everything else opens through `open` as soon as
+    // the window exists: photos, subtitles alone, what is added to a queue, and a path that may be a folder, which is
+    // looked into off the UI thread (a share that does not answer must not hold the window back, PLAN D8).
+    let (given, append) = args;
+    let set = Opening::from(given.clone()).sort();
+    let has_file =
+        !append && !set.media.files.is_empty() && !given.iter().any(|f| filetypes::may_be_folder(f));
     engine::spawn(
         cfg,
-        first_files,
+        if has_file {
+            set.media.files.clone()
+        } else {
+            Vec::new()
+        },
         handle_tx,
         ctx_rx,
         slot.clone(),
@@ -6248,9 +6376,16 @@ pub fn run(args: Args) -> i32 {
         open_asking: None,
         open_asks: 0,
         answers: Arc::new(Mutex::new(Vec::new())),
+        asked: has_file.then(|| set.media.files[0].clone()),
+        subtitles_for: Vec::new(),
+        subtitles_next: VecDeque::new(),
         lists: 0,
         photo_gen: 0,
-        user_opened: args.0.iter().map(|f| f.to_lowercase()).collect(),
+        user_opened: if has_file {
+            set.media.files.iter().map(|f| f.to_lowercase()).collect()
+        } else {
+            HashSet::new()
+        },
         place_written: None,
         left: false,
         closing: false,
@@ -6321,12 +6456,9 @@ pub fn run(args: Args) -> i32 {
         renderer_requested: false,
         renderer_slot: Arc::new(Mutex::new(None)),
     };
-    app.pending_continue = cont;
-    if has_file && !args.1 {
+    if has_file {
         app.loadfile_at = Some(Instant::now());
-        app.own_files = args.0.clone();
-    } else if args.1 {
-        app.pending_open = args.0.clone().into();
+        app.keep_subtitles(&set);
     }
     app.state.volume = app.settings.volume;
     app.state.muted = app.settings.muted;
@@ -6335,18 +6467,20 @@ pub fn run(args: Args) -> i32 {
     app.place_layers();
     app.relayout();
     // Asked before the first frame, so a folder on a local disk is usually known before anything is drawn.
-    if let Some((files, append)) = look_first {
-        let mode = if append {
-            OpenMode::Append
-        } else {
-            OpenMode::Replace
-        };
-        app.open(files, mode);
+    if !has_file {
+        app.open(
+            given.clone(),
+            if append {
+                OpenMode::Append
+            } else {
+                OpenMode::Replace
+            },
+        );
     }
-    if !start_photos.is_empty() {
-        app.open_photos(start_photos.clone(), None);
-        // Other photos of the same Explorer selection may hand over in the next moment (DEC-043).
-        app.own_files = start_photos;
+    app.pending_continue = cont;
+    if !append && !given.iter().any(|f| filetypes::may_be_folder(f)) {
+        // Other files of the same Explorer selection may hand over in the next moment (DEC-043).
+        app.own_files = given;
     }
     if outcome == LoadOutcome::SetAside {
         app.toast("Settings could not be read; the defaults are used.");
@@ -6385,7 +6519,7 @@ pub fn run(args: Args) -> i32 {
     unsafe { SetTimer(Some(hwnd), msg::TIMER_POST_START, 600, None) };
     with_app(|app| {
         app.window_ms = dev::process_now().0;
-        if !has_file || args.1 {
+        if !has_file {
             app.ensure_renderer();
         }
         // Hand-overs that arrived while the window was being made.

@@ -1,0 +1,7 @@
+{ "launch": { "args": [] }, "steps": [
+  { "wait": { "renderer": true }, "timeout": 8000 }, { "sleep": 1000 },
+  { "copy": ["{corpus}/ui/pair/other.srt", "{data}/updates/MediaForm-Setup.exe"] }, { "copy": ["{corpus}/ui/pair/other.srt", "{data}/updates/MediaForm-Setup.exe.download"] },
+  { "files": "{data}/updates", "count": 2 },
+  { "restart": true }, { "wait": { "renderer": true }, "timeout": 8000 },
+  { "files": "{data}/updates", "count": 0, "timeout": 3000, "why": "the installer that made the update, and a download that was cut off, go at the next start" }
+] }

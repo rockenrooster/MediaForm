@@ -45,10 +45,11 @@ pub fn pictures_dir() -> PathBuf {
 }
 
 pub fn pictures_dir_exact() -> Option<PathBuf> {
-    use windows::Win32::UI::Shell::{FOLDERID_Pictures, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{FOLDERID_Pictures, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
+    // Not verified: it may be redirected to a share, and this is the UI thread (DEC-066).
     // SAFETY: the returned string is freed with CoTaskMemFree.
     unsafe {
-        let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?;
+        let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DONT_VERIFY, None).ok()?;
         let s = p.to_string().ok();
         CoTaskMemFree(Some(p.0 as *const _));
         s.map(|s| PathBuf::from(s).join("MediaForm"))
@@ -61,10 +62,6 @@ pub fn accent_color() -> Option<Color> {
     let s = UISettings::new().ok()?;
     let c = s.GetColorValue(UIColorType::AccentLight2).ok()?;
     Some(Color::rgb(c.R, c.G, c.B))
-}
-
-pub fn is_subtitle(path: &str) -> bool {
-    filetypes::is_subtitle(path)
 }
 
 fn dialog(hwnd: HWND, folder: bool, subtitle: bool) -> Vec<String> {

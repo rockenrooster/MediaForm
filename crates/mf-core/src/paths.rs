@@ -92,9 +92,67 @@ fn env_dir(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// A path without the `\\?\` that some programs put before one, and with backslashes: `\\?\C:\a` is `C:\a`, and
+/// `\\?\UNC\server\share` is `\\server\share`. Anything else that begins so (a volume by its number, a pipe) stays.
+fn bare(path: &str) -> String {
+    let path = path.replace('/', r"\");
+    let Some(rest) = path.strip_prefix(r"\\?\") else {
+        return path;
+    };
+    match rest.strip_prefix(r"UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None if rest.as_bytes().get(1) == Some(&b':') => rest.to_string(),
+        None => path,
+    }
+}
+
+/// The form in which a path goes to the engine, which is the one it reports back: the recent files, the names of resume
+/// entries and of subtitles that are loaded already then agree with it. An address stays as it is, and a path too long
+/// to do without the prefix keeps it.
+pub fn plain(path: &str) -> String {
+    const MAX_PATH: usize = 260;
+    if path.contains("://") {
+        return path.to_string();
+    }
+    let bare = bare(path);
+    if bare.encode_utf16().count() < MAX_PATH {
+        bare
+    } else {
+        path.replace('/', r"\")
+    }
+}
+
+/// Whether two paths name the same file, whatever form each is in.
+pub fn same(a: &str, b: &str) -> bool {
+    bare(a).to_lowercase() == bare(b).to_lowercase()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_has_one_form() {
+        let forms = [
+            (r"C:\a\b.mkv", r"C:\a\b.mkv"),
+            ("C:/a/b c.mkv", r"C:\a\b c.mkv"),
+            (r"\\?\C:\a\b.mkv", r"C:\a\b.mkv"),
+            (r"\\?\UNC\server\share\b.mkv", r"\\server\share\b.mkv"),
+            ("//server/share/b.mkv", r"\\server\share\b.mkv"),
+            // As they are: a pipe, a volume by its number, an address.
+            (r"\\.\pipe\x", r"\\.\pipe\x"),
+            (r"\\?\Volume{0}\b.mkv", r"\\?\Volume{0}\b.mkv"),
+            ("https://example.com/a/b", "https://example.com/a/b"),
+        ];
+        for (given, want) in forms {
+            assert_eq!(plain(given), want);
+        }
+        let deep = format!(r"C:\{}\b.mkv", "a".repeat(300));
+        let long = format!(r"\\?\{deep}");
+        assert_eq!(plain(&long), long);
+        assert!(same(&long, &deep) && same(r"\\?\C:\Ü\A.mkv", "c:/ü/a.MKV"));
+        assert!(!same(r"C:\a.mkv", r"D:\a.mkv"));
+    }
 
     #[test]
     fn dev_suffix() {

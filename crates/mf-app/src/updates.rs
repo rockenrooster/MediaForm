@@ -84,20 +84,21 @@ pub fn service_for(paths: &mf_core::Paths) -> Option<mf_core::update::UpdateServ
     ))
 }
 
-/// A download that was cut off (the process ended mid-way) leaves `….download`; the next start removes it.
-pub fn remove_partial(paths: &mf_core::Paths) {
-    let _ = std::fs::remove_file(
-        paths
-            .updates()
-            .join(format!("{}.download", mf_core::update::SETUP_ASSET_NAME)),
-    );
+/// What an update leaves behind goes at the next start: the installer it ran (17 MB), and a download that was cut off
+/// (the process ended mid-way). The installer may still be running then and cannot be deleted: the start after that
+/// tries again.
+pub fn remove_downloads(paths: &mf_core::Paths) {
+    use mf_core::update::SETUP_ASSET_NAME;
+    for name in [SETUP_ASSET_NAME, &format!("{SETUP_ASSET_NAME}.download")] {
+        let _ = std::fs::remove_file(paths.updates().join(name));
+    }
 }
 
 /// `--update-now`, development instances only (the drill, plans/03-platform-release.md §11): check, download and
 /// install without the window, printing one line per step. Exit codes: 0 the installer was started or there is
 /// nothing newer, 1 the update was refused or failed, 3 this copy stands down.
 pub fn run_now(paths: &mf_core::Paths, print: &dyn Fn(&str)) -> i32 {
-    remove_partial(paths);
+    remove_downloads(paths);
     let Some(service) = service_for(paths) else {
         print("update: stands down (no drill host)");
         return 3;

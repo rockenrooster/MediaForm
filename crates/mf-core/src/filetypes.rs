@@ -139,6 +139,49 @@ impl From<Vec<String>> for Opening {
     }
 }
 
+/// Files opened together, by what becomes of each kind. The media plays; photos have a view of their own, and among media
+/// they would stop the queue for good (the engine holds a picture until someone moves on); subtitles belong to a video.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sorted {
+    pub media: Opening,
+    pub photos: Vec<String>,
+    pub subtitles: Vec<String>,
+}
+
+impl Opening {
+    pub fn sort(self) -> Sorted {
+        let mut out = Sorted::default();
+        for f in self.files {
+            if is_photo(&f) {
+                out.photos.push(f);
+            } else if is_subtitle(&f) {
+                out.subtitles.push(f);
+            } else {
+                out.media.files.push(f);
+            }
+        }
+        out.media.chosen = self.chosen;
+        out.media.chosen.retain(|f| !is_photo(f) && !is_subtitle(f));
+        out
+    }
+}
+
+impl Sorted {
+    /// The video the set's subtitles are for, when it holds just one. Among several the engine finds the subtitles of
+    /// each by their names.
+    pub fn video(&self) -> Option<&String> {
+        let mut videos = self
+            .media
+            .files
+            .iter()
+            .filter(|f| kind_of(f) != Some(Kind::Audio));
+        match (videos.next(), videos.next()) {
+            (Some(one), None) if !self.subtitles.is_empty() => Some(one),
+            _ => None,
+        }
+    }
+}
+
 /// How long and how far a folder's tree is read before the rest of it is left to the engine, folder by folder.
 const WALK_TIME: Duration = Duration::from_secs(2);
 const WALK_FILES: usize = 10_000;
@@ -265,6 +308,39 @@ mod tests {
         assert!(is_subtitle("x.SRT"));
         assert!(dialog_pattern(&[Kind::Audio]).starts_with("*.mp3;"));
         assert!(dialog_pattern(&[Kind::Image]).contains("*.heic;"));
+    }
+
+    #[test]
+    fn a_set_is_sorted_by_kind() {
+        let set = |files: &[&str]| {
+            let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+            Opening::from(files).sort()
+        };
+        let all = set(&["a.jpg", "film.en.srt", "film.mkv", "song.flac", "b.HEIC"]);
+        assert_eq!(all.media.files, ["film.mkv", "song.flac"]);
+        assert_eq!(all.media.chosen, all.media.files);
+        assert_eq!(all.photos, ["a.jpg", "b.HEIC"]);
+        assert_eq!(all.subtitles, ["film.en.srt"]);
+        // One video, whatever else is there, or a file of a type MediaForm does not know: the subtitles are for it.
+        assert_eq!(all.video(), Some(&"film.mkv".to_string()));
+        assert_eq!(
+            set(&["cover.jpg", "film.mkv", "x.srt", "y.ass"]).video(),
+            Some(&"film.mkv".to_string())
+        );
+        assert_eq!(set(&["film.xyz", "x.srt"]).video(), Some(&"film.xyz".to_string()));
+        // Of two videos each finds its own by name. A song has none; without subtitles there is nothing to add;
+        // subtitles alone are nothing to play.
+        assert_eq!(set(&["a.mkv", "b.mkv", "a.srt"]).video(), None);
+        assert_eq!(set(&["song.mp3", "x.srt"]).video(), None);
+        assert_eq!(set(&["film.mkv"]).video(), None);
+        let alone = set(&["x.srt", "y.vtt"]);
+        assert!(alone.media.files.is_empty() && alone.photos.is_empty() && alone.video().is_none());
+        // What came from a folder is not what the user chose.
+        let folder = Opening {
+            files: vec!["1.mkv".into(), "2.mkv".into(), "x.srt".into()],
+            chosen: vec!["x.srt".into()],
+        };
+        assert!(folder.sort().media.from_folder());
     }
 
     #[test]
