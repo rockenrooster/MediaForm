@@ -38,8 +38,8 @@ pub enum VideoEvent {
         renderer: String,
         warp: bool,
     },
-    /// The engine has the first picture of a new file, whether or not it shows.
-    Picture,
+    /// The engine has the first picture of the file of this number (`VideoOutput::file`), whether or not it shows.
+    Picture(u64),
     /// A frame of a new file (or after a device reset) was presented.
     FirstFrame {
         at: Instant,
@@ -68,7 +68,9 @@ struct Shared {
     size: AtomicU64,
     hidden: AtomicBool,
     want_first_frame: AtomicBool,
-    want_picture: AtomicBool,
+    /// How many files have started, and the last one whose first picture was reported.
+    file: AtomicU64,
+    pictured: AtomicU64,
     /// The new pictures the engine has given, shown or not (`next_is_new`).
     pictures: AtomicU64,
     /// When a file started (`draw`, while nothing shows).
@@ -127,7 +129,8 @@ impl VideoOutput {
             size: AtomicU64::new(pack(size.0, size.1)),
             hidden: AtomicBool::new(false),
             want_first_frame: AtomicBool::new(true),
-            want_picture: AtomicBool::new(true),
+            file: AtomicU64::new(0),
+            pictured: AtomicU64::new(u64::MAX),
             pictures: AtomicU64::new(0),
             file_started: Mutex::new(Instant::now()),
             frames: AtomicU64::new(0),
@@ -183,13 +186,18 @@ impl VideoOutput {
     /// nothing shows.
     pub fn expect_first_frame(&self) {
         self.shared.want_first_frame.store(true, Ordering::SeqCst);
-        self.shared.want_picture.store(true, Ordering::SeqCst);
+        self.shared.file.fetch_add(1, Ordering::SeqCst);
         *self.shared.file_started.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
     }
 
     #[allow(dead_code)] // device-loss recovery and the mini player (M5, M7.6)
     pub fn redraw(&self) {
         self.shared.signal(|s| s.redraw = true);
+    }
+
+    /// The file that started last, counted by `expect_first_frame`.
+    pub fn file(&self) -> u64 {
+        self.shared.file.load(Ordering::SeqCst)
     }
 
     pub fn pictures(&self) -> u64 {
@@ -408,11 +416,13 @@ fn draw(
     }
     let new_frame = update && RenderContext::wants_frame(gpu.ctx.update());
     let picture = new_frame && gpu.ctx.next_is_new();
+    // The file it is of: the engine holds a picture back until its time, and the next file may start meanwhile.
+    let file = shared.file.load(Ordering::SeqCst);
     let taken = || {
         if picture {
             shared.pictures.fetch_add(1, Ordering::SeqCst);
-            if shared.want_picture.swap(false, Ordering::SeqCst) {
-                shared.post(VideoEvent::Picture);
+            if shared.pictured.swap(file, Ordering::SeqCst) != file {
+                shared.post(VideoEvent::Picture(file));
             }
         }
     };

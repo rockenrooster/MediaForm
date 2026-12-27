@@ -107,5 +107,14 @@ foreach ($n in "第一話", "第二話") {
     if (-not (Test-Path -LiteralPath $p)) { Copy-Item (Join-Path $out "white.mp4") $p }
 }
 "ready $long"
+# A song whose cover is damaged: the picture's data is overwritten behind its first bytes.
+$bad = Join-Path $out "damaged-cover.mp3"
+if (-not (Test-Path $bad)) {
+    $b = [IO.File]::ReadAllBytes((Join-Path (Split-Path $out) "tracks\cover.mp3"))
+    $at = [Text.Encoding]::Latin1.GetString($b).IndexOf("APIC")
+    $size = $b[$at + 4] * 16777216 + $b[$at + 5] * 65536 + $b[$at + 6] * 256 + $b[$at + 7]
+    for ($i = $at + 40; $i -lt $at + 10 + $size; $i++) { $b[$i] = ($i * 37) -band 0x7F }
+    [IO.File]::WriteAllBytes($bad, $b)
+}
 # A song without a cover, long enough to stay while something is looked at.
 Make "no-cover.flac" @("-f", "lavfi", "-i", "sine=frequency=330:sample_rate=44100:duration=60", "-c:a", "flac")

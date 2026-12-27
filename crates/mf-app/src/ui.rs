@@ -225,10 +225,10 @@ pub enum Id {
     Retry,
     /// The title row of a menu's page: back to the page before.
     FlyBack,
-    FlyRow(u16),
+    FlyRow(u32),
     SheetClose,
-    SheetRow(u16),
-    SheetRemove(u16),
+    SheetRow(u32),
+    SheetRemove(u32),
     QueueLoop,
     QueueShuffle,
     QueueClear,

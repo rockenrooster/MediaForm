@@ -133,7 +133,8 @@ impl RenderContext {
     }
 
     /// The frame to be rendered next is a new picture: not one that is drawn again or shown for longer. To be asked before
-    /// it is rendered or skipped.
+    /// it is rendered or skipped. A file's last picture that was dropped is drawn after all when the next file starts, and
+    /// not marked as drawn again; but it has no time, which a new one always has (`video-sync` is not a display mode).
     pub fn next_is_new(&self) -> bool {
         let mut info = sys::mpv_render_frame_info {
             flags: 0,
@@ -148,7 +149,7 @@ impl RenderContext {
         const PRESENT: u64 = 1;
         const REDRAW: u64 = 1 << 1;
         const REPEAT: u64 = 1 << 2;
-        code >= 0 && info.flags & (PRESENT | REDRAW | REPEAT) == PRESENT
+        code >= 0 && info.flags & (PRESENT | REDRAW | REPEAT) == PRESENT && info.target_time != 0
     }
 
     pub fn wants_frame(flags: u64) -> bool {

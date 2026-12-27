@@ -672,7 +672,7 @@ fn layout_flyout(c: &Ctx, f: &Flyout, v: &mut Vec<Control>) {
         if row.header {
             continue;
         }
-        let id = Id::FlyRow(i as u16);
+        let id = Id::FlyRow(i as u32);
         let r = flyout_place(c, f, title + place);
         let tip = cut_tip(c, id, || row.label.clone(), flyout_label_width(c, row, width(&r)));
         v.push(Control::new(id, r, LayerId::Flyout, tip).disabled(!row.enabled));
@@ -801,12 +801,12 @@ fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
                     continue;
                 }
                 let row = rect(r.left + c.px(8.0), y, width(&r) - c.px(16.0), rh);
-                let id = Id::SheetRow(i as u16);
+                let id = Id::SheetRow(i as u32);
                 let tip = cut_tip(c, id, || e.display(), queue_name_width(c, width(&row)));
                 v.push(Control::new(id, row, LayerId::Sheet, tip));
-                if c.hovered(id) || c.hovered(Id::SheetRemove(i as u16)) {
+                if c.hovered(id) || c.hovered(Id::SheetRemove(i as u32)) {
                     v.push(Control::new(
-                        Id::SheetRemove(i as u16),
+                        Id::SheetRemove(i as u32),
                         rect(row.right - c.px(40.0), y + c.px(2.0), c.px(40.0), rh - c.px(4.0)),
                         LayerId::Sheet,
                         "Remove from queue",
@@ -840,7 +840,7 @@ fn layout_sheet(c: &Ctx, s: &Sheet, v: &mut Vec<Control>) {
                 let hgt = setting_height(c, row);
                 if row.works() && y + hgt > body.top && y < body.bottom {
                     v.push(Control::new(
-                        Id::SheetRow(i as u16),
+                        Id::SheetRow(i as u32),
                         rect(r.left + c.px(8.0), y, width(&r) - c.px(16.0), hgt),
                         LayerId::Sheet,
                         "",
@@ -1797,7 +1797,7 @@ pub fn draw_flyout(p: &Painter, c: &Ctx) {
     for (place, i) in shown.enumerate() {
         let row = &f.rows[i];
         let rr = offset(&flyout_place(c, f, title + place), -o.0, -o.1);
-        let id = Id::FlyRow(i as u16);
+        let id = Id::FlyRow(i as u32);
         if row.header {
             p.text(
                 &row.label,
@@ -1910,7 +1910,7 @@ pub fn draw_sheet(p: &Painter, c: &Ctx) {
                     let Some(e) = c.st.queue.get(i) else { continue };
                     let current = c.st.queue_pos == Some(i);
                     if let Some(fill) = button_fill(
-                        c.hovered(ctl.id) || c.hovered(Id::SheetRemove(i as u16)),
+                        c.hovered(ctl.id) || c.hovered(Id::SheetRemove(i as u32)),
                         c.pressed(ctl.id),
                         true,
                     ) {

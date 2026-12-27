@@ -45,9 +45,12 @@ All notable changes to MediaForm are documented here. Each version's section is 
 - In high contrast, the row under the mouse is marked in menus and in Settings.
 - The mini player shows music: the album cover, or a note with the title and the artist. It was an empty dark box.
 - From one song to the next the view changes once, to the new cover. It flickered between the old picture, a note and the new cover in the size of the window.
+- A song whose album cover is damaged shows the note. It got the last picture of the film before it as its cover.
 - In a minimised window the next song starts at once; there was a gap of a quarter of a second.
 - Music uses about a third of the processor time it did while the window shows, and large album covers no longer make the window stutter when you pause or resize it.
+- Songs with large covers need half the memory they did.
 - Dropping or opening thousands of files at once no longer holds up the window: 20,000 files are sorted in less than a tenth of a second instead of more than a whole one.
+- In a queue of more than 65,536 files every row plays its own file.
 
 ## 0.1.0.13 - 2026-12-21
 

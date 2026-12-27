@@ -164,6 +164,8 @@ impl Cmd {
 enum Reply {
     /// The cover of the file of this number (`PlayerState::file_serial`).
     Cover(u64),
+    /// How wide that file's cover came from its decoder; nothing if it cannot be read.
+    CoverWidth(u64),
     /// The frame for `Cmd::CopyPicture`, of a film that shows turned by so many degrees (`photos::turned`).
     Copy(i64),
     /// The engine has read the queue's list file of this number; whether a folder plays now (`Player::open_folder`).
@@ -222,6 +224,9 @@ const TICKS_PER_MS: u64 = 10_000;
 
 /// A start with a file whose first frame comes later than this leaves the times of its steps in the log.
 const SLOW_START_MS: f64 = 500.0;
+
+/// How long the cover of the song before stays at most, and a song's own is waited for before it counts as unreadable.
+const COVER_WAIT_MS: u32 = 800;
 
 /// Whether a launch goes on with the set being gathered (times in FILETIME ticks): it started within 1.5 s of the set's
 /// first launch, or within a second of its last. The second rule is for a busy PC, where each launch of a selection was
@@ -354,6 +359,10 @@ pub struct App {
     picture_base: u64,
     cover_asked: bool,
     cover_failed: bool,
+    /// The song names a cover that the engine cannot read: it shows like one without a cover. A large one takes a while to
+    /// decode, and is given until then.
+    cover_unreadable: bool,
+    cover_until: Instant,
     art_look: Option<ArtLook>,
     /// How often they were drawn, for the dump.
     art_draws: u32,
@@ -639,7 +648,13 @@ impl App {
         self.photo.is_none()
             && self.has_media()
             && self.cover.is_none()
-            && (self.state.kind != MediaKind::Audio || (self.state.albumart && self.cover_failed))
+            && (self.state.kind != MediaKind::Audio || (self.has_cover_track() && self.cover_failed))
+    }
+
+    /// This is sound with a cover: one that shows, is still to come, or could not be taken from the engine. Not one that
+    /// the engine cannot read.
+    fn has_cover_track(&self) -> bool {
+        self.state.albumart && !self.cover_unreadable
     }
 
     /// The cover is still that of the song before: it stays, as its view does, until the next one's is there, so that the
@@ -771,6 +786,13 @@ impl App {
         }
         let c = ctx!(self);
         self.controls = views::layout(&c);
+        // The last file was taken out of the queue: the one before it is the last now, and has the focus.
+        let queue = self.ix.sheet.as_ref().is_some_and(|s| s.kind == SheetKind::Queue);
+        if let (true, Some(Id::SheetRow(i)), Some(last)) =
+            (queue, self.ix.focus, self.state.queue.len().checked_sub(1))
+        {
+            self.ix.focus = Some(Id::SheetRow(i.min(last as u32)));
+        }
         // The focus goes with its control: a row of a closed menu is not the same row of the next one. A row that is only
         // scrolled out of view keeps it.
         if let Some(f) = self.ix.focus {
@@ -1052,7 +1074,7 @@ impl App {
         let art_on = has_media
             && !photo
             && self.state.kind == MediaKind::Audio
-            && (self.cover.is_some() || !(self.state.albumart || mini_controls));
+            && (self.cover.is_some() || !(self.has_cover_track() || mini_controls));
         let attach = [
             (
                 self.layers.bg.visual.clone(),
@@ -1825,13 +1847,15 @@ impl App {
                     self.drop_thumbs();
                     if self.cover.is_some() {
                         // SAFETY: a one-shot timer on our own window. A file that takes long to open does not keep it.
-                        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_OLD_COVER, 800, None) };
+                        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_OLD_COVER, COVER_WAIT_MS, None) };
                     }
+                    self.cover_until = Instant::now() + Duration::from_millis(COVER_WAIT_MS as u64);
                     // The next song's picture is often there before the news of the song. (Only a song before it gives no
                     // more pictures of its own by then.)
                     self.picture_in = self.cover.is_some() && self.video.pictures() > self.picture_base;
                     self.cover_asked = false;
                     self.cover_failed = false;
+                    self.cover_unreadable = false;
                     self.video.expect_first_frame();
                     self.failed = None;
                     self.set_spinner(true);
@@ -1987,6 +2011,20 @@ impl App {
                                         format!("Resumed from {t}"),
                                         Some(("Start over".into(), ToastAction::StartOver)),
                                     );
+                                }
+                            }
+                            Reply::CoverWidth(file) => {
+                                if file == self.state.file_serial && !self.picture_in {
+                                    if value.as_i64().is_some() {
+                                        self.picture_in = true;
+                                    } else if Instant::now() < self.cover_until {
+                                        // SAFETY: a one-shot timer on our own window.
+                                        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_COVER, 80, None) };
+                                    } else {
+                                        self.cover_unreadable = true;
+                                        self.cover = None;
+                                        relayout = true;
+                                    }
                                 }
                             }
                             // Answered as a command result, never as a property.
@@ -2152,8 +2190,11 @@ impl App {
                         if warp { " (WARP)" } else { "" }
                     ));
                 }
-                VideoEvent::Picture => {
+                // Not that of a file that has gone meanwhile.
+                VideoEvent::Picture(file) if file != self.video.file() => {}
+                VideoEvent::Picture(_) => {
                     self.picture_in = true;
+                    self.cover_unreadable = false;
                     // Again, if it was asked for without this news: that may have been the picture before.
                     self.cover_asked = false;
                     self.ask_cover();
@@ -2935,7 +2976,7 @@ impl App {
         if before.is_some() {
             if by_key {
                 let first = f.rows.iter().position(|r| r.enabled);
-                self.ix.focus = start.or(first).map(|i| Id::FlyRow(i as u16));
+                self.ix.focus = start.or(first).map(|i| Id::FlyRow(i as u32));
             }
             // Another page shows at once, also while the menu is still fading in.
             self.gfx.set_opacity(&self.layers.flyout.visual, 1.0);
@@ -5348,7 +5389,7 @@ impl App {
             let rows = (0..f.rows.len()).filter(|&i| f.rows[i].enabled);
             return back
                 .into_iter()
-                .chain(rows.map(|i| Id::FlyRow(i as u16)))
+                .chain(rows.map(|i| Id::FlyRow(i as u32)))
                 .collect();
         }
         if let Some(s) = &self.ix.sheet {
@@ -5365,7 +5406,7 @@ impl App {
                 ),
             };
             return std::iter::once(Id::SheetClose)
-                .chain(rows.into_iter().map(|i| Id::SheetRow(i as u16)))
+                .chain(rows.into_iter().map(|i| Id::SheetRow(i as u32)))
                 .chain(foot.iter().copied())
                 .collect();
         }
@@ -6106,8 +6147,15 @@ impl App {
             msg::TIMER_COVER => {
                 // SAFETY: stopping our own one-shot timer.
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_COVER) };
-                self.picture_in = true;
-                self.ask_cover();
+                // Of a cover it cannot read the engine gives no news either, and asked for it, it gives the picture of the
+                // file before. Its decoder knows.
+                if let (true, false, Some(p)) =
+                    (self.state.has_cover(), self.picture_in, self.player.as_mut())
+                {
+                    let id = p.request("video-dec-params/w");
+                    self.pending_replies
+                        .push((id, Reply::CoverWidth(self.state.file_serial)));
+                }
             }
             msg::TIMER_OLD_COVER => {
                 // SAFETY: stopping our own one-shot timer.
@@ -6473,6 +6521,7 @@ impl App {
             "surface_bytes": self.surface_bytes(),
             "cover": self.cover.as_ref().filter(|_| !self.cover_is_old()).map(|c| [c.full.0, c.full.1]),
             "engine_picture_shows": self.engine_picture_shows,
+            "picture_size": self.state.picture_size(),
             "cover_drawn": cover_drawn,
             "art_draws": self.art_draws,
             "high_contrast": crate::gfx::contrast().is_some(),
@@ -6924,6 +6973,8 @@ pub fn run(args: Args) -> i32 {
         picture_base: 0,
         cover_asked: false,
         cover_failed: false,
+        cover_unreadable: false,
+        cover_until: Instant::now(),
         art_look: None,
         art_draws: 0,
         top_look: 0,

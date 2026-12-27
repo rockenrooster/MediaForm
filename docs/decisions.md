@@ -1043,6 +1043,14 @@ view. They were the same but for four, in which the photo bar's fade had not run
   shown for songs at all, and the cover is asked for when the render thread has taken a *new picture* of the new file
   (`mpv_render_context_get_info`): a redraw of the old one had counted as the new song's first frame, which could have
   given it the wrong cover. 500 quick changes: none wrong, none missing.
+- *A cover that cannot be read* (case 117) counts as none. The song got the last picture of the film before it as its cover, or
+  the cover of the song before: in 28 of 30 changes in 0.1.0.13. Two things made the old picture look new. The engine draws
+  a file's last picture after all when it had been dropped, and does not mark it as drawn again (it has no time, though);
+  and it holds a picture back until its time, in which the next file may start (the picture now carries the number of the
+  file that was open when it was taken up). When no picture comes, the decoder is asked whether it has one
+  (`video-dec-params`; the sizes of `video-out-params` stay those of the file before). Until 0.8 s after the song's start
+  it may still be at work on a large one. None of 80 changes from a film to a damaged cover was wrong then, and none of
+  170 from a film or a song to a good one.
 - *A song that starts while its picture is not shown* no longer waits. The engine waits 200 ms for every frame to be shown, and
   the sound waits with the first; hidden frames were consumed and never reported. In a minimised window the next song now
   sounds after 22 to 54 ms, where it took 220 to 300. After a file's first second the wait is kept: it leaves out most
@@ -1059,3 +1067,16 @@ view. They were the same but for four, in which the photo bar's fade had not run
 - *Tests.* The two cases that play for 60 seconds and count dropped frames run beside each other, which is harder on them than
   one after the other; one that fails there runs again by itself, and that verdict counts. `gate.ps1` uses ten jobs. The
   dump has the times of the last 64 flushes: on a busy PC one worst value says little.
+
+*The last audit* read the whole difference to 0.1.0.13 again and attacked the finished build: the cases of the audits before,
+probes for saving, closing and shutting down, settings and places taken from 0.1.0.13 and back, 3,360 random actions
+(files of all kinds, keys, clicks, wheels, sizes, modes) judged after every 40, and eight activities repeated for their
+memory. It found the damaged cover (above) and two more:
+
+- *Delete on the queue's last row* took the focus away with the row, so the next Delete did nothing (case 102). The row before
+  it is the last one then, and has the focus.
+- *Rows after the 65,536th* of a queue were the first ones again: a click there played the wrong file. Row numbers have 32 bits
+  now; tried with 70,002 files.
+
+Memory levels off in every activity. At rest after 180 songs with covers it is 164 MB where it was 333, and after 600 sizes of
+a window with a cover 180 where it was 559.
