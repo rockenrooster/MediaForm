@@ -4,13 +4,13 @@
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 done: MediaForm runs on its own engine,
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
-M7 done in its automated parts: v0.1.0.13 is published on GitHub with the installer, the portable zip and the signed
+M7 done in its automated parts: v0.1.0.14 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
 demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is built:
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
 in the scoreboard (2026-12-11-M9-922331e), it shipped in v0.1.0.5, and the registration test (G9.6) and the looks
 (G9.7) wait for the owner.
-**Updated:** 2026-12-21
+**Updated:** 2026-12-27
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
@@ -27,7 +27,7 @@ is the owner's own: no automated soak longer than 5 minutes; DEC-048 records the
   25–28; G1.4 by the debug build opening every corpus file. Three earlier re-verifications failed case 16 (a stalled
   launch split an Explorer selection); bursts are now grouped by launch time (DEC-043; cases 38, 39).
 - **M2** (2026-12-09-M2-3c70a8f, 13/13 + looks for the owner): the interface on composition layers, drawn with WARP
-  while the video keeps the GPU (DEC-034); 77 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064; 68-69: folders and screenshots, DEC-065; 70: a share that does not answer, DEC-066; 71-77: folders, shortcuts, unfinished downloads, the clipboard, large queues, a slow selection and GIFs, DEC-068); B12 by 200 opens and by the
+  while the video keeps the GPU (DEC-034); 117 interface cases, off-screen and silent (40-42: quick double-clicks on different files open each at once, DEC-054; 43-46: Settings from the empty window, the update banner, Settings scrolling, DEC-055; 47-48: a window that started empty plays and shows the cover of what it opens next; 49-50: the video comes back after a simulated driver restart, DEC-056; 51-58: photos, M9; 59: covers keep their shape, DEC-062; 60-63: the end of playback, DEC-063; 64-67: the seek bar ready at once and the position known while the bars hide, DEC-064; 68-69: folders and screenshots, DEC-065; 70: a share that does not answer, DEC-066; 71-77: folders, shortcuts, unfinished downloads, the clipboard, large queues, a slow selection and GIFs, DEC-068); B12 by 200 opens and by the
   window's activity alone, mixed use judged on a clean finish (DEC-040 to DEC-042, DEC-044).
 - **M3** (2026-12-09-M3-fb34bd6, 3/3 + looks; its cases also pass in every M2 run): flyouts, queue sheet, settings
   sheet (corrupt or newer file set aside), subtitles lifted over the bar, chapters, screenshot, resume notice.
@@ -72,7 +72,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   declared done after these (their clean-clone re-verifications have passed).
 - **O8** done: the signing key exists (private copy in `keys\`, git-ignored, in the owner's own backups) and is the
   repository secret `MEDIAFORM_UPDATE_SIGNING_PRIVATE_KEY_PEM`. **O9** done: the repository is public and the owner
-  had v0.1.0.0 to v0.1.0.13 released from 2026-12-10 to 21 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
+  had v0.1.0.0 to v0.1.0.14 released from 2026-12-10 to 27 (release gate 5/5 before each; installer test 3/3 on the own engine; G7.4: the
   release workflow built, signed and published each; the published installer matches its manifest, whose signature
   verifies with the committed key). A release run takes about 1.5 minutes (dependencies cached from main by
   `build-cache.yml`). The owner allows a release without asking when a fix is proven (reproduced, a case failing
@@ -152,10 +152,21 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   pass after; 72 (a season goes on where it was left) passes on both. The 69 cases without a time in them pass (51
   once ran out of its 3 s in a parallel run and then passed 17 of 17). Release gate 5/5 (2026-12-21-release-44173ca);
   the published manifest's signature verifies, its hash matches the installer, and `releases/latest/download/` serves
-  it. **To run again when the PC is quiet:** 32, 39, 52, 53, 56 and 76. The PC was 55 to 80 % busy with other work, and
+  it. Timed cases 32, 39, 52, 53, 56 and 76 (all pass on v0.1.0.14): the PC was 55 to 80 % busy with other work, and
   v0.1.0.12 missed the same limits; alternating runs of both builds showed no difference beyond the noise (HEIC gap 418
   to 632 ms against 422 to 680), and 76 passed 3 of 3 against 0 of 3 for v0.1.0.12. Not checked by hand: pasting a
   copied picture.
+- **The review of 2026-12-26** (DEC-069, the owner's request: optimisations, ideas and bug fixes, an adversarial audit, then the
+  release), released in v0.1.0.14; the 47 points are in `CHANGELOG.md`. Cases 78 to 117 are new; those for a fault failed
+  before its fix. On the shipped `dist` build all 117 pass, the timed ones included. The audit read the whole difference
+  again and attacked the finished build (23 cases of its own, probes for closing and shutting down, settings from
+  v0.1.0.13 and back, 5,440 random actions, memory by activity); its valid findings are fixed. Update drill 10/10,
+  robustness 9/9, release gate 5/5 (2026-12-27-release-6428a66). The published manifest's signature verifies, its hash
+  matches the installer, `releases/latest/download/` serves it, and the program in the published zip passes 59 cases.
+  *Faster tests:* the 77 cases of v0.1.0.13 took 408 s; the 117 of now take 148 s, on the same limits. *Not checked:*
+  sound, looks and motion, real monitors and a real shutdown of Windows (its messages were sent by hand), and that the
+  pointer vanishes on the screen (test windows are off-screen). Known and left: two presses of N within about 20 ms can
+  count as one; a queue of tens of thousands of files that are all gone keeps the window busy until it is through.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.
