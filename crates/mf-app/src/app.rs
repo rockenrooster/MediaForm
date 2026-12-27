@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use mf_core::filetypes::Opening;
 use mf_core::player::OpenMode;
+use mf_core::resume::{self, Leave};
 use mf_core::settings::{LoadOutcome, Placement};
 use mf_core::state::{LoopMode, MediaKind, Phase};
 use mf_core::{Effect, EngineConfig, Paths, Player, PlayerState, Settings, reduce};
@@ -269,6 +270,14 @@ pub struct App {
     /// Numbers the photo views, so the photos beside one arrive only to it.
     photo_gen: u64,
     user_opened: HashSet<String>,
+    /// When the entry that remembers the place in this file was last written; none while there is none (`keep_place`).
+    place_written: Option<Instant>,
+    /// This file was left (`leave_current`), whether or not the engine's news of the next one has come yet.
+    left: bool,
+    /// The window is closing: everything is saved, and nothing saves again.
+    closing: bool,
+    /// It closes for an installer, which replaces the program: it must not start again by itself.
+    for_setup: bool,
     failed: Option<String>,
     /// Trying the failed file again may help (`errors::explain`).
     failed_again: bool,
@@ -1584,11 +1593,14 @@ impl App {
         }
         let mut relayout = false;
         let mut changed = false;
+        let mut heard_position = false;
         // The engine's log lines go to the file in one write, not one each.
         let mut log_lines = Vec::new();
         for fx in effects {
             match fx {
                 Effect::FileStarted => {
+                    self.left = false;
+                    self.place_written = None;
                     self.drop_thumbs();
                     // The layout below shows the engine's picture again if this file has one.
                     self.cover = None;
@@ -1680,6 +1692,16 @@ impl App {
                     }
                     relayout = true;
                 }
+                Effect::PlayedToEnd { entry_id } => {
+                    // Seen to its end, it starts from its beginning the next time. By name, since the engine may be at
+                    // the next file already, and before that one's own entry, which shares the notes on their folders.
+                    let entry = self.state.queue.iter().find(|e| e.id == entry_id);
+                    if let (Some(_), Some(e), Some(p)) =
+                        (self.place_written.take(), entry, self.player.as_mut())
+                    {
+                        p.command(&["delete-watch-later-config", &e.path]);
+                    }
+                }
                 Effect::QueueEnded => {
                     // The position is not polled while the bars are hidden: the seek bar shows the end.
                     if let Some(p) = self.player.as_mut() {
@@ -1693,6 +1715,8 @@ impl App {
                 Effect::LogLine { level, text } => log_lines.push((level, text)),
                 Effect::CommandFailed { reply, error } => {
                     mf_core::log::warn(&format!("command {reply} failed ({error})"));
+                    // If that was a move to another file, this one goes on.
+                    self.left = false;
                     if let Some(i) = self.pending_replies.iter().position(|(id, _)| *id == reply) {
                         let (_, what) = self.pending_replies.remove(i);
                         match what {
@@ -1743,6 +1767,7 @@ impl App {
                     }
                     if name == "time-pos" {
                         self.mark_bottom();
+                        heard_position = true;
                     }
                 }
                 Effect::CommandResult { reply, value } => {
@@ -1809,6 +1834,10 @@ impl App {
             self.ensure_renderer();
         }
         self.ask_cover();
+        let paused = self.state.paused && !before.1;
+        if paused || heard_position {
+            self.keep_place(paused);
+        }
         if relayout {
             self.relayout();
         } else if changed {
@@ -2300,26 +2329,77 @@ impl App {
         self.relayout();
     }
 
-    /// The resume policy when leaving a file by next, previous or another open (plans/01-engine.md §7.4).
+    /// The resume policy when a file is left: by next, previous, the queue, another open or photos (plans/01-engine.md
+    /// §7.4). Once for each file: left again before the engine's news of the next one has come, it is no longer the file
+    /// that the engine would write about.
     fn leave_current(&mut self) {
-        use mf_core::resume::{Leave, on_leave};
-        let action = on_leave(
+        if std::mem::replace(&mut self.left, true) {
+            return;
+        }
+        self.place(resume::on_leave(
             self.settings.resume,
-            self.state.loaded,
+            self.state.loaded && self.state.seekable,
             self.state.duration,
             self.state.position,
-        );
-        if let Some(p) = self.player.as_mut() {
-            match action {
-                Leave::Write => {
-                    p.command(&["write-watch-later-config"]);
-                }
-                Leave::Forget => {
-                    p.command(&["delete-watch-later-config"]);
-                }
-                Leave::Nothing => {}
-            }
+        ));
+    }
+
+    /// The same for a file that goes on playing, whenever its position is known anew or it was `paused`: a crash or a
+    /// power cut then costs a minute at most (`resume::while_playing`).
+    fn keep_place(&mut self, paused: bool) {
+        if self.left {
+            return;
         }
+        self.place(resume::while_playing(
+            self.settings.resume,
+            self.state.loaded && self.state.seekable,
+            self.state.duration,
+            self.state.position,
+            paused,
+            self.place_written.map(|t| t.elapsed()),
+        ));
+    }
+
+    /// Writes or deletes the entry of the file that plays; the engine does it beside its other work.
+    fn place(&mut self, action: Leave) {
+        let Some(p) = self.player.as_mut() else { return };
+        match action {
+            Leave::Write => {
+                p.command(&["write-watch-later-config"]);
+                self.place_written = Some(Instant::now());
+            }
+            Leave::Forget => {
+                p.command(&["delete-watch-later-config"]);
+                self.place_written = None;
+            }
+            Leave::Nothing => {}
+        }
+    }
+
+    /// The same when the window closes or Windows shuts down, done before this returns (DEC-021). The engine itself is
+    /// asked where it is: what this window last heard can be a second old, or be about the file before. It gives no
+    /// position while a file is still loading, and that file's entry is then left as it is.
+    fn keep_place_now(&self) {
+        let Some(p) = self.player.as_ref() else { return };
+        p.blocking_allowed("saving the position", |h| {
+            let ask = |name| h.get_property(name).ok();
+            let number = |name| ask(name).and_then(|v| v.as_f64());
+            let position = number("time-pos");
+            let seekable = ask("seekable").and_then(|v| v.as_bool()).unwrap_or(false);
+            let command = match resume::on_leave(
+                self.settings.resume,
+                position.is_some() && seekable,
+                number("duration").unwrap_or(0.0),
+                position.unwrap_or(0.0),
+            ) {
+                Leave::Write => "write-watch-later-config",
+                Leave::Forget => "delete-watch-later-config",
+                Leave::Nothing => return,
+            };
+            if let Err(e) = h.command(&[command]) {
+                mf_core::log::warn(&format!("the position could not be saved: {e}"));
+            }
+        });
     }
 
     fn apply_topmost(&self) {
@@ -2347,17 +2427,7 @@ impl App {
         }
         let hwnd = self.hwnd;
         if self.mode == Mode::Mini {
-            let mut r = RECT::default();
-            // SAFETY: reading our own window's rectangle.
-            let _ = unsafe { GetWindowRect(hwnd, &mut r) };
-            self.settings.mini_placement = Some(Placement {
-                left: r.left,
-                top: r.top,
-                right: r.right,
-                bottom: r.bottom,
-                maximized: false,
-            });
-            self.settings_dirty = true;
+            self.keep_mini_place();
         }
         // Back to normal first (restoring the saved window), then into the new mode.
         if let Some(saved) = self.saved.take() {
@@ -2447,6 +2517,21 @@ impl App {
         self.ix.sheet = None;
         self.ix.tooltip = None;
         self.relayout();
+    }
+
+    /// The mini player's own place, for the next time it opens.
+    fn keep_mini_place(&mut self) {
+        let mut r = RECT::default();
+        // SAFETY: reading our own window's rectangle.
+        let _ = unsafe { GetWindowRect(self.hwnd, &mut r) };
+        self.settings.mini_placement = Some(Placement {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            maximized: false,
+        });
+        self.settings_dirty = true;
     }
 
     fn mini_rect(&self, work: RECT) -> RECT {
@@ -2975,9 +3060,9 @@ impl App {
                 self.settings.resume = !self.settings.resume;
                 let on = self.settings.resume;
                 if let Some(p) = self.player.as_mut() {
-                    p.set("save-position-on-quit", Node::Flag(on));
                     p.set("resume-playback", Node::Flag(on));
                 }
+                self.place_written = None;
                 if !on {
                     let _ = std::fs::remove_dir_all(self.paths.watch_later());
                     let _ = std::fs::create_dir_all(self.paths.watch_later());
@@ -4404,6 +4489,10 @@ impl App {
                 None => {}
             },
             Id::SheetRemove(i) => {
+                // Removed while it plays, the item is left for the next one.
+                if self.state.queue_pos == Some(i as usize) {
+                    self.leave_current();
+                }
                 if let Some(p) = self.player.as_mut() {
                     p.command(&["playlist-remove", &i.to_string()]);
                 }
@@ -5157,6 +5246,7 @@ impl App {
                             }
                             match self.updater.as_ref().map(|u| u.install(&setup)) {
                                 Some(Ok(())) => {
+                                    self.for_setup = true;
                                     // SAFETY: posting to our own window: the installer replaces the program.
                                     let _ = unsafe {
                                         PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0))
@@ -5198,6 +5288,19 @@ impl App {
             }
             WM_CLOSE => {
                 self.on_close();
+                Some(LRESULT(0))
+            }
+            WM_ENDSESSION if wp.0 != 0 => {
+                if lp.0 as u32 & ENDSESSION_CLOSEAPP != 0 {
+                    // Windows' Restart Manager, for an installer: the program closes by itself, and the session goes on.
+                    self.for_setup = true;
+                    self.on_close();
+                } else if !self.closing {
+                    // Shutting down, restarting or signing out: Windows ends the process soon after this returns. What
+                    // closing saves is saved, settings first (a stuck engine must not cost them); the rest stays as it is.
+                    self.keep_settings();
+                    self.keep_place_now();
+                }
                 Some(LRESULT(0))
             }
             WM_DESTROY => {
@@ -5404,75 +5507,52 @@ impl App {
         }
     }
 
-    fn on_close(&mut self) {
-        let hwnd = self.hwnd;
+    /// What closing saves of the window and the settings, whichever way the window ends: the normal window's place, also
+    /// from full screen and the mini player, and the mini player's own.
+    fn keep_settings(&mut self) {
         if self.mode == Mode::Mini {
-            let mut r = RECT::default();
-            // SAFETY: reading our own window's rectangle.
-            let _ = unsafe { GetWindowRect(hwnd, &mut r) };
-            self.settings.mini_placement = Some(Placement {
-                left: r.left,
-                top: r.top,
-                right: r.right,
-                bottom: r.bottom,
-                maximized: false,
-            });
+            self.keep_mini_place();
         }
         let placement = match &self.saved {
             Some(s) => s.placement,
-            None => {
-                let mut p = WINDOWPLACEMENT {
-                    length: size_of::<WINDOWPLACEMENT>() as u32,
-                    ..Default::default()
-                };
-                // SAFETY: reading our own window's placement.
-                let _ = unsafe { GetWindowPlacement(hwnd, &mut p) };
-                p
-            }
+            None => win::placement(self.hwnd),
         };
-        if !self.offscreen {
-            let n = placement.rcNormalPosition;
-            self.settings.placement = Some(Placement {
-                left: n.left,
-                top: n.top,
-                right: n.right,
-                bottom: n.bottom,
-                maximized: placement.showCmd == SW_SHOWMAXIMIZED.0 as u32,
-            });
-        }
-        // The resume policy for the file that is open now (the engine saves on quit).
-        use mf_core::resume::{Leave, on_leave};
-        let action = on_leave(
-            self.settings.resume,
-            self.state.loaded,
-            self.state.duration,
-            self.state.position,
-        );
-        if let Some(p) = self.player.as_mut() {
-            match action {
-                Leave::Forget => {
-                    p.set("save-position-on-quit", Node::Flag(false));
-                    p.command(&["delete-watch-later-config"]);
-                }
-                // Written now, while the position is known (DEC-021).
-                Leave::Write => p.blocking_allowed("saving the position", |h| {
-                    let _ = h.command(&["write-watch-later-config"]);
-                }),
-                Leave::Nothing => {}
-            }
-            // The engine's own save on quit would run after the video output is gone, when the position is no
-            // longer known, and would overwrite the entry with an empty one.
-            p.set("save-position-on-quit", Node::Flag(false));
-        }
+        // Off-screen test instances write theirs too, for the tests to read; they never start at it (`run`).
+        let n = placement.rcNormalPosition;
+        self.settings.placement = Some(Placement {
+            left: n.left,
+            top: n.top,
+            right: n.right,
+            bottom: n.bottom,
+            maximized: placement.showCmd == SW_SHOWMAXIMIZED.0 as u32,
+        });
         self.settings_dirty = true;
         self.save_settings();
+    }
+
+    fn on_close(&mut self) {
+        // Once: a second WM_CLOSE, or Windows shutting down meanwhile, finds everything saved and the engine gone.
+        if std::mem::replace(&mut self.closing, true) {
+            return;
+        }
+        let hwnd = self.hwnd;
+        // A file handed over from here on stays with its launch, which waits for this window to give its slot up. One
+        // taken in just before, and not opened yet, opens in a new window; not while an installer replaces the program:
+        // then it is the first of the recent files.
+        let taken = crate::instance::refuse();
+        if self.for_setup {
+            for path in taken.iter().flat_map(|f| &f.paths) {
+                self.settings.add_recent(path);
+            }
+        }
+        self.keep_settings();
         // Hide at once; then stop the video before the engine (render context before core).
         // SAFETY: hiding our own window.
         unsafe {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
-        // Settings and the resume entry are written. If the engine cannot stop (a read stalled on a slow network share
-        // holds its thread), the process ends anyway 2.5 s from here (plans/03-platform-release.md §12, DEC-038).
+        // The settings are written. If the engine cannot answer or stop (a read stalled on a slow network share holds
+        // its thread), the process ends anyway 2.5 s from here (plans/03-platform-release.md §12, DEC-038).
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_millis(2500));
             mf_core::log::warn("shutdown: the engine did not stop within 2.5 s; ending the process");
@@ -5484,6 +5564,12 @@ impl App {
                 );
             }
         });
+        self.keep_place_now();
+        // Everything is saved: the next launch is an instance of its own while the engine here takes its time to stop.
+        crate::instance::give_up();
+        if !self.for_setup {
+            crate::instance::start_again(taken);
+        }
         self.video.shutdown();
         if let Some(p) = self.player.take() {
             p.blocking_allowed("shutdown", |h| {
@@ -5751,6 +5837,12 @@ fn reentrant(hwnd: HWND, msg_id: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT>
         WM_SIZE => {
             // SAFETY: posting to our own window.
             let _ = unsafe { PostMessageW(Some(hwnd), msg::RELAYOUT, WPARAM(0), LPARAM(0)) };
+            None
+        }
+        WM_ENDSESSION => {
+            // Taken as soon as the handler that runs is done.
+            // SAFETY: posting to our own window.
+            let _ = unsafe { PostMessageW(Some(hwnd), msg_id, wp, lp) };
             None
         }
         _ => None,
@@ -6071,6 +6163,10 @@ pub fn run(args: Args) -> i32 {
         lists: 0,
         photo_gen: 0,
         user_opened: args.0.iter().map(|f| f.to_lowercase()).collect(),
+        place_written: None,
+        left: false,
+        closing: false,
+        for_setup: false,
         failed: None,
         failed_again: false,
         update_dot: false,

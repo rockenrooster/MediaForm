@@ -68,3 +68,28 @@ foreach ($c in @(@{ f = (Join-Path $photos "a.jpg"); t = "a.jpg" }, @{ f = (Join
     if (-not (Test-Path (Join-Path $gif $c.t))) { Copy-Item $c.f (Join-Path $gif $c.t) }
 }
 "ready $gif"
+
+# Cases 84 to 96 (DEC-069).
+function Make([string]$Name, [string[]]$Arguments) {
+    $p = Join-Path $out $Name
+    if (-not (Test-Path $p)) {
+        New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
+        & ffmpeg -hide_banner -loglevel error -y @Arguments $p
+        if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed for $p" }
+    }
+    "ready $p"
+}
+$picture = { param($size, $seconds) @("-f", "lavfi", "-i", "testsrc2=size=${size}:rate=25:duration=$seconds", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=$seconds") }
+$encode = @("-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k")
+# The ten minutes as Matroska, which also plays when it is cut off in its middle.
+Make "ten-minutes.mkv" @("-i", $ten, "-c", "copy")
+Make "portrait.mp4" (@(& $picture "360x640" 20) + $encode)
+# A stream without a container: its length is not known.
+Make "no-length.mpg" (@("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=20", "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-pix_fmt", "yuv420p", "-f", "h264"))
+# Three subtitle tracks, the second marked as the default; and a video with a subtitle file named like it and another.
+$pair = Join-Path $out "pair"
+New-Item -ItemType Directory -Force $pair | Out-Null
+foreach ($n in "film.en", "other") { Set-Content (Join-Path $pair "$n.srt") -Value "1`n00:00:00,000 --> 00:00:30,000`nSubtitles of $n`n" -Encoding utf8NoBOM }
+$srt = Join-Path $pair "other.srt"
+Make "three-subs.mkv" (@(& $picture "320x180" 20) + @("-i", $srt, "-i", $srt, "-i", $srt, "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s", "-map", "4:s") + $encode + @("-c:s", "srt", "-metadata:s:s:0", "language=eng", "-metadata:s:s:1", "language=ger", "-metadata:s:s:2", "language=jpn", "-disposition:s:0", "0", "-disposition:s:1", "default", "-disposition:s:2", "0"))
+Make "pair\film.mkv" (@(& $picture "320x180" 20) + $encode)

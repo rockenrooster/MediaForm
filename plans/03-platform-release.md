@@ -13,6 +13,7 @@ MediaForm is public: everything here assumes strangers will download the result.
 - **Bursts.** Selecting twenty files in Explorer and pressing Enter starts twenty processes. The receiver collects paths whose launches started within 1.5 s of the first or 1 s of the last (DEC-043, DEC-068), and 250 ms after the latest arrival opens them as one set (`plans/01-engine.md` §7.1). The process that became the first instance has already started playing its own file; when a burst follows, it runs `playlist-clear` (which keeps the playing entry and drops the folder siblings the engine queued) and appends the rest in natural path order.
 - A single forwarded path replaces what is playing; with the `--append` flag it is added to the queue.
 - The window is restored if minimised and brought to the foreground.
+- **Closing.** Stopping the engine takes up to a second or two, and a file handed over meanwhile would be lost. A window that closes takes nothing in any more, saves, and then gives its slot up (the message-only window and the mutex) before it stops its engine. A launch that waits lets go of its own handle on the mutex each time it asks, so it notices: the first to ask becomes the instance, and the others hand over to it. A file taken in just before the close, but not opened yet, opens in a new instance; not while an installer replaces the program, when it goes to the top of the recent files (DEC-069).
 - Setting "Open files in the window that is already open" off: no mutex check; every launch is its own instance.
 - No argument and an instance exists: just activate it.
 
@@ -282,6 +283,8 @@ All eight pass for gate G7.1.
 | Sleep and resume, lock and unlock, remote-desktop connect | Playback pauses or continues as the engine decides; no crash; the window repaints |
 | A panic anywhere | `error.log` gets the message and location; a message box says where the log is; the process exits |
 | Closing while loading a slow network file | The window closes at once; the process exits within 3 s |
+| Windows shuts down, restarts or signs out (`WM_ENDSESSION`) | What closing saves is saved before the message returns, settings first; nothing else changes. Cancelled: nothing happens |
+| An installer closes the program (`ENDSESSION_CLOSEAPP`, Windows' Restart Manager) | It closes as usual, by itself, and does not start again by itself |
 
 ## 13. Power and display (M4.5)
 

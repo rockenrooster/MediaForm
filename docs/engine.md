@@ -29,8 +29,9 @@ It is 43 MB against the prebuilt's 98 MB and reaches the first picture about a q
 - Rendering: the render API with the D3D11 backend and the `gpu-next` renderer, drawing into MediaForm's own
   composition swap chain; `d3d11va` hardware decoding on that device (DEC-005, DEC-006).
 - Seeking in MPEG-TS and MPEG-PS uses `hr-seek-demuxer-offset=1.0` (DEC-010).
-- Resume positions are written by MediaForm with `write-watch-later-config` while the file is still open; the
-  engine's own save on quit is switched off before quitting (DEC-021).
+- Resume positions are written and deleted by MediaForm alone, with `write-watch-later-config` and
+  `delete-watch-later-config` while the file is still open; the engine's own saving (`save-position-on-quit`) is never on
+  (DEC-021, DEC-069).
 - Frame steps are held back until a file has started: a backward step during start-up with `d3d11va` crashes this
   engine build (DEC-024, reproduced with `mfcheck fuzz --repro`).
 - Automated runs use the null audio output (DEC-023).

@@ -1,0 +1,15 @@
+{ "launch": { "args": ["{corpus}/ui/ten-minutes.mp4"], "settings": { "resume": true, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "duration": { "min": 599 }, "renderer": true }, "timeout": 8000 },
+  { "key": "5" }, { "wait": { "position": { "min": 299.5 } } }, { "key": "Space" }, { "wait": { "paused": true } }, { "sleep": 300 },
+  { "kill": true },
+  { "wait": { "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" } }, "timeout": 8000, "why": "paused at 5:00, and the program ended without closing" },
+  { "sleep": 300 }, { "kill": true },
+  { "wait": { "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" } }, "timeout": 8000, "why": "the engine deletes the entry it resumed from: it is written again at once" },
+  { "click": "toastaction" }, { "wait": { "position": { "max": 3 } } }, { "sleep": 300 },
+  { "files": "{data}/watch_later", "count": 0, "timeout": 1000 },
+  { "kill": true }, { "wait": { "phase": "Playing", "duration": { "min": 599 } }, "timeout": 8000 }, { "sleep": 300 },
+  { "expect": { "position": { "max": 3 }, "toast": null }, "why": "started over: the old place is not offered again" },
+  { "key": "Ctrl+Comma" }, { "wait": { "sheet": "Settings" } }, { "click-row": "Remember where I stopped" }, { "wait": { "settings.resume": false } }, { "key": "Esc" },
+  { "key": "5" }, { "wait": { "position": { "min": 299.5 } } }, { "key": "Space" }, { "wait": { "paused": true } }, { "sleep": 300 },
+  { "files": "{data}/watch_later", "count": 0, "why": "nothing is written with the setting off" }
+] }

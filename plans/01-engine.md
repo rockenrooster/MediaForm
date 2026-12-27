@@ -106,7 +106,8 @@ Set with `mpv_set_option_string` between `mpv_create` and `mpv_initialize`, in t
 | `force-window` | `no` | There is no engine window. |
 | `autocreate-playlist` | `same` (setting off → `no`) | Folder siblings become the queue (D10). |
 | `directory-filter-types` | `video,audio` | For a folder the engine opens itself (a tree too large to read in 2 s): its videos and music, never its pictures, archives or playlists (DEC-065, DEC-068). |
-| `save-position-on-quit` | `yes` (setting off → `no`) | Resume, §7.4. |
+| `save-position-on-quit` | `no` | Only MediaForm writes resume entries, §7.4: with this on, the engine writes one of its own whenever a file is replaced, stopped or quit (DEC-069). |
+| `resume-playback` | `yes` (setting off → `no`) | Files open at the entry kept for them. |
 | `watch-later-dir` | `<data>\watch_later` | Resume positions live with our settings (D11). |
 | `watch-later-options` | `start` | Only the position is remembered; volume, tracks and the rest come from settings. |
 | `gpu-shader-cache-dir` | `<local data>\shader_cache` | Compiled shaders survive between runs; without a fixed folder the first frame of every run pays for shader compilation. |
@@ -253,8 +254,10 @@ Paths are passed as absolute paths. A second instance resolves relative paths ag
 
 ### 7.4 Resume
 
-- The engine saves a position when the app quits or when a file is replaced by another open, and restores it on the next load (`resume-playback` default).
-- Policy on top: before quitting or replacing, if the file is shorter than 5 minutes, or the position is in the first 60 s or the last 60 s, run `delete-watch-later-config` for it instead (set `save-position-on-quit` off for that moment). When moving on with next/previous in a long file, run `write-watch-later-config` first if the position qualifies.
+- The engine opens a file at the position its entry in `watch_later\` names, and deletes the entry once the file has loaded. MediaForm alone writes entries (`write-watch-later-config`; DEC-021, DEC-069).
+- The policy (`mf_core::resume`): only files of 5 minutes or more, and only past their first 60 s and before their last. Every way of leaving a file asks it once: another open or hand-over, a folder's list, next and previous, a row of the queue, removing the playing row, photos, the media overlay's and the taskbar's buttons, closing the window, Windows ending the session. It writes the entry, or deletes it when the position is not worth one.
+- So that a crash or a power cut costs a minute at most, the entry is also written while the file plays: as soon as its position is worth it, when playback pauses, and once a minute. It is deleted when the position no longer is (started over, or into the last minute), and when the file has played to its end and the queue moves on by itself.
+- Closing and the end of the session write before they return, and ask the engine itself for the position. A file that is still loading has no position yet: its entry stays.
 - After a resumed load (position > 0 at `FILE_LOADED` and a resume file existed), show "Resumed from 12:34 · Start over"; "Start over" is `seek 0 absolute`.
 - The setting "Remember where I stopped" turns all of this off and clears `watch_later\`.
 

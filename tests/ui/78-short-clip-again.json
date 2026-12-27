@@ -1,0 +1,13 @@
+{ "launch": { "args": ["{corpus}/ui/black.mp4"], "settings": { "resume": true, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "duration": 30, "renderer": true }, "timeout": 8000 },
+  { "key": "5" }, { "wait": { "position": { "min": 14.5 } } },
+  { "drop": ["{corpus}/video/h264.mp4"] }, { "wait": { "phase": "Playing", "title": "h264" }, "timeout": 5000 },
+  { "files": "{data}/watch_later", "count": 0, "timeout": 1000, "why": "a clip under five minutes is never remembered; the engine used to write an entry of its own when another file replaced it" },
+  { "drop": ["{corpus}/ui/black.mp4"] }, { "wait": { "phase": "Playing", "title": "black", "duration": 30 }, "timeout": 5000 },
+  { "sleep": 300 }, { "expect": { "position": { "max": 3 }, "toast": null } },
+  { "key": "5" }, { "wait": { "position": { "min": 14.5 } } },
+  { "drop": ["{corpus}/photos/formats/rgb.png"] }, { "wait": { "photo.name": "rgb.png" }, "timeout": 5000 },
+  { "files": "{data}/watch_later", "count": 0, "timeout": 1000, "why": "the same when photos stop it" },
+  { "restart": true }, { "wait": { "phase": "Playing", "duration": 30 }, "timeout": 8000 },
+  { "sleep": 300 }, { "expect": { "position": { "max": 3 }, "toast": null } }
+] }

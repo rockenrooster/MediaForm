@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/ui/season"], "settings": { "resume": true, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "queue": 2, "title": "episode 1" }, "timeout": 8000 },
+  { "key": "N" }, { "wait": { "phase": "Playing", "title": "episode 2" }, "timeout": 5000 },
+  { "key": "3" }, { "wait": { "position": { "min": 179 } }, "timeout": 5000 },
+  { "drop": ["{corpus}/ui/season/episode 1.mp4"] }, { "wait": { "phase": "Playing", "title": "episode 1", "queue": 1, "position": { "min": 0.5 } }, "timeout": 5000 },
+  { "drop": ["{corpus}/video/h264.mp4"] }, { "wait": { "phase": "Playing", "title": "h264" }, "timeout": 5000 },
+  { "drop": ["{corpus}/ui/season"] },
+  { "wait": { "phase": "Playing", "queue": 2, "title": "episode 2", "position": { "min": 175 } }, "timeout": 8000, "why": "a look at the first episode leaves no entry, so the season goes on where it was left" }
+] }

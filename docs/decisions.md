@@ -877,3 +877,34 @@ and bug fixes, and faster tests along with it. Each finding was reproduced on v0
   66 cases that do not measure took 222 s before and about 56 s now, and all passed both times; the other eleven take
   186 s by themselves. Case 53 failed in both runs and 32 in the second, with other work keeping the PC 92 to 98 % busy;
   the untouched v0.1.0.13 missed the same two limits at that moment.
+
+*Saving and closing*
+
+- *Only MediaForm writes resume entries* (case 78, 79, 80; unit tests). With `save-position-on-quit` on, the engine writes an
+  entry of its own in `loadfile … replace`, `stop` and `quit` (`player/command.c` at the pinned commit), after MediaForm had
+  decided. So a 30-second clip came back at "Resumed from 0:15", and since the engine goes on at the first file of a folder
+  that has any entry, a season went on at an episode that was only looked into. DEC-021 had switched the option off for
+  the moment of quitting only; now it is never on. Every way of leaving a file was checked for the policy, which the
+  engine's own saving had covered for: removing the playing row from the queue did not ask it, and lost the place. Left
+  twice in a row before the engine's news of the next file, a file asks once; the second time it is no longer the one the
+  engine would write about.
+- *Windows ending the session* (case 81; `WM_ENDSESSION` was not handled). Place, recent files, volume and placement were
+  gone after every shutdown with MediaForm open. What closing saves is now saved before the message returns, settings
+  first, so that a stuck engine cannot cost them; the window stays as it is. A cancelled shutdown does nothing. Closing and
+  the session's end ask the engine itself for the position: what the window last heard can be a second old, or about the
+  file before. While a file is loading the engine has no position to give, and its entry is left alone.
+- *Installers* (case 82). Inno Setup closes programs through Windows' Restart Manager, which sends the same message with
+  `ENDSESSION_CLOSEAPP` and expects the program to end by itself. It does, once: later closes find everything done.
+- *A crash or a power cut* (case 83, a unit test). The engine deletes an entry once the file it belongs to has loaded, so from
+  then on a film's place was nowhere until the window closed. The entry is written again at once, on every pause, and
+  every minute while the film plays (`resume::while_playing`), and deleted when the position is no longer worth it. A file
+  that ends by itself loses its entry by name (case 84, with a film cut off in its middle). Names agree: the engine puts
+  every name into one form when it enters the queue, and the queue's own name is the one given back (tried with forward
+  slashes, `\\?\`, another case and `..`).
+- *A file opened while the last window closes* (case 85, a unit test). The window hides at once, but its engine took 330 to
+  720 ms to stop, and until then it still accepted files, which nobody opened any more. It now refuses them, gives its slot
+  up as soon as everything is saved, and only then stops the engine; a waiting launch notices, because it lets go of its
+  own handle on the mutex each time it asks. A file accepted in the last moment before closing starts a new instance,
+  unless an installer is replacing the program: then it is put at the top of the recent files.
+
+Not checked: a real shutdown, a real installer run and a power cut; the messages and a killed process stand in for them.

@@ -197,6 +197,10 @@ pub enum Effect {
     },
     /// The queue reached its end.
     QueueEnded,
+    /// This queue entry played to its end, and the queue moves on by itself.
+    PlayedToEnd {
+        entry_id: i64,
+    },
     /// Something visible changed.
     Changed,
     /// The engine is shutting down.
@@ -391,7 +395,12 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
                 entry_id: *entry_id,
             });
         }
-        Event::EndFile { reason, .. } => s.ended_at_eof = *reason == EndReason::Eof,
+        Event::EndFile { reason, entry_id, .. } => {
+            s.ended_at_eof = *reason == EndReason::Eof;
+            if s.ended_at_eof {
+                fx.push(Effect::PlayedToEnd { entry_id: *entry_id });
+            }
+        }
         Event::Shutdown => fx.push(Effect::Shutdown),
         Event::LogMessage { level, text, prefix } => fx.push(Effect::LogLine {
             level: level.clone(),
@@ -621,11 +630,14 @@ mod tests {
         reduce(&mut s, &Event::StartFile { entry_id: 1 });
         assert!(!s.auto_started);
         // Played to its end: the queue moved on by itself.
-        reduce(&mut s, &end(EndReason::Eof));
+        assert_eq!(
+            reduce(&mut s, &end(EndReason::Eof)),
+            [Effect::PlayedToEnd { entry_id: 1 }]
+        );
         reduce(&mut s, &Event::StartFile { entry_id: 2 });
         assert!(s.auto_started);
         // Next, previous or an open stop the file first.
-        reduce(&mut s, &end(EndReason::Stop));
+        assert_eq!(reduce(&mut s, &end(EndReason::Stop)), []);
         reduce(&mut s, &Event::StartFile { entry_id: 3 });
         assert!(!s.auto_started);
         // After a failure the queue also moves on, but the failure is what is shown.

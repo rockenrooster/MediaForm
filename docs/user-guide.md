@@ -30,8 +30,10 @@ after every file instead; the button **Next: …** then plays the next one.
 
 ## Picking up where you stopped
 
-Files of five minutes or more reopen where you stopped, with "Resumed from 12:34 · Start over". Switch this off in
-Settings under **Remember where I stopped**.
+Files of five minutes or more reopen where you stopped, with "Resumed from 12:34 · Start over"; shorter ones, and films
+seen to their last minute, start at the beginning. Your place is also kept when Windows shuts down, and while a film plays
+it is saved every minute and whenever you pause, so even a crash or a power cut costs little. Switch this off in Settings
+under **Remember where I stopped**.
 
 ## Music
 

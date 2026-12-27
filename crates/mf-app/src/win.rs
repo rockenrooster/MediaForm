@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowPlacement, WINDOWPLACEMENT};
 
 /// Development instances can run entirely off-screen (`MEDIAFORM_DEV_OFFSCREEN=1`): the window sits beyond
 /// every monitor, has no taskbar button and is never activated, so tests never appear on the desktop.
@@ -75,6 +75,16 @@ pub fn client_size(hwnd: HWND) -> (u32, u32) {
     // SAFETY: out-pointer to a local.
     let _ = unsafe { GetClientRect(hwnd, &mut r) };
     ((r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32)
+}
+
+pub fn placement(hwnd: HWND) -> WINDOWPLACEMENT {
+    let mut p = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: out-pointer with its size set.
+    let _ = unsafe { GetWindowPlacement(hwnd, &mut p) };
+    p
 }
 
 /// The monitor rectangle (full and work area) nearest the window. Off-screen instances get a

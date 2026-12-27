@@ -4,6 +4,13 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- Shutting down, restarting or signing out of Windows while MediaForm is open keeps your place in the film, the volume, the recent files and the window's position. Before, all of it was lost.
+- A crash or a power cut costs at most a minute of your place in a film: it is saved every minute and whenever you pause. Before, a film that had been resumed lost its place altogether.
+- Short clips always start at the beginning. They went on where they were left when another file had been opened in the same window. For the same reason, an opened season folder could go on at an episode you had only looked into; it now goes on at the right one.
+- A file opened in the moment the last window closes now opens. Before, nothing happened.
+- An installer that is run while MediaForm is open closes it properly, with your place kept.
+- Removing the film that plays from the queue keeps your place in it.
+
 ## 0.1.0.13 - 2026-12-21
 
 - Opening a file no longer queues the folders beside it. After the last file, playback ran on into them, or ended with a message such as "“Extras” is empty" instead of the Replay button.

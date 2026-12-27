@@ -1,0 +1,15 @@
+{ "launch": { "args": ["{corpus}/ui/ten-minutes.mp4", "{corpus}/ui/white.mp4"], "settings": { "resume": true } }, "steps": [
+  { "wait": { "phase": "Playing", "duration": { "min": 599 }, "queue": 2, "queue_pos": 0, "renderer": true }, "timeout": 8000 },
+  { "key": "5" }, { "wait": { "position": { "min": 299.5 } } }, { "key": "Space" }, { "wait": { "paused": true } },
+  { "files": "{data}/watch_later", "min": 1, "timeout": 2000 },
+  { "key": "End" }, { "wait": { "position": { "min": 594 } } }, { "files": "{data}/watch_later", "count": 0, "timeout": 2000, "why": "in its last minute the film is as good as seen" },
+  { "key": "Space" }, { "wait": { "queue_pos": 1, "phase": "Playing" }, "timeout": 9000 }, { "sleep": 300 },
+  { "kill": true }, { "wait": { "phase": "Playing", "duration": { "min": 599 }, "queue_pos": 0 }, "timeout": 8000 }, { "sleep": 300 },
+  { "expect": { "position": { "max": 3 }, "toast": null }, "why": "seen to its end, it starts from its beginning the next time" },
+  { "copy": ["{corpus}/ui/ten-minutes.mkv", "{data}/download.mkv"], "bytes": 4000000 },
+  { "drop": ["{data}/download.mkv", "{corpus}/ui/white.mp4"] }, { "wait": { "phase": "Playing", "title": "download", "queue_pos": 0, "duration": { "min": 599 } }, "timeout": 8000 },
+  { "key": "2" }, { "wait": { "position": { "min": 119 } }, "timeout": 5000 }, { "files": "{data}/watch_later", "min": 1, "timeout": 2000 },
+  { "key": "]" }, { "key": "]" }, { "key": "]" }, { "key": "]" }, { "key": "]" }, { "wait": { "speed": 4 } },
+  { "wait": { "queue_pos": 1, "phase": "Playing" }, "timeout": 30000, "why": "a film cut off in its middle ends there, and the queue moves on" },
+  { "files": "{data}/watch_later", "count": 0, "timeout": 2000 }
+] }

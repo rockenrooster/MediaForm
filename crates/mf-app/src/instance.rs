@@ -3,15 +3,20 @@
 //! `WM_COPYDATA` and exits. The hand-over path loads nothing but user32.
 
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, SetLastError,
+    WIN32_ERROR, WPARAM,
+};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowExW, GetWindowThreadProcessId,
-    HWND_MESSAGE, PostMessageW, RegisterClassExW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_COPYDATA, WNDCLASSEXW,
+    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW,
+    GetWindowThreadProcessId, HWND_MESSAGE, MSG, PM_NOREMOVE, PM_QS_SENDMESSAGE, PeekMessageW, PostMessageW,
+    RegisterClassExW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COPYDATA,
+    WNDCLASSEXW,
 };
 use windows::core::{PCWSTR, w};
 
@@ -60,7 +65,14 @@ pub fn now_ticks() -> u64 {
 thread_local! {
     static INBOX: RefCell<Vec<Forwarded>> = const { RefCell::new(Vec::new()) };
     static MAIN: Cell<isize> = const { Cell::new(0) };
+    /// The window later launches look for.
+    static IPC: Cell<isize> = const { Cell::new(0) };
+    /// This window is closing and takes nothing in any more (`refuse`).
+    static REFUSES: Cell<bool> = const { Cell::new(false) };
 }
+
+/// This process's handle on the instance's mutex, 0 while it has none.
+static SLOT: AtomicIsize = AtomicIsize::new(0);
 
 fn slot_name(dev: Option<&str>) -> Vec<u16> {
     mf_win::to_wide(match dev {
@@ -69,21 +81,78 @@ fn slot_name(dev: Option<&str>) -> Vec<u16> {
     })
 }
 
-/// Tries to hand `files` to a running instance. `true`: done, the caller exits with code 0.
+/// Takes the instance's slot: a named mutex, which exists as long as any process has a handle on it. `false`: another
+/// process has it. This one's handle is then closed again, so that a launch that waits does not keep up the name of an
+/// instance that has gone; with `keep` it stays (the other never became ready, and this one runs beside it).
+fn take_slot(name: &[u16], keep: bool) -> bool {
+    // SAFETY: a NUL-terminated name; the last error is read straight after the call that sets it; the handle is closed
+    // here or kept in `SLOT`.
+    unsafe {
+        SetLastError(WIN32_ERROR(0));
+        let Ok(mutex) = CreateMutexW(None, false, PCWSTR(name.as_ptr())) else {
+            return true;
+        };
+        let taken = GetLastError() == ERROR_ALREADY_EXISTS;
+        if taken && !keep {
+            let _ = CloseHandle(mutex);
+        } else {
+            SLOT.store(mutex.0 as isize, Ordering::SeqCst);
+        }
+        !taken
+    }
+}
+
+/// The window is closing: from here on nothing more is taken in, and later launches keep their files and wait for the
+/// slot. Returns what was taken in and not opened yet.
+pub fn refuse() -> Vec<Forwarded> {
+    REFUSES.with(|r| r.set(true));
+    take()
+}
+
+/// Gives the slot up once everything is saved, so that the next launch is an instance at once: stopping the engine can
+/// still take a second or two, and until then a file handed over here would be lost.
+pub fn give_up() {
+    let ipc = IPC.with(|w| w.replace(0));
+    // SAFETY: our own window and handle, on the thread that made them. The peek answers the launches whose message is on
+    // its way already: they need not wait until this thread looks at its messages again.
+    unsafe {
+        if ipc != 0 {
+            let _ = DestroyWindow(HWND(ipc as *mut _));
+        }
+        let mut m = MSG::default();
+        let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        let mutex = SLOT.swap(0, Ordering::SeqCst);
+        if mutex != 0 {
+            let _ = CloseHandle(HANDLE(mutex as *mut _));
+        }
+    }
+}
+
+/// Starts MediaForm again with what a window that was already closing had taken in: the launches it came from are gone.
+pub fn start_again(taken: Vec<Forwarded>) {
+    if taken.is_empty() {
+        return;
+    }
+    let append = taken.iter().all(|f| f.append);
+    let mut again = std::process::Command::new(std::env::current_exe().unwrap_or_default());
+    again.args(append.then_some("--append"));
+    match again.args(taken.iter().flat_map(|f| &f.paths)).spawn() {
+        // SAFETY: passes on the right to come to the front that the launch gave this process.
+        Ok(child) => unsafe {
+            let _ = AllowSetForegroundWindow(child.id());
+        },
+        Err(e) => mf_core::log::warn(&format!("a file opened while closing could not be opened: {e}")),
+    }
+}
+
+/// Tries to hand `files` to a running instance. `true`: done, the caller exits with code 0. `false`: the caller is the
+/// instance now, because none ran, or the one that ran was closing.
 pub fn hand_over(dev: Option<&str>, files: &[String], append: bool) -> bool {
     let name = mf_win::to_wide(match dev {
         Some(n) => format!("Local\\MediaForm.Instance.{n}"),
         None => "Local\\MediaForm.Instance".to_string(),
     });
-    // SAFETY: a named mutex. Its handle is never closed (`HANDLE` has no destructor), so the name stays
-    // taken for the life of the process.
-    let existed = unsafe {
-        match CreateMutexW(None, false, PCWSTR(name.as_ptr())) {
-            Ok(_) => GetLastError() == ERROR_ALREADY_EXISTS,
-            Err(_) => false,
-        }
-    };
-    if !existed {
+    if take_slot(&name, false) {
         return false;
     }
     let slot = slot_name(dev);
@@ -113,8 +182,10 @@ pub fn hand_over(dev: Option<&str>, files: &[String], append: bool) -> bool {
                 return true;
             }
         }
-        if Instant::now() >= deadline {
-            // The other instance never became ready: run on our own.
+        // A window that is closing refuses and gives the slot up: the first launch waiting here to ask again takes it,
+        // and the others then find its window. An instance that never becomes ready: run on our own, beside it.
+        let late = Instant::now() >= deadline;
+        if take_slot(&name, late) || late {
             return false;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -213,6 +284,9 @@ fn parse(cds: &COPYDATASTRUCT) -> Option<Forwarded> {
 }
 
 extern "system" fn ipc_proc(hwnd: HWND, msg_id: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg_id == WM_COPYDATA && REFUSES.with(|r| r.get()) {
+        return LRESULT(0);
+    }
     if msg_id == WM_COPYDATA {
         // SAFETY: lParam of WM_COPYDATA points at the block for this message.
         let cds = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
@@ -252,7 +326,7 @@ pub fn create_ipc_window(dev: Option<&str>) {
             ..Default::default()
         };
         RegisterClassExW(&class);
-        let _ = CreateWindowExW(
+        let made = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("MediaForm.Ipc"),
             PCWSTR(slot.as_ptr()),
@@ -266,6 +340,7 @@ pub fn create_ipc_window(dev: Option<&str>) {
             Some(instance.into()),
             None,
         );
+        IPC.with(|w| w.set(made.map_or(0, |h| h.0 as isize)));
     }
 }
 
@@ -277,4 +352,73 @@ pub fn set_main(hwnd: HWND) {
 /// Takes every hand-over received so far.
 pub fn take() -> Vec<Forwarded> {
     INBOX.with(|i| std::mem::take(&mut *i.borrow_mut()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+    use windows::Win32::UI::WindowsAndMessaging::PM_REMOVE;
+
+    /// Three processes played by threads: a window that closes, a launch whose message it no longer answers, and a
+    /// second launch.
+    #[test]
+    fn a_launch_takes_over_from_a_window_that_is_closing() {
+        let dev = format!("slot-{}", std::process::id());
+        let file = |n: &str| vec![format!("C:\\{n}.mp4")];
+        let (ready, is_ready) = channel();
+        let closing = std::thread::spawn({
+            let dev = dev.clone();
+            move || {
+                assert!(
+                    !hand_over(Some(&dev), &[], false),
+                    "the first launch is the instance"
+                );
+                create_ipc_window(Some(&dev));
+                ready.send(()).unwrap();
+                // Busy while the launch below hands its file over; then closed, and busy again with its engine.
+                std::thread::sleep(Duration::from_millis(300));
+                assert!(refuse().is_empty());
+                give_up();
+                let freed = Instant::now();
+                std::thread::sleep(Duration::from_millis(1500));
+                freed
+            }
+        });
+        is_ready.recv().unwrap();
+        let (ready, is_ready) = channel();
+        let (done, is_done) = channel::<()>();
+        let next = std::thread::spawn({
+            let (dev, file) = (dev.clone(), file("a"));
+            move || {
+                let own = !hand_over(Some(&dev), &file, false);
+                let at = Instant::now();
+                create_ipc_window(Some(&dev));
+                ready.send(()).unwrap();
+                let mut m = MSG::default();
+                while is_done.try_recv().is_err() {
+                    // SAFETY: this thread's own messages.
+                    unsafe {
+                        let _ = PeekMessageW(&mut m, None, 0, 0, PM_REMOVE);
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                give_up();
+                (own, at, take())
+            }
+        });
+        is_ready.recv().unwrap();
+        // The slot has an owner again: a third launch hands over to it.
+        assert!(hand_over(Some(&dev), &file("b"), false));
+        done.send(()).unwrap();
+        let (own, at, taken) = next.join().unwrap();
+        let freed = closing.join().unwrap();
+        assert!(own, "the launch that was refused runs by itself");
+        assert!(
+            at.saturating_duration_since(freed) < Duration::from_millis(500),
+            "and at once"
+        );
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].paths, file("b"));
+    }
 }

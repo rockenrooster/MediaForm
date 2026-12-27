@@ -1,0 +1,17 @@
+{ "launch": { "args": ["{corpus}/ui/ten-minutes.mp4"], "settings": { "resume": true, "queue_folder": false, "volume": 50 } }, "steps": [
+  { "wait": { "phase": "Playing", "duration": { "min": 599 }, "renderer": true }, "timeout": 8000 },
+  { "key": "5" }, { "wait": { "position": { "min": 299.5 } } }, { "key": "Down" }, { "wait": { "volume": 45 } },
+  { "end-session": "cancelled" }, { "sleep": 300 }, { "expect": { "mode": "Normal", "phase": "Playing" }, "why": "another program stopped the shutdown: nothing happens" },
+  { "end-session": "shutdown" },
+  { "wait": { "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" }, "volume": 45, "recent": 1 }, "timeout": 8000, "why": "shutting down keeps the place, the volume and the recent files" },
+  { "wait": { "renderer": true, "settings.placement": { "not": null } } }, { "remember": ["settings.placement"] },
+  { "key": "F" }, { "wait": { "mode": "Fullscreen" } }, { "sleep": 200 },
+  { "end-session": "shutdown" },
+  { "wait": { "position": { "min": 299 }, "settings.placement": { "eq_saved": "settings.placement" } }, "timeout": 8000, "why": "from full screen it keeps the normal window's place" },
+  { "wait": { "renderer": true } }, { "key": "Ctrl+M" }, { "wait": { "mode": "Mini" } }, { "sleep": 200 },
+  { "end-session": "shutdown" },
+  { "wait": { "position": { "min": 299 }, "settings.mini_placement": { "not": null }, "settings.placement": { "eq_saved": "settings.placement" } }, "timeout": 8000, "why": "from the mini player that window's own place too" },
+  { "drop": ["\\\\192.0.2.1\\mf-unreachable\\a.mp4"] }, { "wait": { "phase": "Loading" }, "timeout": 3000 },
+  { "end-session": "shutdown" },
+  { "wait": { "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" } }, "timeout": 8000, "why": "and while the next file is still loading" }
+] }

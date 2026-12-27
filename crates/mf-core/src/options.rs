@@ -109,7 +109,9 @@ pub fn startup_options(cfg: &EngineConfig) -> Vec<OptionSpec> {
         // (image-display-duration=inf). Photos have their own view (plans/05-photos.md). MediaForm reads folders itself
         // (filetypes::expand); this is for the ones it leaves to the engine.
         opt("directory-filter-types", "video,audio", false),
-        opt("save-position-on-quit", yes_no(cfg.resume), false),
+        // Never: the engine would write entries of its own when a file is replaced, stopped or quit, after MediaForm's
+        // policy has decided (`resume::on_leave`), so short clips were resumed too (DEC-069).
+        opt("save-position-on-quit", "no", false),
         opt("resume-playback", yes_no(cfg.resume), false),
         opt("watch-later-dir", cfg.watch_later_dir.to_string_lossy(), false),
         opt("watch-later-options", "start", false),
@@ -239,6 +241,9 @@ mod tests {
         assert_eq!(get("vo").as_deref(), Some("libmpv"));
         assert_eq!(get("keep-open").as_deref(), Some("yes"));
         assert_eq!(get("directory-filter-types").as_deref(), Some("video,audio"));
+        // Resuming is on, and still only MediaForm writes the entries.
+        assert_eq!(get("resume-playback").as_deref(), Some("yes"));
+        assert_eq!(get("save-position-on-quit").as_deref(), Some("no"));
         assert!(get("screenshot-template").is_some_and(|t| t.contains("%wT")));
         cfg.autoplay = false;
         let o = startup_options(&cfg);

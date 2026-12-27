@@ -1,0 +1,17 @@
+{ "launch": { "args": ["{corpus}/ui/ten-minutes.mp4"], "settings": { "resume": true, "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "duration": { "min": 599 }, "renderer": true }, "timeout": 8000 },
+  { "key": "5" }, { "wait": { "position": { "min": 299.5 } } },
+  { "drop": ["{corpus}/video/h264.mp4"] }, { "wait": { "phase": "Playing", "title": "h264" }, "timeout": 5000 },
+  { "drop": ["{corpus}/ui/ten-minutes.mp4"] }, { "wait": { "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" } }, "timeout": 5000, "why": "left by another open" },
+  { "sleep": 1500 },
+  { "second-launch": ["{corpus}/video/h264.mp4"] }, { "wait": { "phase": "Playing", "title": "h264" }, "timeout": 5000 },
+  { "drop": ["{corpus}/ui/ten-minutes.mp4"] }, { "wait": { "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" } }, "timeout": 5000, "why": "left by a hand-over" },
+  { "drop": ["{corpus}/photos/formats/rgb.png"] }, { "wait": { "photo.name": "rgb.png", "phase": "Idle" }, "timeout": 5000 },
+  { "drop": ["{corpus}/ui/ten-minutes.mp4", "{corpus}/video/h264.mp4"] }, { "wait": { "queue": 2, "queue_pos": 0, "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" } }, "timeout": 5000, "why": "left by photos" },
+  { "key": "N" }, { "wait": { "queue_pos": 1, "title": "h264", "phase": "Playing" }, "timeout": 5000 },
+  { "key": "P" }, { "wait": { "queue_pos": 0, "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" } }, "timeout": 5000, "why": "left by next, found again by previous" },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "click": "sheetrow1" }, { "wait": { "queue_pos": 1, "title": "h264", "phase": "Playing" }, "timeout": 5000 },
+  { "click": "sheetrow0" }, { "wait": { "queue_pos": 0, "position": { "min": 299 } }, "timeout": 5000, "why": "left by a row of the queue" },
+  { "click": "sheetremove0", "via": "sheetrow0" }, { "wait": { "queue": 1, "title": "h264", "phase": "Playing" }, "timeout": 5000 },
+  { "drop": ["{corpus}/ui/ten-minutes.mp4"] }, { "wait": { "position": { "min": 299 }, "toast": { "contains": "Resumed from 5:" } }, "timeout": 5000, "why": "removed from the queue while it played" }
+] }

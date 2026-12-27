@@ -12,7 +12,13 @@
 //! file, all at once; `append`; `late` {"index", "ms"} holds one launch up before it hands over; `stall`
 //! {"index", "ms"} creates that launch and the rest that much later), `lose-device` (the render thread acts as if
 //! the graphics driver had restarted), `hold` key with `ms` and `rate` (a held key: down, repeats, up), `warm` folder
-//! (reads its files into the file cache).
+//! (reads its files into the file cache), `kill` (ends the process without closing it, as a crash or a power cut does, and
+//! starts it again), `end-session` "shutdown" (what Windows sends when it shuts down; then the process is ended and started
+//! again), "setup" (the same from an installer: the program must end by itself, and is started again) or "cancelled",
+//! `closing` (posts the close and goes on without waiting; "busy": with the window's thread held up, so that the next
+//! launch's file is taken in before the window closes), `next-launch` [files] (after `closing`: a window of its own, with
+//! which the case goes on; `each`: one launch per file, all at once), `files` folder with `count` or `min` (so many files in it, or at least).
+//! `restart`, `kill` and `end-session` take other `args` for the new start.
 //! Paths: `phase`, `counters.time-pos`, `queue_items.0`, `controls.<name>.<field>`. Expected: a value, or
 //! `{"min","max"}`, `{"not": v}`, `{"contains": s}`, `{"len": n}`, `{"eq_path": p}`, `{"ne_path": p}`, `{"eq_saved": name}`,
 //! `{"saved_plus": [name, n]}`.
@@ -22,6 +28,7 @@
 //! that measures time, memory or load says `"alone": true` and runs by itself once the others are done.
 
 use std::cell::RefCell;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Mutex;
@@ -85,13 +92,78 @@ impl Env {
     }
 }
 
+/// A running MediaForm: started by this harness, or by a MediaForm that was closing.
+struct Proc {
+    handle: OwnedHandle,
+    id: u32,
+}
+
+impl From<Child> for Proc {
+    fn from(child: Child) -> Proc {
+        let id = child.id();
+        Proc {
+            handle: child.into(),
+            id,
+        }
+    }
+}
+
+impl AsRawHandle for Proc {
+    fn as_raw_handle(&self) -> RawHandle {
+        self.handle.as_raw_handle()
+    }
+}
+
+impl Proc {
+    fn open(id: u32) -> Option<Proc> {
+        use windows::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROCESS_VM_READ,
+        };
+        let access = PROCESS_QUERY_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_VM_READ;
+        // SAFETY: the handle is ours from here on.
+        unsafe {
+            let h = OpenProcess(access, false, id).ok()?;
+            Some(Proc {
+                handle: OwnedHandle::from_raw_handle(h.0),
+                id,
+            })
+        }
+    }
+
+    /// The exit code, once the process has ended or if it does within `ms`.
+    fn ended(&self, ms: u32) -> Option<i32> {
+        use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+        use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+        let h = HANDLE(self.as_raw_handle());
+        let mut code = 0u32;
+        // SAFETY: our own open handle.
+        unsafe {
+            if WaitForSingleObject(h, ms) != WAIT_OBJECT_0 {
+                return None;
+            }
+            let _ = GetExitCodeProcess(h, &mut code);
+        }
+        Some(code as i32)
+    }
+
+    fn kill(&self) {
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::TerminateProcess;
+        // SAFETY: a process this harness started, or one started by such a process.
+        let _ = unsafe { TerminateProcess(HANDLE(self.as_raw_handle()), 1) };
+        self.ended(5000);
+    }
+}
+
 struct Session {
-    child: Child,
+    child: Proc,
     hwnd: HWND,
     seq: usize,
     saved: serde_json::Map<String, Value>,
     dpi: Option<u32>,
     exit_code: Option<i32>,
+    /// The window's thread, held up by `closing` "busy" until the next launch's file has arrived.
+    held: Option<OwnedHandle>,
 }
 
 pub fn repo_root() -> PathBuf {
@@ -147,32 +219,68 @@ fn registered(name: PCWSTR) -> u32 {
     unsafe { RegisterWindowMessageW(name) }
 }
 
+/// The strings of a step's or a launch's list, with their placeholders filled in.
+fn strings(list: &Value, env: &Env) -> Vec<String> {
+    let list = list.as_array().into_iter().flatten();
+    list.filter_map(Value::as_str).map(|s| expand(s, env)).collect()
+}
+
+/// The program as the case starts it: off-screen, silent, the development instance of `env`.
+fn program(env: &Env, case: &Value) -> Command {
+    let launch = &case["launch"];
+    let mut cmd = Command::new(&env.exe);
+    cmd.env("MEDIAFORM_DEV", &env.instance)
+        .env("MEDIAFORM_DEV_OFFSCREEN", "1")
+        .env("MEDIAFORM_ENGINE_DIR", &env.engine)
+        .env_remove("MEDIAFORM_DEV_HC");
+    for (k, v) in launch["env"].as_object().into_iter().flatten() {
+        cmd.env(k, v.as_str().unwrap_or(""));
+    }
+    match launch["dpi"].as_u64() {
+        Some(d) => cmd.env("MEDIAFORM_DEV_DPI", d.to_string()),
+        None => cmd.env_remove("MEDIAFORM_DEV_DPI"),
+    };
+    cmd
+}
+
+/// The main window of this instance in another process than `not`, and that process: found by its title, which ends in
+/// the instance's name.
+fn window_of_instance(env: &Env, not: u32) -> Option<(HWND, u32)> {
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId};
+    use windows::core::BOOL;
+    extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
+        // SAFETY: `lp` points at the vector below while EnumWindows runs.
+        unsafe { (*(lp.0 as *mut Vec<HWND>)).push(hwnd) };
+        BOOL(1)
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only uses `all` during the enumeration.
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut all as *mut Vec<HWND> as isize)) };
+    let name = format!("MediaForm ({})", env.instance);
+    all.into_iter().filter(|h| class_is_main(*h)).find_map(|h| {
+        let (mut text, mut id) = ([0u16; 512], 0u32);
+        // SAFETY: a sized buffer and an out-pointer.
+        let n = unsafe {
+            GetWindowThreadProcessId(h, Some(&mut id));
+            GetWindowTextW(h, &mut text)
+        };
+        let title = String::from_utf16_lossy(&text[..n as usize]);
+        (id != not && title.ends_with(&name)).then_some((h, id))
+    })
+}
+
 impl Session {
-    fn launch(env: &Env, case: &Value) -> Result<Session, String> {
+    /// Starts the program with the case's arguments, or others.
+    fn launch(env: &Env, case: &Value, args: Option<&Value>) -> Result<Session, String> {
         let launch = &case["launch"];
         let dpi = launch["dpi"].as_u64().map(|d| d as u32);
-        let mut cmd = Command::new(&env.exe);
-        for a in launch["args"].as_array().into_iter().flatten() {
-            if let Some(s) = a.as_str() {
-                cmd.arg(expand(s, env));
-            }
-        }
-        cmd.env("MEDIAFORM_DEV", &env.instance)
-            .env("MEDIAFORM_DEV_OFFSCREEN", "1")
-            .env("MEDIAFORM_ENGINE_DIR", &env.engine)
-            .env_remove("MEDIAFORM_DEV_HC");
-        for (k, v) in launch["env"].as_object().into_iter().flatten() {
-            cmd.env(k, v.as_str().unwrap_or(""));
-        }
-        match dpi {
-            Some(d) => cmd.env("MEDIAFORM_DEV_DPI", d.to_string()),
-            None => cmd.env_remove("MEDIAFORM_DEV_DPI"),
-        };
-        let child = cmd
+        let child = program(env, case)
+            .args(strings(args.unwrap_or(&launch["args"]), env))
             .spawn()
             .map_err(|e| format!("could not start MediaForm: {e}"))?;
         let mut s = Session {
-            child,
+            child: child.into(),
+            held: None,
             hwnd: HWND::default(),
             seq: 0,
             saved: serde_json::Map::new(),
@@ -181,15 +289,15 @@ impl Session {
         };
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
-            if let Some(h) = crate::firstframe::process_windows(s.child.id())
+            if let Some(h) = crate::firstframe::process_windows(s.child.id)
                 .into_iter()
                 .find(|h| class_is_main(*h))
             {
                 s.hwnd = h;
                 break;
             }
-            if let Ok(Some(st)) = s.child.try_wait() {
-                return Err(format!("MediaForm exited at start ({st})"));
+            if let Some(code) = s.child.ended(0) {
+                return Err(format!("MediaForm exited at start ({code})"));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -241,8 +349,8 @@ impl Session {
                     }
                 }
             }
-            if let Ok(Some(st)) = self.child.try_wait() {
-                return Err(format!("MediaForm exited ({st})"));
+            if let Some(code) = self.child.ended(0) {
+                return Err(format!("MediaForm exited ({code})"));
             }
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -250,30 +358,59 @@ impl Session {
     }
 
     fn kill(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.child.kill();
     }
 
     fn close(&mut self) -> Result<(), String> {
         post(self.hwnd, WM_CLOSE, 0, LPARAM(0));
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
-            if let Ok(Some(st)) = self.child.try_wait() {
-                self.exit_code = st.code();
-                return if st.success() {
-                    Ok(())
-                } else {
-                    Err(format!("exit code {:?}", st.code()))
-                };
+        self.ends("of WM_CLOSE")
+    }
+
+    /// The program ends by itself within 5 s, with exit code 0; else it is ended here.
+    fn ends(&mut self, of: &str) -> Result<(), String> {
+        self.exit_code = self.child.ended(5000);
+        match self.exit_code {
+            Some(0) => Ok(()),
+            Some(code) => Err(format!("exit code {code}")),
+            None => {
+                self.kill();
+                Err(format!("did not exit within 5 s {of}"))
             }
-            std::thread::sleep(Duration::from_millis(20));
         }
-        self.kill();
-        Err("did not exit within 5 s of WM_CLOSE".into())
+    }
+
+    /// Starts the program again once it has ended, as the case does or with the step's `args`; what the case remembered
+    /// stays.
+    fn again(&mut self, env: &Env, case: &Value, step: &Value) -> Result<(), String> {
+        let next = Session::launch(env, case, step.get("args"))?;
+        let (saved, seq) = (std::mem::take(&mut self.saved), self.seq);
+        *self = Session { saved, seq, ..next };
+        Ok(())
+    }
+
+    /// Sends a message and waits for its answer.
+    fn send(&self, msg: u32, wp: usize, lp: isize) -> Result<usize, String> {
+        let mut answer = 0usize;
+        // SAFETY: a message without pointers to the instance's window.
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                self.hwnd,
+                msg,
+                WPARAM(wp),
+                LPARAM(lp),
+                SMTO_ABORTIFHUNG,
+                5000,
+                Some(&mut answer),
+            )
+        };
+        if sent.0 == 0 {
+            return Err(format!("the window did not answer message {msg:#06x} within 5 s"));
+        }
+        Ok(answer)
     }
 
     fn running(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        self.child.ended(0).is_none()
     }
 
     fn client_origin(&self) -> (i32, i32) {
@@ -461,7 +598,14 @@ fn copy_data(s: &Session, kind: usize, lines: &[String]) {
 }
 
 fn clear_data(env: &Env) {
-    for f in ["settings.json", "state.json", "download.mp4", "clipboard.dib"] {
+    let files = [
+        "settings.json",
+        "state.json",
+        "download.mp4",
+        "download.mkv",
+        "clipboard.dib",
+    ];
+    for f in files {
         let _ = std::fs::remove_file(env.roaming.join(f));
     }
     // Screenshots too: the engine refuses a name that exists (case 69).
@@ -469,6 +613,7 @@ fn clear_data(env: &Env) {
         env.roaming.join("watch_later"),
         env.local.join("watch_later"),
         env.roaming.join("screenshots"),
+        env.roaming.join("updates"),
     ] {
         let _ = std::fs::remove_dir_all(d);
     }
@@ -504,6 +649,11 @@ const OPS: &[&str] = &[
     "hold",
     "warm",
     "copy",
+    "kill",
+    "end-session",
+    "closing",
+    "next-launch",
+    "files",
 ];
 
 fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -> Result<(), String> {
@@ -718,6 +868,9 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
             if let Some(n) = st["bytes"].as_u64() {
                 data.truncate(n as usize);
             }
+            if let Some(folder) = Path::new(&to).parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
             std::fs::write(&to, data).map_err(|e| format!("copy to {to}: {e}"))?;
         }
         "warm" => {
@@ -791,9 +944,9 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
         "exited" => {
             let deadline = Instant::now() + Duration::from_millis(st["timeout"].as_u64().unwrap_or(5000));
             loop {
-                if let Ok(Some(code)) = s.child.try_wait() {
-                    if !code.success() {
-                        return Err(format!("exit code {:?}", code.code()));
+                if let Some(code) = s.child.ended(0) {
+                    if code != 0 {
+                        return Err(format!("exit code {code}"));
                     }
                     break;
                 }
@@ -805,7 +958,117 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
         }
         "restart" => {
             s.close()?;
-            *s = Session::launch(env, case)?;
+            s.again(env, case, st)?;
+        }
+        "kill" => {
+            s.kill();
+            s.again(env, case, st)?;
+        }
+        "end-session" => {
+            const WM_QUERYENDSESSION: u32 = 0x0011;
+            const WM_ENDSESSION: u32 = 0x0016;
+            const CLOSEAPP: isize = 1;
+            let (yes, flags) = match arg.as_str() {
+                Some("shutdown") => (1, 0),
+                Some("setup") => (1, CLOSEAPP),
+                Some("cancelled") => (0, 0),
+                _ => return Err("end-session needs shutdown, setup or cancelled".into()),
+            };
+            if s.send(WM_QUERYENDSESSION, 0, flags)? == 0 {
+                return Err("the window refuses to end the session".into());
+            }
+            s.send(WM_ENDSESSION, yes, flags)?;
+            if flags == CLOSEAPP {
+                s.ends("of an installer's request")?;
+                s.again(env, case, st)?;
+            } else if yes == 1 {
+                if !s.running() {
+                    return Err("the program ended before Windows ended it".into());
+                }
+                s.kill();
+                s.again(env, case, st)?;
+            }
+        }
+        "closing" => {
+            if arg == "busy" {
+                use windows::Win32::System::Threading::{OpenThread, SuspendThread, THREAD_SUSPEND_RESUME};
+                use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+                // SAFETY: the instance's own window thread, let go again by `next-launch`.
+                unsafe {
+                    let id = GetWindowThreadProcessId(s.hwnd, None);
+                    let thread = OpenThread(THREAD_SUSPEND_RESUME, false, id).map_err(|e| e.to_string())?;
+                    SuspendThread(thread);
+                    s.held = Some(OwnedHandle::from_raw_handle(thread.0));
+                }
+            }
+            post(s.hwnd, WM_CLOSE, 0, LPARAM(0));
+        }
+        "next-launch" => {
+            let files = strings(arg, env);
+            let sets = if st["each"] == true {
+                files.into_iter().map(|f| vec![f]).collect()
+            } else {
+                vec![files]
+            };
+            let mut started: Vec<Proc> = Vec::new();
+            for set in sets {
+                let child = program(env, case).args(set).spawn();
+                started.push(
+                    child
+                        .map_err(|e| format!("could not start MediaForm: {e}"))?
+                        .into(),
+                );
+            }
+            if let Some(thread) = s.held.take() {
+                use windows::Win32::Foundation::HANDLE;
+                // Long enough for the launch to start and send its file.
+                std::thread::sleep(Duration::from_millis(500));
+                // SAFETY: the thread `closing` held up.
+                unsafe { windows::Win32::System::Threading::ResumeThread(HANDLE(thread.as_raw_handle())) };
+            }
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let found = loop {
+                let found = window_of_instance(env, s.child.id);
+                if found.is_some() || Instant::now() >= deadline {
+                    break found;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            let Some((hwnd, id)) = found else {
+                started.iter().for_each(Proc::kill);
+                return Err("no launch got a window of its own".into());
+            };
+            let next = Proc::open(id).ok_or("the new instance ended at once")?;
+            let old = std::mem::replace(&mut s.child, next);
+            s.hwnd = hwnd;
+            for p in started.iter().chain([&old]).filter(|p| p.id != id) {
+                match p.ended(5000) {
+                    Some(0) => {}
+                    Some(code) => {
+                        return Err(format!("a launch or the old window ended with exit code {code}"));
+                    }
+                    None => {
+                        p.kill();
+                        return Err("a launch or the old window did not end within 5 s".into());
+                    }
+                }
+            }
+        }
+        "files" => {
+            let dir = expand(arg.as_str().ok_or("files needs a folder")?, env);
+            let (count, min) = (st["count"].as_u64(), st["min"].as_u64());
+            let deadline = Instant::now() + Duration::from_millis(st["timeout"].as_u64().unwrap_or(0));
+            loop {
+                let files = std::fs::read_dir(&dir).into_iter().flatten().flatten();
+                let n = files.filter(|e| e.path().is_file()).count() as u64;
+                if count.is_none_or(|c| n == c) && min.is_none_or(|m| n >= m) {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!("{n} files in {dir}"));
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
         }
         "pixel" => {
             // A pixel of the composed window at a client point: `near` [r,g,b] with `tol`, or `max_luma`.
@@ -974,7 +1237,6 @@ fn step(env: &Env, case_name: &str, case: &Value, s: &mut Session, st: &Value) -
 
 /// Creation to exit of a finished child, from the process's own times.
 fn lifetime_ms(c: &Child) -> f64 {
-    use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::{FILETIME, HANDLE};
     use windows::Win32::System::Threading::GetProcessTimes;
     let (mut cr, mut ex, mut k, mut u) = (
@@ -1016,7 +1278,7 @@ fn run_case(env: &Env, file: &Path) -> (String, Result<(), String>, f64) {
     // The app keeps its logs with its settings, in the roaming folder (mf-core paths.rs).
     let error_log = env.roaming.join("logs").join("error.log");
     let error_before = std::fs::metadata(&error_log).and_then(|m| m.modified()).ok();
-    let mut s = match Session::launch(env, &case) {
+    let mut s = match Session::launch(env, &case, None) {
         Ok(s) => s,
         Err(e) => return (name, Err(e), t0.elapsed().as_secs_f64()),
     };
@@ -1179,8 +1441,7 @@ pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
 }
 
 /// GDI and USER objects of a process.
-fn gui_objects(c: &Child) -> (u32, u32) {
-    use std::os::windows::io::AsRawHandle;
+fn gui_objects(c: &Proc) -> (u32, u32) {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::Threading::{GR_GDIOBJECTS, GR_USEROBJECTS, GetGuiResources};
     let h = HANDLE(c.as_raw_handle());
@@ -1196,9 +1457,8 @@ fn gui_objects(c: &Child) -> (u32, u32) {
 /// A diagnosis of private bytes: the child's committed private memory summed per allocation, in three classes by the
 /// allocation's committed size (under 1 MB: heap segments and small blocks; 1–16 MB; 16 MB and over), as
 /// (MB, allocations) each.
-fn private_classes(c: &Child) -> [(f64, u32); 3] {
+fn private_classes(c: &Proc) -> [(f64, u32); 3] {
     use std::collections::HashMap;
-    use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::Memory::{MEM_COMMIT, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, VirtualQueryEx};
     let h = HANDLE(c.as_raw_handle());
@@ -1254,8 +1514,7 @@ fn private_classes(c: &Child) -> [(f64, u32); 3] {
     out
 }
 
-fn handle_count(c: &Child) -> u32 {
-    use std::os::windows::io::AsRawHandle;
+fn handle_count(c: &Proc) -> u32 {
     use windows::Win32::Foundation::HANDLE;
     let mut n = 0u32;
     // SAFETY: the child's handle is open while `c` lives.
@@ -1393,7 +1652,7 @@ pub fn soak(args: &[String]) -> i32 {
         println!("FAIL soak: could not write the settings: {e}");
         return 1;
     }
-    let mut s = match Session::launch(&env, &case) {
+    let mut s = match Session::launch(&env, &case, None) {
         Ok(s) => s,
         Err(e) => {
             println!("FAIL soak: {e}");

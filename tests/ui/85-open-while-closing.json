@@ -1,0 +1,13 @@
+{ "launch": { "args": ["{corpus}/perf/perf-1080p30-h264.mp4"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "video_frames_presented": { "min": 10 } }, "timeout": 8000 },
+  { "closing": true },
+  { "next-launch": ["{corpus}/video/h264.mp4"], "why": "the window that closes takes nothing in while its engine stops: the launch plays its file itself" },
+  { "wait": { "phase": "Playing", "title": "h264", "queue": 1 }, "timeout": 5000 },
+  { "sleep": 500 }, { "closing": true },
+  { "next-launch": ["{corpus}/video/h264.mkv", "{corpus}/video/h264.mov", "{corpus}/video/h264.mp4"], "each": true },
+  { "wait": { "queue": 3, "queue_items.0": "h264.mkv", "queue_items.1": "h264.mov", "queue_items.2": "h264.mp4", "phase": "Playing" }, "timeout": 6000, "why": "a selection opened at that moment is still one queue" },
+  { "drop": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, { "wait": { "phase": "Playing", "title": "perf-1080p30-h264" }, "timeout": 5000 }, { "sleep": 300 },
+  { "closing": "busy" },
+  { "next-launch": ["{corpus}/video/h264.mkv"], "why": "a file taken in just before the window closes opens in a new one" },
+  { "wait": { "phase": "Playing", "path": { "contains": "h264.mkv" }, "queue": 1 }, "timeout": 5000 }
+] }
