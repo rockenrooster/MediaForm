@@ -1016,3 +1016,46 @@ Not checked: two real monitors, with the same scale or not; the function is test
 
 Seen on the way and left alone: off-screen, a fade that begins while nothing else moves stays at its start until the next
 change, so some pictures of the tests show no menu. A page that opens while its menu still fades in is shown at once.
+
+*Speed*
+
+Every incremental picture was compared with one drawn whole, over 388 random steps on films, songs, photos and the empty
+view. They were the same but for four, in which the photo bar's fade had not run off-screen (see above).
+
+- *The seek row has a surface of its own* (case 114), as plans/02-ui.md §3.3 always said; the whole bottom bar was redrawn ten
+  times a second while something played, and handed over twice as often. Now it is the row alone, and only when a time or
+  the bar's end has moved by half a pixel. A song in a visible window took 31 to 33 ms of processor time a second before and
+  11 now, at the same load of the PC.
+- *Only what changed is drawn* (cases 113, 114, 116). Drawing is cheap; handing a surface to the compositor is not (0.1 ms against 1
+  to 3 of a flush), and every pause, message and menu redrew them all. The title bar compares what it shows with what it
+  showed; the shadings and the layers of one colour are drawn once; hovering marks the bar the control is on. A pause takes
+  1.1 to 1.4 ms (median of 24, films and songs; the worst of them 2.2 to 4.6). Single pauses took 2.5 to 3.5 with a film
+  before, 8.5 with a small cover and 88 to 148 with one of 3000 × 3000. The budget is 4. Making the bars' surfaces only as
+  high as what they show was tried too and left out: it gained a twentieth of a millisecond.
+- *Covers.* The sound view averaged the full cover and blurred it again on every redraw. The cover is now reduced once, on a
+  worker, and kept in halves from 1024 down to 128, so that it is never reduced by more than half when it is drawn; it is
+  drawn again only when it, the names or the size changed. The interface's share of the memory is under 6 MB where it was 36.
+  With a cover of 3000 × 3000 the program still has about 250 MB of private bytes (300 before): the rest is the engine's,
+  for the picture it draws once. Ctrl+C asks the engine for the full picture, which it still has.
+- *From song to song* (case 115, found while looking at the covers). With covers the view changed three times in 100 to 380 ms:
+  to the engine's old picture or a note, to its new one as large as the window, to the new cover. The view of one song
+  now stays until the next one's cover is there, and changes once, after 50 to 60 ms. For that the engine's picture is not
+  shown for songs at all, and the cover is asked for when the render thread has taken a *new picture* of the new file
+  (`mpv_render_context_get_info`): a redraw of the old one had counted as the new song's first frame, which could have
+  given it the wrong cover. 500 quick changes: none wrong, none missing.
+- *A song that starts while its picture is not shown* no longer waits. The engine waits 200 ms for every frame to be shown, and
+  the sound waits with the first; hidden frames were consumed and never reported. In a minimised window the next song now
+  sounds after 22 to 54 ms, where it took 220 to 300. After a file's first second the wait is kept: it leaves out most
+  frames of a film that nobody sees (reporting them all doubled the processor time of a minimised film).
+- *Natural order* (a unit test compares 490,000 pairs with the comparison before) no longer makes a copy of every part of every
+  name for each comparison: 6,000 paths take 16.5 ms where they took 272, 20,000 take 75 instead of 1,073. A dropped
+  selection is sorted while the window waits.
+- *Settings rows* are made only while Settings shows; one of them reads the registry, and they were made on every layout.
+- *Slow starts leave a trace.* 25 of 442 starts in the owner's log took a quarter to half a second longer in "load", always
+  after a pause of an hour or more, and the log does not say where. Reading the engine's file ahead was tried and measured
+  no gain. A start with a file whose first frame comes after more than 500 ms now writes the times of its steps.
+- *The mini player shows music* (case 113): the cover on its blurred backdrop, or the note with the title and the artist; it was
+  an empty dark box, against plans/02-ui.md §9. Title and artist show with the controls too.
+- *Tests.* The two cases that play for 60 seconds and count dropped frames run beside each other, which is harder on them than
+  one after the other; one that fails there runs again by itself, and that verdict counts. `gate.ps1` uses ten jobs. The
+  dump has the times of the last 64 flushes: on a busy PC one worst value says little.

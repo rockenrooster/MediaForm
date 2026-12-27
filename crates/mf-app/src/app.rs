@@ -98,6 +98,8 @@ struct Layers {
     top: Layer,
     bottom_scrim: Layer,
     bottom: Layer,
+    /// The seek row, the one part of the bars that changes while something plays.
+    seek: Layer,
     mini: Layer,
     center: Layer,
     toast: Layer,
@@ -160,7 +162,8 @@ impl Cmd {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reply {
-    Cover,
+    /// The cover of the file of this number (`PlayerState::file_serial`).
+    Cover(u64),
     /// The frame for `Cmd::CopyPicture`, of a film that shows turned by so many degrees (`photos::turned`).
     Copy(i64),
     /// The engine has read the queue's list file of this number; whether a folder plays now (`Player::open_folder`).
@@ -190,6 +193,21 @@ enum Answer {
     Photos(u64, Vec<String>),
     /// A picture for the clipboard (`platform::dib`), or that it could not be made.
     Copied(Option<Vec<u8>>),
+    /// The cover of the file of this number, reduced to what can show of it, or that there is none to be had.
+    Cover(u64, Option<views::Cover>),
+}
+
+/// What the sound view's pictures were drawn from. They are drawn again only when one of these changed: scaling and
+/// blurring a cover takes longer than everything else the interface draws.
+#[derive(Clone, PartialEq)]
+struct ArtLook {
+    /// The file whose cover it is.
+    cover: Option<u64>,
+    mini: bool,
+    dpi: u32,
+    contrast: Option<crate::gfx::Contrast>,
+    size: (u32, u32),
+    texts: [String; 3],
 }
 
 /// An open that waits its turn (`App::next_open`).
@@ -201,6 +219,9 @@ struct Waiting {
 }
 
 const TICKS_PER_MS: u64 = 10_000;
+
+/// A start with a file whose first frame comes later than this leaves the times of its steps in the log.
+const SLOW_START_MS: f64 = 500.0;
 
 /// Whether a launch goes on with the set being gathered (times in FILETIME ticks): it started within 1.5 s of the set's
 /// first launch, or within a second of its last. The second rule is for a busy PC, where each launch of a selection was
@@ -226,7 +247,7 @@ fn play(player: &mut Player, open: &Opening, mode: OpenMode, list: &std::path::P
 }
 
 /// The picture of the engine's `screenshot-raw` (a map with `w`, `h`, `stride` and `data`), its rows packed and opaque.
-fn raw_picture(value: &Node) -> Option<views::Cover> {
+fn raw_picture(value: &Node) -> Option<(u32, u32, Vec<u8>)> {
     let Node::Map(entries) = value else { return None };
     let get = |k: &str| entries.iter().find(|(n, _)| n == k).map(|(_, v)| v);
     let num = |k: &str| match get(k) {
@@ -247,11 +268,7 @@ fn raw_picture(value: &Node) -> Option<views::Cover> {
     for a in bgra.iter_mut().skip(3).step_by(4) {
         *a = 255;
     }
-    Some(views::Cover {
-        w: w as u32,
-        h: h as u32,
-        bgra,
-    })
+    Some((w as u32, h as u32, bgra))
 }
 
 pub struct App {
@@ -327,10 +344,29 @@ pub struct App {
     /// The drill asked for "check, then install if newer" (`msg::DEV_UPDATE_NOW`, development instances).
     update_auto_install: bool,
     mini_hover: bool,
+    /// The cover, and the file it is of (`PlayerState::file_serial`).
     cover: Option<views::Cover>,
+    cover_file: u64,
+    /// The engine has this file's picture (`VideoEvent::Picture`); its cover was asked for (`ask_cover`), and could not be
+    /// had.
+    picture_in: bool,
+    /// How many pictures the engine had given when the file before still played.
+    picture_base: u64,
     cover_asked: bool,
-    /// This file's first frame was presented (`ask_cover`).
-    first_frame: bool,
+    cover_failed: bool,
+    art_look: Option<ArtLook>,
+    /// How often they were drawn, for the dump.
+    art_draws: u32,
+    /// The same for the title bar (`views::top_look`), and for the layers of one colour and the bars' shadings: whether
+    /// there is media, and high contrast.
+    top_look: u64,
+    /// The title bar may have changed: its look tells.
+    top_maybe: bool,
+    plain_look: Option<(bool, Option<crate::gfx::Contrast>)>,
+    /// The position as it was drawn last (`show_position`).
+    position_look: views::PositionLook,
+    /// How often the engine's picture came to show, for the dump.
+    engine_picture_shows: u32,
     pending_replies: Vec<(u64, Reply)>,
     /// The position timer's interval in ms, 0 while stopped.
     position_timer: u32,
@@ -375,6 +411,8 @@ pub struct App {
     video_resume: Option<(crate::updates::Continue, Option<usize>)>,
     flush_count: u64,
     flush_worst_ms: f64,
+    /// How long the last flushes took, for the dump (development instances): one worst value says little on a busy PC.
+    flush_recent: VecDeque<f64>,
     /// Seconds after start of the worst flush counted (development dump).
     flush_worst_at: f64,
     input_worst_ms: f64,
@@ -595,21 +633,28 @@ impl App {
         self.photo.is_some() || (self.has_media() && self.state.kind != MediaKind::Audio)
     }
 
-    /// The engine's own picture is what shows: a file with a picture is open, or sound with album art whose cover has
-    /// not been taken yet (the cover is taken from that first picture). Not for sound without a picture: the surface
-    /// would still hold the last file's frame.
+    /// The engine's own picture is what shows: a file with a picture is open, or sound whose cover could not be taken from
+    /// the engine. Not for other sound: the surface would still hold the last file's frame.
     fn engine_picture(&self) -> bool {
         self.photo.is_none()
             && self.has_media()
             && self.cover.is_none()
-            && (self.state.kind != MediaKind::Audio || self.state.albumart)
+            && (self.state.kind != MediaKind::Audio || (self.state.albumart && self.cover_failed))
+    }
+
+    /// The cover is still that of the song before: it stays, as its view does, until the next one's is there, so that the
+    /// view changes once from song to song. It was three times: to the engine's old picture or a note, to its new one, and
+    /// to the new cover.
+    fn cover_is_old(&self) -> bool {
+        self.cover.is_some() && self.cover_file != self.state.file_serial
     }
 
     /// The engine draws only while its picture can be seen: the window is not minimised and `engine_picture`. Kept in
     /// step on every layout, not only on a resize: a window that was empty (or showed sound) when it was last sized
     /// must draw the video it opens next.
-    fn sync_video_hidden(&self) {
-        self.video.set_hidden(self.minimized || !self.engine_picture());
+    fn sync_video_hidden(&mut self) {
+        let hidden = self.minimized || !self.engine_picture();
+        self.engine_picture_shows += u32::from(self.video.set_hidden(hidden) && !hidden);
     }
 
     /// The video device is back after a driver restart (plans/01-engine.md §5.3): the file that showed a picture
@@ -688,11 +733,20 @@ impl App {
         // Made when the audio view shows (`flush`); nothing while hidden (B11).
         self.layers.art.set_size_lazy(w, h);
         self.layers.art.set_offset(art.left, art.top);
-        self.layers.art.dirty = true;
     }
 
     fn relayout(&mut self) {
-        self.settings_rows = self.build_settings_rows();
+        // Only while they show: one of them asks the registry.
+        let settings = self
+            .ix
+            .sheet
+            .as_ref()
+            .is_some_and(|s| s.kind == SheetKind::Settings);
+        self.settings_rows = if settings {
+            self.build_settings_rows()
+        } else {
+            Vec::new()
+        };
         self.refresh_banner();
         self.place_art();
         if let Some(mut f) = self.ix.flyout.take() {
@@ -769,6 +823,15 @@ impl App {
         let bh = (self.px(views::BOTTOM_SCRIM) as u32).min(h);
         let _ = self.layers.bottom.set_size(&self.gfx, w, bh);
         self.layers.bottom.set_offset(0.0, (h - bh) as f32);
+        let strip = {
+            let c = ctx!(self);
+            views::seek_strip(&c)
+        };
+        let _ = self
+            .layers
+            .seek
+            .set_size(&self.gfx, w, (strip.bottom - strip.top) as u32);
+        self.layers.seek.set_offset(0.0, strip.top);
         // The scrims: SCRIM_W wide, stretched to the window's width (they only change from top to bottom).
         let _ = self.layers.top_scrim.set_size(&self.gfx, SCRIM_W, top_h);
         let _ = self.layers.bottom_scrim.set_size(&self.gfx, SCRIM_W, bh);
@@ -944,6 +1007,12 @@ impl App {
         self.flush_inner();
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.flush_count += 1;
+        if self.paths.dev.is_some() {
+            self.flush_recent.push_back(ms);
+            if self.flush_recent.len() > 64 {
+                self.flush_recent.pop_front();
+            }
+        }
         // B10 is about the interface in use: start-up's first draws (surfaces made, fonts loaded) are B1 and B2's.
         if self.interactive() && ms > self.flush_worst_ms {
             self.flush_worst_ms = ms;
@@ -976,6 +1045,14 @@ impl App {
             let c = ctx!(self);
             views::end_card(&c)
         };
+        let center_on = (self.ix.center.is_some() || spinner_up) && picture;
+        let art_bg_on = has_media && !photo && self.cover.is_some();
+        // Without a cover the mini player's note and its text give way to the controls.
+        let mini_controls = mini && (self.mini_hover || self.focus_shown().is_some());
+        let art_on = has_media
+            && !photo
+            && self.state.kind == MediaKind::Audio
+            && (self.cover.is_some() || !(self.state.albumart || mini_controls));
         let attach = [
             (
                 self.layers.bg.visual.clone(),
@@ -992,30 +1069,14 @@ impl App {
                 self.swapchain_attached && self.engine_picture(),
                 Z_VIDEO,
             ),
-            (
-                self.layers.art_bg.visual.clone(),
-                has_media && !photo && self.cover.is_some() && !mini,
-                Z_ART_BG,
-            ),
-            (
-                self.layers.art.visual.clone(),
-                has_media
-                    && !photo
-                    && self.state.kind == MediaKind::Audio
-                    && !mini
-                    && (self.cover.is_some() || !self.state.albumart),
-                Z_ART,
-            ),
+            (self.layers.art_bg.visual.clone(), art_bg_on, Z_ART_BG),
+            (self.layers.art.visual.clone(), art_on, Z_ART),
             (self.layers.end_dim.visual.clone(), end.is_some(), Z_END_DIM),
             (self.layers.end.visual.clone(), end.is_some(), Z_END),
             (self.layers.empty.visual.clone(), !has_media && !mini, Z_EMPTY),
             (self.layers.chrome.clone(), chrome_on, Z_CHROME),
             (self.layers.mini.visual.clone(), mini, Z_MINI),
-            (
-                self.layers.center.visual.clone(),
-                (self.ix.center.is_some() || spinner_up) && picture,
-                Z_CENTER,
-            ),
+            (self.layers.center.visual.clone(), center_on, Z_CENTER),
             (self.layers.toast.visual.clone(), self.ix.toast.is_some(), Z_TOAST),
             (self.layers.sheet.visual.clone(), self.ix.sheet.is_some(), Z_SHEET),
             (
@@ -1044,12 +1105,6 @@ impl App {
         }
         // The large, often hidden layers hold a surface only while they show (budget B11, DEC-033). They have no
         // exit animation, so they are detached at once and their surfaces can go with them.
-        let art_bg_on = has_media && !photo && self.cover.is_some() && !mini;
-        let art_on = has_media
-            && !photo
-            && self.state.kind == MediaKind::Audio
-            && !mini
-            && (self.cover.is_some() || !self.state.albumart);
         let empty_on = !has_media && !mini;
         if empty_on {
             // The empty view's surface covers its content column only.
@@ -1073,19 +1128,22 @@ impl App {
         }
 
         let all = std::mem::take(&mut self.dirty_all);
-        if all || self.layers.bg.dirty {
+        // Whatever else a layout changes, these stay as they are.
+        let look = (has_media, crate::gfx::contrast());
+        let plain = self.plain_look.replace(look) != Some(look);
+        if plain || self.layers.bg.dirty {
             let _ = self
                 .layers
                 .bg
                 .draw(|p| p.fill(rect(0.0, 0.0, 8.0, 8.0), Color::black(1.0)));
         }
-        if all || self.layers.drop.dirty {
+        if plain || self.layers.drop.dirty {
             let _ = self
                 .layers
                 .drop
                 .draw(|p| p.fill(rect(0.0, 0.0, 8.0, 8.0), Color::black(0.55)));
         }
-        if all || self.layers.end_dim.dirty {
+        if plain || self.layers.end_dim.dirty {
             // White under the card's text stays at or below #737373 (contrast 4.7:1).
             let _ = self
                 .layers
@@ -1117,24 +1175,38 @@ impl App {
                 });
             }
         }
-        if self.cover.is_some() && (all || self.layers.art_bg.dirty) {
-            let (bw, bh) = (self.layers.art_bg.w as f32, self.layers.art_bg.h as f32);
-            let _ = self
-                .layers
-                .art_bg
-                .draw(|p| views::draw_art_backdrop(p, &c, bw, bh));
+        if art_bg_on || art_on {
+            let md = &self.state.metadata;
+            let before = self.art_look.as_ref().filter(|_| self.cover_is_old());
+            let look = ArtLook {
+                cover: self.cover.as_ref().map(|_| self.cover_file),
+                mini,
+                dpi: self.m.dpi,
+                contrast: crate::gfx::contrast(),
+                size: self.size,
+                // The names change with the cover.
+                texts: before.map_or_else(
+                    || [self.title.clone(), md.artist.clone(), md.album.clone()],
+                    |b| b.texts.clone(),
+                ),
+            };
+            let new = self.art_look.as_ref() != Some(&look);
+            self.art_draws += u32::from(new);
+            if art_bg_on && (new || self.layers.art_bg.dirty) {
+                let (bw, bh) = (self.layers.art_bg.w as f32, self.layers.art_bg.h as f32);
+                let _ = self
+                    .layers
+                    .art_bg
+                    .draw(|p| views::draw_art_backdrop(p, &c, bw, bh));
+            }
+            if art_on && (new || self.layers.art.dirty) {
+                let l = views::art_layout(&c);
+                let _ = self.layers.art.draw(|p| views::draw_art(p, &c, &l));
+            }
+            self.art_look = Some(look);
         }
-        if has_media && !photo && self.state.kind == MediaKind::Audio && (all || self.layers.art.dirty) {
-            let l = views::art_layout(&c);
-            let _ = self.layers.art.draw(|p| views::draw_art(p, &c, &l));
-        }
-        // The scrims are a few pixels wide, so redrawing them with the bars costs nothing.
-        let scrims = all
-            || self.layers.top.dirty
-            || self.layers.bottom.dirty
-            || self.layers.top_scrim.dirty
-            || self.layers.bottom_scrim.dirty;
-        if chrome_on && scrims {
+        // Also while the bars are hidden: they are ready when those come back.
+        if plain || self.layers.top_scrim.dirty || self.layers.bottom_scrim.dirty {
             let (sw, th, bh) = (
                 SCRIM_W as f32,
                 self.layers.top_scrim.h as f32,
@@ -1149,8 +1221,14 @@ impl App {
                 .bottom_scrim
                 .draw(|p| views::draw_bottom_scrim(p, &c, sw, bh));
         }
-        if chrome_on && (all || self.layers.top.dirty) {
-            let _ = self.layers.top.draw(|p| views::draw_top(p, &c));
+        self.top_maybe |= all;
+        if chrome_on && (self.top_maybe || self.layers.top.dirty) {
+            self.top_maybe = false;
+            let look = views::top_look(&c);
+            if self.layers.top.dirty || look != self.top_look {
+                self.top_look = look;
+                let _ = self.layers.top.draw(|p| views::draw_top(p, &c));
+            }
         }
         if chrome_on && (all || self.layers.bottom.dirty) {
             let oy = c.h - self.layers.bottom.h as f32;
@@ -1162,6 +1240,15 @@ impl App {
             } else {
                 let _ = self.layers.bottom.draw(|p| views::draw_bottom(p, &c, oy));
             }
+        }
+        if chrome_on && (all || self.layers.seek.dirty) {
+            let oy = views::seek_strip(&c).top;
+            let shows = has_media && !photo;
+            let _ = self.layers.seek.draw(|p| {
+                if shows {
+                    views::draw_seek_row(p, &c, oy);
+                }
+            });
         }
         if !has_media && !mini && (all || self.layers.empty.dirty) {
             let ox = self.layers.empty.offset().0;
@@ -1179,10 +1266,11 @@ impl App {
         }
         if mini && (all || self.layers.mini.dirty) {
             // The keyboard's focus shows the controls as the pointer does.
-            let hovered = self.mini_hover || self.focus_shown().is_some();
-            let _ = self.layers.mini.draw(|p| views::draw_mini(p, &c, hovered));
+            let _ = self.layers.mini.draw(|p| views::draw_mini(p, &c, mini_controls));
         }
-        if all || self.layers.center.dirty {
+        // Drawn when it shows; until then it stays to be drawn.
+        self.layers.center.dirty |= all;
+        if center_on && self.layers.center.dirty {
             let size = self.layers.center.w as f32;
             let phase = self.spinner_phase;
             let _ = self
@@ -1305,13 +1393,55 @@ impl App {
 
     fn mark_bottom(&mut self) {
         self.layers.bottom.dirty = true;
+        self.layers.seek.dirty = true;
         self.layers.mini.dirty = true;
     }
 
+    /// What shows a control is drawn again: its hover, press or focus changed.
+    fn mark_control(&mut self, id: Id) {
+        let Some(layer) = self.controls.iter().find(|c| c.id == id).map(|c| c.layer) else {
+            return;
+        };
+        let l = &mut self.layers;
+        let layer = match layer {
+            LayerId::Bottom if matches!(id, Id::Seek | Id::TimeRight) => &mut l.seek,
+            LayerId::Bottom => &mut l.bottom,
+            LayerId::Top => &mut l.top,
+            LayerId::Empty => &mut l.empty,
+            LayerId::Toast => &mut l.toast,
+            LayerId::Flyout => &mut l.flyout,
+            LayerId::Sheet => &mut l.sheet,
+            LayerId::Mini => &mut l.mini,
+            LayerId::End => &mut l.end,
+        };
+        layer.dirty = true;
+    }
+
+    /// The position moved on: the seek row, or the mini player's line, is drawn again once that can be seen. Whether it
+    /// was.
+    fn show_position(&mut self) -> bool {
+        let mini = self.mode == Mode::Mini;
+        if !mini && !self.ix.bars_visible {
+            return false;
+        }
+        let look = views::position_look(&ctx!(self));
+        if self.position_look == look {
+            return false;
+        }
+        self.position_look = look;
+        if mini {
+            self.layers.mini.dirty = true;
+        } else {
+            self.layers.seek.dirty = true;
+        }
+        true
+    }
+
     fn mark_ui(&mut self) {
+        self.top_maybe = true;
         for l in [
-            &mut self.layers.top,
             &mut self.layers.bottom,
+            &mut self.layers.seek,
             &mut self.layers.end,
             &mut self.layers.empty,
             &mut self.layers.flyout,
@@ -1418,6 +1548,10 @@ impl App {
             // The bars also move 8 on their axis (plans/02-ui.md §3.4).
             let d = self.px(8.0);
             let base = self.size.1.saturating_sub(self.layers.bottom.h) as f32;
+            let strip = {
+                let c = ctx!(self);
+                views::seek_strip(&c).top
+            };
             let ms = if reduced {
                 0
             } else if show {
@@ -1426,28 +1560,23 @@ impl App {
                 tokens::BARS_OUT
             };
             // Each bar and its scrim move together.
-            for (v, top_bar) in [
-                (self.layers.top.visual.clone(), true),
-                (self.layers.top_scrim.visual.clone(), true),
-                (self.layers.bottom.visual.clone(), false),
-                (self.layers.bottom_scrim.visual.clone(), false),
+            for (layer, at, away) in [
+                (&mut self.layers.top, 0.0, -d),
+                (&mut self.layers.top_scrim, 0.0, -d),
+                (&mut self.layers.bottom, base, base + d),
+                (&mut self.layers.bottom_scrim, base, base + d),
+                (&mut self.layers.seek, strip, strip + d),
             ] {
-                match (show, top_bar) {
-                    (true, true) => self.gfx.slide(&v, false, -d, 0.0, ms),
-                    (true, false) => self.gfx.slide(&v, false, base + d, base, ms),
-                    (false, true) => self.gfx.slide(&v, false, 0.0, -d, ms),
-                    (false, false) => self.gfx.slide(&v, false, base, base + d, ms),
-                }
+                let (from, to) = if show { (away, at) } else { (at, away) };
+                self.gfx.slide(&layer.visual, false, from, to, ms);
+                layer.forget_offset();
             }
-            self.layers.top.forget_offset();
-            self.layers.bottom.forget_offset();
-            self.layers.top_scrim.forget_offset();
-            self.layers.bottom_scrim.forget_offset();
             if show {
                 self.gfx
                     .fade(&chrome, 0.0, 1.0, if reduced { 0 } else { tokens::BARS_IN });
-                self.layers.top.dirty = true;
+                self.top_maybe = true;
                 self.layers.bottom.dirty = true;
+                self.layers.seek.dirty = true;
             } else {
                 self.gfx
                     .fade(&chrome, 1.0, 0.0, if reduced { 0 } else { tokens::BARS_OUT });
@@ -1635,29 +1764,29 @@ impl App {
         self.flush();
     }
 
-    /// Sound with a cover: takes the picture once, and the view is drawn without the engine (M5.3). The engine has drawn
-    /// it once its first frame was presented; that this file is sound, and the picture its cover, is told separately and
-    /// may come after it.
+    /// Sound with a cover: takes the picture once, and the view is drawn without the engine (M5.3). Once the engine has it:
+    /// before that it would refuse, or give the picture of the file before.
     fn ask_cover(&mut self) {
-        let cover = self.state.kind == MediaKind::Audio && self.state.albumart;
-        if !cover || !self.first_frame || self.cover_asked {
+        if !self.picture_in || !self.state.has_cover() || self.cover_asked {
             return;
         }
         if let Some(p) = self.player.as_mut() {
             self.cover_asked = true;
             let id = p.command(&["screenshot-raw", "video", "bgra"]);
-            self.pending_replies.push((id, Reply::Cover));
+            self.pending_replies
+                .push((id, Reply::Cover(self.state.file_serial)));
         }
     }
 
-    fn drain_engine(&mut self) {
+    /// Takes the engine's news in. Returns whether there may be something to draw.
+    fn drain_engine(&mut self) -> bool {
         self.wake_posted.store(false, Ordering::SeqCst);
         let Some(player) = self.player.as_mut() else {
-            return;
+            return true;
         };
         let events = player.drain();
         if events.is_empty() {
-            return;
+            return true;
         }
         if events.len() >= mf_core::player::DRAIN_MAX && !self.wake_posted.swap(true, Ordering::SeqCst) {
             // More are waiting, and the engine's wake-up comes only with a new event: drain again after the messages
@@ -1679,7 +1808,12 @@ impl App {
         }
         let mut relayout = false;
         let mut changed = false;
-        let mut heard_position = false;
+        let (mut heard_position, mut changed_position) = (false, false);
+        // While something plays the engine answers ten times a second where it is, and nothing else happens.
+        let only_position = effects
+            .iter()
+            .all(|e| matches!(e, Effect::PropertyReply { name, .. } if name == "time-pos"));
+        let bars = self.ix.bars_visible;
         // The engine's log lines go to the file in one write, not one each.
         let mut log_lines = Vec::new();
         for fx in effects {
@@ -1689,10 +1823,15 @@ impl App {
                     self.place_written = None;
                     self.subtitles_next.clear();
                     self.drop_thumbs();
-                    // The layout below shows the engine's picture again if this file has one.
-                    self.cover = None;
+                    if self.cover.is_some() {
+                        // SAFETY: a one-shot timer on our own window. A file that takes long to open does not keep it.
+                        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_OLD_COVER, 800, None) };
+                    }
+                    // The next song's picture is often there before the news of the song. (Only a song before it gives no
+                    // more pictures of its own by then.)
+                    self.picture_in = self.cover.is_some() && self.video.pictures() > self.picture_base;
                     self.cover_asked = false;
-                    self.first_frame = false;
+                    self.cover_failed = false;
                     self.video.expect_first_frame();
                     self.failed = None;
                     self.set_spinner(true);
@@ -1749,6 +1888,11 @@ impl App {
                         self.asked = None;
                     }
                     self.set_spinner(false);
+                    if !self.picture_in {
+                        // After a film, its picture can have come before this window knew of the new file, unreported.
+                        // SAFETY: a one-shot timer on our own window.
+                        unsafe { SetTimer(Some(self.hwnd), msg::TIMER_COVER, 80, None) };
+                    }
                     // The position is polled only while playing; after a seek it is asked for once.
                     if let Some(p) = self.player.as_mut() {
                         p.request_position();
@@ -1819,6 +1963,10 @@ impl App {
                         Some(Reply::Copy(_)) => self.toast("The picture could not be copied"),
                         Some(Reply::List(n, _)) => self.list_read(n, false),
                         Some(Reply::Subtitles(file)) => self.next_subtitles(file),
+                        Some(Reply::Cover(file)) if file == self.state.file_serial => {
+                            self.cover_failed = true;
+                            relayout = true;
+                        }
                         _ => {}
                     }
                 }
@@ -1842,7 +1990,7 @@ impl App {
                                 }
                             }
                             // Answered as a command result, never as a property.
-                            Reply::Cover
+                            Reply::Cover(_)
                             | Reply::Screenshot(_)
                             | Reply::Copy(_)
                             | Reply::List(..)
@@ -1865,17 +2013,17 @@ impl App {
                         }
                     }
                     if name == "time-pos" {
-                        self.mark_bottom();
+                        changed_position |= self.show_position();
                         heard_position = true;
                     }
                 }
                 Effect::CommandResult { reply, value } => {
                     let i = self.pending_replies.iter().position(|(id, _)| *id == reply);
                     match i.map(|i| self.pending_replies.remove(i).1) {
-                        Some(Reply::Cover) => {
-                            self.take_cover(&value);
-                            relayout = true;
-                        }
+                        // Reduced beside the window: a cover can have 36 MB.
+                        Some(Reply::Cover(file)) => self.ask(move || {
+                            Some(Answer::Cover(file, raw_picture(&value).map(views::Cover::new)))
+                        }),
                         Some(Reply::Screenshot(turn)) => {
                             // The engine saves the frame as it is stored.
                             if let (true, Some(file)) = (turn != 0, value.get_str("filename")) {
@@ -1890,8 +2038,8 @@ impl App {
                             self.toast("Screenshot saved to Pictures\\MediaForm");
                         }
                         Some(Reply::Copy(turn)) => self.copy_picture(move || {
-                            let p = raw_picture(&value)?;
-                            Some(crate::photos::turned(p.bgra, p.w, p.h, turn))
+                            let (w, h, bgra) = raw_picture(&value)?;
+                            Some(crate::photos::turned(bgra, w, h, turn))
                         }),
                         Some(Reply::List(n, plays)) => self.list_read(n, plays),
                         Some(Reply::Subtitles(file)) => self.next_subtitles(file),
@@ -1944,6 +2092,17 @@ impl App {
             self.ensure_renderer();
         }
         self.ask_cover();
+        // The song before had a cover, and this file has none (once its own tracks are known), or nothing plays any more.
+        let st = &self.state;
+        let told = st.started && st.tracks.iter().any(|t| t.selected);
+        if self.cover_is_old() && (told && !st.has_cover() || matches!(st.phase, Phase::Idle | Phase::Failed))
+        {
+            self.cover = None;
+            relayout = true;
+        }
+        if self.state.started {
+            self.picture_base = self.video.pictures();
+        }
         self.join_subtitles();
         let paused = self.state.paused && !before.1;
         if paused || heard_position {
@@ -1971,6 +2130,7 @@ impl App {
         self.sync_shell();
         self.update_bars();
         self.sync_position_timer();
+        !only_position || changed_position || relayout || self.ix.bars_visible != bars
     }
 
     fn video_events(&mut self) {
@@ -1992,9 +2152,13 @@ impl App {
                         if warp { " (WARP)" } else { "" }
                     ));
                 }
-                VideoEvent::FirstFrame { at } => {
-                    self.first_frame = true;
+                VideoEvent::Picture => {
+                    self.picture_in = true;
+                    // Again, if it was asked for without this news: that may have been the picture before.
+                    self.cover_asked = false;
                     self.ask_cover();
+                }
+                VideoEvent::FirstFrame { at } => {
                     if let Some(t) = self.handover_at.take() {
                         if self.paths.dev.is_some() {
                             dev::timing_line(
@@ -2017,9 +2181,17 @@ impl App {
                                 }
                             });
                         }
+                        let (since, cpu, private_kb, ws_kb) = dev::process_now();
+                        let at_ms = since - at.elapsed().as_secs_f64() * 1000.0;
+                        // One start in twenty took a quarter to half a second more in the owner's log, which did not say
+                        // where (DEC-069).
+                        if at_ms > SLOW_START_MS {
+                            mf_core::log::info(&format!(
+                                "slow start: the first frame came after {at_ms:.0} ms [{}]",
+                                dev::marks_text()
+                            ));
+                        }
                         if self.paths.dev.is_some() {
-                            let (since, cpu, private_kb, ws_kb) = dev::process_now();
-                            let at_ms = since - at.elapsed().as_secs_f64() * 1000.0;
                             let after = self
                                 .loadfile_at
                                 .map(|t| (at - t).as_secs_f64() * 1000.0)
@@ -2298,14 +2470,12 @@ impl App {
                         let p = crate::photos::decode_whole(&path);
                         Some(Answer::Copied(p.map(|p| crate::platform::dib(p.w, p.h, &p.bgra))))
                     });
-                } else if self.picture_shown() {
+                } else if self.picture_shown() || (self.has_media() && self.cover.is_some()) {
+                    // A cover too: the engine still has it in its full size.
                     if let Some(p) = self.player.as_mut() {
                         let id = p.command(&["screenshot-raw", "video", "bgra"]);
                         self.pending_replies.push((id, Reply::Copy(self.state.rotate)));
                     }
-                } else if let Some(c) = self.cover.as_ref().filter(|_| self.has_media()) {
-                    let c = (c.w, c.h, c.bgra.clone());
-                    self.copy_picture(move || Some(c));
                 }
             }
             Cmd::Retry => {
@@ -3640,6 +3810,15 @@ impl App {
                     self.compute_title();
                     self.relayout();
                 }
+                Answer::Cover(file, cover) => {
+                    // Not when its file has gone meanwhile, or a photo shows in its place.
+                    if file == self.state.file_serial && self.photo.is_none() {
+                        self.cover_failed = cover.is_none();
+                        self.cover = cover;
+                        self.cover_file = file;
+                        self.relayout();
+                    }
+                }
                 Answer::Copied(picture) => {
                     let done = picture.is_some_and(|dib| {
                         // Off-screen test instances leave the owner's clipboard alone, as they do the recent files.
@@ -4038,7 +4217,7 @@ impl App {
         self.compute_title();
         let c = ctx!(self);
         self.controls = views::layout(&c);
-        self.layers.top.dirty = true;
+        self.top_maybe = true;
         self.layers.bottom.dirty = true;
         // Steps do not bring the bars back, but a photo that cannot be shown keeps them.
         self.update_bars();
@@ -4406,8 +4585,10 @@ impl App {
 
     fn set_hover(&mut self, id: Option<Id>) {
         if id != self.ix.hover {
-            self.ix.hover = id;
-            self.mark_ui();
+            let before = std::mem::replace(&mut self.ix.hover, id);
+            for id in [before, id].into_iter().flatten() {
+                self.mark_control(id);
+            }
             if self.ix.tooltip.as_ref().map(|t| Some(t.0) != id).unwrap_or(false) {
                 self.ix.tooltip = None;
             }
@@ -4560,15 +4741,6 @@ impl App {
         self.layers.tooltip.dirty = true;
         self.mark_bottom();
         self.request_thumb(t);
-    }
-
-    /// Keeps the cover the engine returned (a map with `w`, `h`, `stride` and `data`) and hides the engine's picture.
-    fn take_cover(&mut self, value: &Node) {
-        let Some(cover) = raw_picture(value) else { return };
-        self.cover = Some(cover);
-        self.video.set_hidden(true);
-        self.layers.art_bg.dirty = true;
-        self.layers.art.dirty = true;
     }
 
     /// Asks the thumbnail worker for `t` (plans/02-ui.md §10): local, seekable video only, not in the mini player.
@@ -5630,7 +5802,10 @@ impl App {
             }
             WM_TIMER => {
                 self.on_timer(wp.0);
-                self.flush();
+                // Asking for the position shows nothing yet.
+                if wp.0 != msg::TIMER_POSITION {
+                    self.flush();
+                }
                 Some(LRESULT(0))
             }
             WM_ACTIVATE => {
@@ -5646,8 +5821,9 @@ impl App {
                 Some(LRESULT(0))
             }
             msg::ENGINE_WAKE => {
-                self.drain_engine();
-                self.flush();
+                if self.drain_engine() {
+                    self.flush();
+                }
                 Some(LRESULT(0))
             }
             msg::VIDEO => {
@@ -5664,6 +5840,8 @@ impl App {
                 // High contrast, colours or animation settings may have changed: redraw everything.
                 crate::gfx::set_contrast(read_contrast(self.paths.dev.is_some()));
                 self.dirty_all = true;
+                self.layers.top.dirty = true;
+                (self.plain_look, self.art_look) = (None, None);
                 self.flush();
                 None
             }
@@ -5925,6 +6103,20 @@ impl App {
                 self.show_photo();
             }
             msg::TIMER_SLIDESHOW => self.slideshow_tick(),
+            msg::TIMER_COVER => {
+                // SAFETY: stopping our own one-shot timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_COVER) };
+                self.picture_in = true;
+                self.ask_cover();
+            }
+            msg::TIMER_OLD_COVER => {
+                // SAFETY: stopping our own one-shot timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_OLD_COVER) };
+                if self.cover_is_old() {
+                    self.cover = None;
+                    self.relayout();
+                }
+            }
             msg::TIMER_FIT_MINI => {
                 // SAFETY: stopping our own one-shot timer.
                 let _ = unsafe { KillTimer(Some(self.hwnd), msg::TIMER_FIT_MINI) };
@@ -6130,6 +6322,7 @@ impl App {
             &l.empty,
             &l.top,
             &l.bottom,
+            &l.seek,
             &l.mini,
             &l.center,
             &l.toast,
@@ -6274,11 +6467,14 @@ impl App {
             "thumbs_active": self.thumbs.is_some(),
             "flush_count": self.flush_count,
             "flush_worst_ms": self.flush_worst_ms,
+            "flush_recent_ms": self.flush_recent,
             "flush_worst_at": self.flush_worst_at,
             "input_worst_ms": self.input_worst_ms,
             "surface_bytes": self.surface_bytes(),
-            "cover": self.cover.as_ref().map(|c| [c.w, c.h]),
+            "cover": self.cover.as_ref().filter(|_| !self.cover_is_old()).map(|c| [c.full.0, c.full.1]),
+            "engine_picture_shows": self.engine_picture_shows,
             "cover_drawn": cover_drawn,
+            "art_draws": self.art_draws,
             "high_contrast": crate::gfx::contrast().is_some(),
             "private_kb": dev::process_now().2,
             "thumb_time": self.thumb_img.as_ref().map(|t| t.time),
@@ -6631,6 +6827,7 @@ pub fn run(args: Args) -> i32 {
             top: Layer::new(&gfx)?,
             bottom_scrim: Layer::new(&gfx)?,
             bottom: Layer::new(&gfx)?,
+            seek: Layer::new(&gfx)?,
             mini: Layer::new(&gfx)?,
             center: Layer::new(&gfx)?,
             toast: Layer::new(&gfx)?,
@@ -6651,6 +6848,9 @@ pub fn run(args: Args) -> i32 {
         let _ = layers
             .chrome
             .AddVisual(&layers.bottom.visual, true, &layers.top.visual);
+        let _ = layers
+            .chrome
+            .AddVisual(&layers.seek.visual, true, &layers.bottom.visual);
         // Each scrim directly behind its bar.
         let _ = layers
             .chrome
@@ -6719,8 +6919,18 @@ pub fn run(args: Args) -> i32 {
         update_auto_install: false,
         mini_hover: false,
         cover: None,
+        cover_file: 0,
+        picture_in: false,
+        picture_base: 0,
         cover_asked: false,
-        first_frame: false,
+        cover_failed: false,
+        art_look: None,
+        art_draws: 0,
+        top_look: 0,
+        top_maybe: true,
+        plain_look: None,
+        position_look: views::PositionLook::default(),
+        engine_picture_shows: 0,
         pending_replies: Vec::new(),
         position_timer: 0,
         hide_timer: false,
@@ -6756,6 +6966,7 @@ pub fn run(args: Args) -> i32 {
         key_repeat: false,
         flush_count: 0,
         flush_worst_ms: 0.0,
+        flush_recent: VecDeque::new(),
         flush_worst_at: 0.0,
         input_worst_ms: 0.0,
         interactive_from: None,

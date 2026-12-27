@@ -82,24 +82,45 @@ pub fn timing_line(path: &Path, fields: &[(&str, String)]) {
     }
 }
 
-/// Named start-up marks (milliseconds since process creation), development instances only.
-static MARKS: std::sync::Mutex<Vec<(&'static str, f64)>> = std::sync::Mutex::new(Vec::new());
+/// Named start-up marks (the time of day). A mark reads the clock and nothing else: they are set in every start.
+static MARKS: std::sync::Mutex<Vec<(&'static str, u64)>> = std::sync::Mutex::new(Vec::new());
 
 pub fn mark(name: &'static str) {
-    static DEV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *DEV.get_or_init(|| std::env::var_os("MEDIAFORM_DEV").is_some()) {
-        let t = process_now().0;
-        MARKS.lock().unwrap_or_else(|e| e.into_inner()).push((name, t));
-    }
+    // SAFETY: plain query.
+    let t = ticks(unsafe { GetSystemTimePreciseAsFileTime() });
+    MARKS.lock().unwrap_or_else(|e| e.into_inner()).push((name, t));
 }
 
-/// The marks as "name=ms name=ms" for the timing line.
+/// The marks as "name=ms name=ms", in milliseconds since the process was created.
 pub fn marks_text() -> String {
+    // SAFETY: plain query.
+    let now = ticks(unsafe { GetSystemTimePreciseAsFileTime() });
+    let since = process_now().0;
     MARKS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
-        .map(|(n, t)| format!("{n}={t:.1}"))
+        .map(|(n, t)| format!("{n}={:.1}", since - now.saturating_sub(*t) as f64 / 10_000.0))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn marks_count_from_the_start_of_the_process() {
+        super::mark("first");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        super::mark("second");
+        let text = super::marks_text();
+        let at: Vec<f64> = text
+            .split(' ')
+            .map(|m| m.split_once('=').unwrap().1.parse().unwrap())
+            .collect();
+        assert!(text.starts_with("first=") && text.contains(" second="), "{text}");
+        assert!(
+            at[0] > 0.0 && at[1] - at[0] >= 19.0 && at[1] <= super::process_now().0,
+            "{text}"
+        );
+    }
 }

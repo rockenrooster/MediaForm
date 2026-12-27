@@ -1,0 +1,18 @@
+{ "launch": { "args": ["{corpus}/ui/white.mp4"], "size": [1280, 720] }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true }, "timeout": 8000 },
+  { "move": [640, 300] },
+  { "wait": { "bars_visible": true } },
+  { "wait": { "bars_visible": false }, "timeout": 8000 },
+  { "sleep": 400 },
+  { "move": [660, 320] },
+  { "wait": { "bars_visible": true } },
+  { "key": "Space" },
+  { "wait": { "paused": true } },
+  { "sleep": 400 },
+  { "shot": "back" },
+  { "pixel": "playpause", "at": [0.06, 0.5], "max_luma": 112, "settle": 0 },
+  { "pixel": "more", "at": [0.06, 0.5], "max_luma": 112, "settle": 0 },
+  { "pixel": "timeright", "at": [0.06, 0.5], "max_luma": 112, "settle": 0 },
+  { "pixel": "seek", "at": [0.5, 0.15], "max_luma": 112, "settle": 0 },
+  { "pixel": [600, 16], "max_luma": 112, "settle": 0 }
+] }

@@ -1,0 +1,8 @@
+{ "launch": { "args": ["{corpus}/tracks/cover.mp3", "{corpus}/ui/no-cover.flac"], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "title": "Corpus Title", "cover": { "not": null } }, "timeout": 8000 }, { "key": "Space" }, { "wait": { "paused": true } },
+  { "key": "Ctrl+M" }, { "wait": { "mode": "Mini", "client.1": 216 } }, { "sleep": 300 }, { "shot": "cover" },
+  { "pixel": [192, 60], "near": [32, 96, 192], "tol": 40, "why": "the mini player shows a song's cover; it was an empty dark box" }, { "pixel": [192, 190], "near": [32, 96, 192], "tol": 40, "settle": 0, "why": "as high as the window" },
+  { "key": "Ctrl+C" }, { "wait": { "toast": "Picture copied" } }, { "picture": "{data}/clipboard.dib", "size": [300, 300], "why": "copied in its own size" },
+  { "key": "N" }, { "wait": { "title": "no-cover", "phase": "Playing" } }, { "sleep": 900 }, { "expect": { "cover": null, "cover_drawn": null } }, { "shot": "note" }, { "move": [60, 150] }, { "sleep": 200 }, { "shot": "hover" },
+  { "key": "Esc" }, { "wait": { "mode": "Normal" } }
+] }

@@ -261,6 +261,12 @@ impl PlayerState {
         self.phase == Phase::Ended && n > 1 && self.queue_pos.is_none_or(|p| p + 1 >= n)
     }
 
+    /// This file is sound with a cover. Not before its own tracks are known: they are forgotten when a file starts, while
+    /// what kind of file it is stays that of the file before until then.
+    pub fn has_cover(&self) -> bool {
+        self.kind == MediaKind::Audio && self.tracks_of("video").any(|t| t.albumart && t.selected)
+    }
+
     /// The picture's width and height as it shows: a phone stores a portrait clip lying on its side, with a note to turn
     /// it. (0, 0) until the engine has told them.
     pub fn picture_size(&self) -> (i64, i64) {

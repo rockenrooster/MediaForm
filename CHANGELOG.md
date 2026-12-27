@@ -43,6 +43,11 @@ All notable changes to MediaForm are documented here. Each version's section is 
 - Tracks are named as you know them: SRT, PGS, VobSub, AC-3, E-AC-3, TrueHD and so on.
 - A window that was maximised and then closed while minimised opens maximised again.
 - In high contrast, the row under the mouse is marked in menus and in Settings.
+- The mini player shows music: the album cover, or a note with the title and the artist. It was an empty dark box.
+- From one song to the next the view changes once, to the new cover. It flickered between the old picture, a note and the new cover in the size of the window.
+- In a minimised window the next song starts at once; there was a gap of a quarter of a second.
+- Music uses about a third of the processor time it did while the window shows, and large album covers no longer make the window stutter when you pause or resize it.
+- Dropping or opening thousands of files at once no longer holds up the window: 20,000 files are sorted in less than a tenth of a second instead of more than a whole one.
 
 ## 0.1.0.13 - 2026-12-21
 

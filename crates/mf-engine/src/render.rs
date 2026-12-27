@@ -132,6 +132,25 @@ impl RenderContext {
         unsafe { (self.handle.api().mpv_render_context_update)(self.raw) }
     }
 
+    /// The frame to be rendered next is a new picture: not one that is drawn again or shown for longer. To be asked before
+    /// it is rendered or skipped.
+    pub fn next_is_new(&self) -> bool {
+        let mut info = sys::mpv_render_frame_info {
+            flags: 0,
+            target_time: 0,
+        };
+        let param = mpv_render_param {
+            type_: sys::MPV_RENDER_PARAM_NEXT_FRAME_INFO,
+            data: (&mut info as *mut sys::mpv_render_frame_info).cast(),
+        };
+        // SAFETY: valid context; the parameter points at a local of the type it asks for.
+        let code = unsafe { (self.handle.api().mpv_render_context_get_info)(self.raw, param) };
+        const PRESENT: u64 = 1;
+        const REDRAW: u64 = 1 << 1;
+        const REPEAT: u64 = 1 << 2;
+        code >= 0 && info.flags & (PRESENT | REDRAW | REPEAT) == PRESENT
+    }
+
     pub fn wants_frame(flags: u64) -> bool {
         flags & sys::MPV_RENDER_UPDATE_FRAME != 0
     }

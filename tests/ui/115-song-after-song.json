@@ -1,0 +1,9 @@
+{ "launch": { "args": ["{corpus}/tracks/cover-wide.mp3", "{corpus}/tracks/cover.mp3", "{corpus}/ui/no-cover.flac"], "size": [1280, 720], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "cover": [640, 360], "queue_pos": 0 }, "timeout": 8000 }, { "expect": { "engine_picture_shows": 0 }, "why": "a cover comes in its own view at once, not first as a picture as large as the window" },
+  { "key": "N" }, { "wait": { "cover": [300, 300], "queue_pos": 1 }, "timeout": 5000 }, { "expect": { "engine_picture_shows": 0 }, "why": "the view of one song stays until the next one's cover is there" },
+  { "key": "P" }, { "wait": { "cover": [640, 360], "queue_pos": 0 }, "timeout": 5000 },
+  { "key": "N" }, { "sleep": 90 }, { "key": "P" }, { "sleep": 90 }, { "key": "N" }, { "wait": { "cover": [300, 300], "queue_pos": 1 }, "timeout": 5000 }, { "sleep": 300 }, { "expect": { "engine_picture_shows": 0, "cover": [300, 300] }, "why": "and changed quickly, the cover is the song's own" },
+  { "key": "N" }, { "wait": { "title": "no-cover", "phase": "Playing" }, "timeout": 5000 }, { "sleep": 900 }, { "shot": "no-cover" }, { "expect": { "cover": null, "cover_drawn": null, "engine_picture_shows": 0 }, "why": "a song without one shows the note, not the cover before" },
+  { "key": "P" }, { "wait": { "cover": [300, 300] }, "timeout": 5000 }, { "drop": ["{corpus}/perf/perf-1080p30-h264.mp4"] }, { "wait": { "phase": "Playing", "kind": "Video", "engine_picture_shows": 1, "cover_drawn": null }, "timeout": 5000 }, { "sleep": 600 }, { "shot": "video" },
+  { "drop": ["{corpus}/tracks/cover.mp3"] }, { "wait": { "kind": "Audio", "cover": [300, 300], "engine_picture_shows": 1 }, "timeout": 5000, "why": "after a film too" }
+] }

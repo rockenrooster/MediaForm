@@ -1,0 +1,7 @@
+{ "launch": { "args": ["{corpus}/tracks/cover.mp3"], "size": [1280, 720], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Playing", "renderer": true, "cover": { "not": null }, "art_draws": { "min": 1 } }, "timeout": 8000 }, { "sleep": 400 }, { "remember": ["art_draws"] },
+  { "key": "Space" }, { "wait": { "paused": true } }, { "key": "M" }, { "key": "Ctrl+T" }, { "wait": { "toast": { "not": null } } }, { "wait": { "toast": null }, "timeout": 4000 }, { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "key": "Esc" }, { "click": "more" }, { "key": "Esc" }, { "sleep": 200 },
+  { "expect": { "art_draws": { "eq_saved": "art_draws" } }, "why": "the cover and its backdrop are drawn once, not with every message, menu and pause" },
+  { "drop": ["{corpus}/ui/ten-minutes.mp4"] }, { "wait": { "phase": "Playing", "title": "ten-minutes" }, "timeout": 5000 }, { "move": "playpause" }, { "sleep": 600 }, { "expect": { "bars_visible": true } },
+  { "remember": ["flush_count"] }, { "sleep": 3000 }, { "expect": { "flush_count": { "saved_plus": ["flush_count", 36] }, "position": { "min": 3 } }, "why": "while a long film plays the bars are drawn when the time or the bar's end moves, about six times a second; it was twenty times, and all of them" }
+] }

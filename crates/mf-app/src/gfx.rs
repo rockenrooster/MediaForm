@@ -860,19 +860,23 @@ impl Painter<'_> {
         }
     }
 
-    /// Draws premultiplied BGRA pixels at their own size with `(x, y)` as the top-left corner, clipped to a
-    /// rounded rectangle (a bitmap brush filling the shape).
-    pub fn bitmap_round(&self, pixels: &[u8], w: u32, h: u32, stride: u32, x: f32, y: f32, radius: f32) {
-        let Some(bmp) = self.make_bitmap(pixels, w, h, stride) else {
+    /// Draws premultiplied BGRA pixels (`w * 4` bytes a row) into `dest`, clipped to a rounded rectangle (a bitmap brush
+    /// filling the shape): as they are when `dest` has their size, else smoothly enlarged.
+    pub fn bitmap_round(&self, pixels: &[u8], w: u32, h: u32, dest: Rect, radius: f32) {
+        let Some(bmp) = self.make_bitmap(pixels, w, h, w * 4) else {
             return;
         };
+        let (sx, sy) = (
+            (dest.right - dest.left) / w as f32,
+            (dest.bottom - dest.top) / h as f32,
+        );
         // SAFETY: resources created and used inside BeginDraw/EndDraw.
         unsafe {
             let rt: &windows::Win32::Graphics::Direct2D::ID2D1RenderTarget = self.dc;
             if let Ok(brush) = rt.CreateBitmapBrush(&bmp, None, None) {
-                brush.SetTransform(&Matrix3x2::translation(x, y));
+                brush.SetTransform(&(Matrix3x2::scale(sx, sy) * Matrix3x2::translation(dest.left, dest.top)));
                 let rr = D2D1_ROUNDED_RECT {
-                    rect: rect(x, y, w as f32, h as f32),
+                    rect: dest,
                     radiusX: radius,
                     radiusY: radius,
                 };

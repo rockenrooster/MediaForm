@@ -50,3 +50,7 @@ pub const TIMER_PHOTO_ZOOM: usize = 15;
 pub const TIMER_SLIDESHOW: usize = 16;
 /// One-shot: the picture's shape changed in the mini player (`fit_mini`).
 pub const TIMER_FIT_MINI: usize = 17;
+/// One-shot: the cover of the song before has stayed long enough (`App::cover_is_old`).
+pub const TIMER_OLD_COVER: usize = 18;
+/// One-shot: a song with a cover has started, and the news of its picture has not come (`App::ask_cover`).
+pub const TIMER_COVER: usize = 19;

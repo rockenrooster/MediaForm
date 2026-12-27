@@ -107,3 +107,5 @@ foreach ($n in "第一話", "第二話") {
     if (-not (Test-Path -LiteralPath $p)) { Copy-Item (Join-Path $out "white.mp4") $p }
 }
 "ready $long"
+# A song without a cover, long enough to stay while something is looked at.
+Make "no-cover.flac" @("-f", "lavfi", "-i", "sine=frequency=330:sample_rate=44100:duration=60", "-c:a", "flac")

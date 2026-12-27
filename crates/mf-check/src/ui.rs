@@ -27,7 +27,8 @@
 //! Strings may use `{root}` and `{corpus}`.
 //!
 //! `--jobs N` runs N cases at a time, each worker as a development instance of its own (`uitest`, `uitest2`, …). A case
-//! that measures time, memory or load says `"alone": true` and runs by itself once the others are done.
+//! that measures time, memory or load says `"alone": true` and runs by itself once the others are done; with the name of a
+//! group instead of `true` it runs beside the cases of that group, and by itself if it fails there.
 
 use std::cell::RefCell;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
@@ -1390,12 +1391,24 @@ fn collect(paths: &[String]) -> Vec<PathBuf> {
     out
 }
 
-/// A case that measures time, memory or load: nothing may run beside it.
-fn runs_alone(file: &Path) -> bool {
-    std::fs::read_to_string(file)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .is_some_and(|case| case["alone"] == true)
+/// What may run beside a case.
+#[derive(Clone, PartialEq)]
+enum Beside {
+    Anything,
+    /// It measures time, memory or load (`"alone": true`).
+    Nothing,
+    /// The cases that name the same group (`"alone": "<group>"`).
+    Group(String),
+}
+
+fn beside(file: &Path) -> Beside {
+    let case = std::fs::read_to_string(file).ok();
+    let case = case.and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    match case.map(|c| c["alone"].clone()) {
+        Some(Value::Bool(true)) => Beside::Nothing,
+        Some(Value::String(group)) => Beside::Group(group),
+        _ => Beside::Anything,
+    }
 }
 
 pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
@@ -1471,8 +1484,17 @@ pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
         };
         Env::new(&root, &exe, &engine, &shots, &name)
     };
-    let (alone, together): (Vec<usize>, Vec<usize>) =
-        (0..cases.len()).partition(|i| jobs == 1 || runs_alone(&cases[*i]));
+    let (mut alone, mut together, mut groups) = (Vec::new(), Vec::new(), Vec::<(String, Vec<usize>)>::new());
+    for (i, case) in cases.iter().enumerate() {
+        match beside(case) {
+            Beside::Anything if jobs > 1 => together.push(i),
+            Beside::Group(name) if jobs > 1 => match groups.iter_mut().find(|g| g.0 == name) {
+                Some(g) => g.1.push(i),
+                None => groups.push((name, vec![i])),
+            },
+            _ => alone.push(i),
+        }
+    }
     let next = AtomicUsize::new(0);
     std::thread::scope(|s| {
         for n in 1..=jobs.min(together.len()) {
@@ -1485,6 +1507,32 @@ pub fn run(args: &[String], json_out: Option<&Path>) -> i32 {
             });
         }
     });
+    // The cases of a group measure beside each other, which is harder on them than being alone. One that fails there is run
+    // again by itself, and only that counts.
+    for (_, group) in groups {
+        let failed = Mutex::new(Vec::new());
+        std::thread::scope(|s| {
+            for (n, i) in group.iter().enumerate() {
+                let (worker, failed, cases, results) = (&worker, &failed, &cases, &results);
+                s.spawn(move || {
+                    let env = worker(n + 1);
+                    let (name, r, secs) = run_case(&env, &cases[*i]);
+                    match r {
+                        Ok(()) => {
+                            println!("{}PASS {name} ({secs:.1} s)", env.said.take());
+                            *results[*i].lock().unwrap_or_else(|e| e.into_inner()) =
+                                json!({"case": name, "pass": true, "error": null, "seconds": secs});
+                        }
+                        Err(e) => {
+                            println!("{}{name} beside its group: {e}; now by itself", env.said.take());
+                            failed.lock().unwrap_or_else(|e| e.into_inner()).push(*i);
+                        }
+                    }
+                });
+            }
+        });
+        alone.extend(failed.into_inner().unwrap_or_else(|e| e.into_inner()));
+    }
     let env = worker(1);
     for i in alone {
         one(&env, i);

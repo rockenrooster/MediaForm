@@ -38,6 +38,8 @@ pub enum VideoEvent {
         renderer: String,
         warp: bool,
     },
+    /// The engine has the first picture of a new file, whether or not it shows.
+    Picture,
     /// A frame of a new file (or after a device reset) was presented.
     FirstFrame {
         at: Instant,
@@ -66,6 +68,11 @@ struct Shared {
     size: AtomicU64,
     hidden: AtomicBool,
     want_first_frame: AtomicBool,
+    want_picture: AtomicBool,
+    /// The new pictures the engine has given, shown or not (`next_is_new`).
+    pictures: AtomicU64,
+    /// When a file started (`draw`, while nothing shows).
+    file_started: Mutex<Instant>,
     frames: AtomicU64,
     /// Development instances: act on the next pass as if the device had been lost.
     lose: AtomicBool,
@@ -120,6 +127,9 @@ impl VideoOutput {
             size: AtomicU64::new(pack(size.0, size.1)),
             hidden: AtomicBool::new(false),
             want_first_frame: AtomicBool::new(true),
+            want_picture: AtomicBool::new(true),
+            pictures: AtomicU64::new(0),
+            file_started: Mutex::new(Instant::now()),
             frames: AtomicU64::new(0),
             lose: AtomicBool::new(false),
             recoveries: AtomicU64::new(0),
@@ -160,21 +170,30 @@ impl VideoOutput {
         }
     }
 
-    /// Hidden: frames are consumed without drawing (minimised, or no picture is shown).
-    pub fn set_hidden(&self, hidden: bool) {
-        if self.shared.hidden.swap(hidden, Ordering::SeqCst) != hidden && !hidden {
+    /// Hidden: frames are consumed without drawing (minimised, or no picture is shown). Returns whether that is new.
+    pub fn set_hidden(&self, hidden: bool) -> bool {
+        let new = self.shared.hidden.swap(hidden, Ordering::SeqCst) != hidden;
+        if new && !hidden {
             self.shared.signal(|s| s.redraw = true);
         }
+        new
     }
 
-    /// Report the next presented frame as a first frame (a new file started).
+    /// Report the next presented frame as a first frame (a new file started), and the engine's next picture, also if
+    /// nothing shows.
     pub fn expect_first_frame(&self) {
         self.shared.want_first_frame.store(true, Ordering::SeqCst);
+        self.shared.want_picture.store(true, Ordering::SeqCst);
+        *self.shared.file_started.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
     }
 
     #[allow(dead_code)] // device-loss recovery and the mini player (M5, M7.6)
     pub fn redraw(&self) {
         self.shared.signal(|s| s.redraw = true);
+    }
+
+    pub fn pictures(&self) -> u64 {
+        self.shared.pictures.load(Ordering::SeqCst)
     }
 
     pub fn frames(&self) -> u64 {
@@ -364,6 +383,7 @@ fn draw(
     resize: bool,
     redraw: bool,
     has_frame: &mut bool,
+    hidden_at: &mut Option<Instant>,
 ) -> (Step, bool) {
     let mut must_draw = redraw;
     if resize {
@@ -387,13 +407,37 @@ fn draw(
         }
     }
     let new_frame = update && RenderContext::wants_frame(gpu.ctx.update());
+    let picture = new_frame && gpu.ctx.next_is_new();
+    let taken = || {
+        if picture {
+            shared.pictures.fetch_add(1, Ordering::SeqCst);
+            if shared.want_picture.swap(false, Ordering::SeqCst) {
+                shared.post(VideoEvent::Picture);
+            }
+        }
+    };
     if !(new_frame || (must_draw && *has_frame)) {
         return (Step::Idle, new_frame);
     }
     if shared.hidden.load(Ordering::SeqCst) {
         if new_frame {
             let _ = gpu.ctx.render_skip();
+            // The engine waits 200 ms for each frame to be shown, and a file's sound waits with its first ones: in a file's
+            // first second they are as good as shown. After that the wait is welcome: it leaves most frames of a film out
+            // while nobody sees them. The news of a new file may come later than its frame, but that comes after a pause.
+            let now = Instant::now();
+            let mut started = shared.file_started.lock().unwrap_or_else(|e| e.into_inner());
+            if hidden_at
+                .replace(now)
+                .is_none_or(|t| now - t > Duration::from_millis(400))
+            {
+                *started = now;
+            }
+            if now.saturating_duration_since(*started) < Duration::from_secs(1) {
+                gpu.ctx.report_swap();
+            }
             *has_frame = true;
+            taken();
         }
         return (Step::Idle, new_frame);
     }
@@ -409,6 +453,7 @@ fn draw(
     };
     let rendered = gpu.ctx.render_d3d11(texture.as_raw(), new_frame);
     drop(texture);
+    taken();
     if let Err(e) = rendered {
         if removed(&gpu.dev) {
             return (Step::Lost, new_frame);
@@ -475,6 +520,8 @@ fn render_thread(
     let mut has_frame = false;
     let mut stat_at = Instant::now();
     let (mut n_update, mut n_frame, mut n_present) = (0u64, 0u64, 0u64);
+    // When the last frame was consumed without being shown.
+    let mut hidden_at = None;
     // While the window is hidden frames are consumed and not shown: said once, not every 5 s.
     let mut hidden = false;
     loop {
@@ -512,7 +559,15 @@ fn render_thread(
         let step = if shared.lose.swap(false, Ordering::SeqCst) {
             Step::Lost
         } else {
-            let (step, new_frame) = draw(&shared, &mut gpu, update, resize, redraw, &mut has_frame);
+            let (step, new_frame) = draw(
+                &shared,
+                &mut gpu,
+                update,
+                resize,
+                redraw,
+                &mut has_frame,
+                &mut hidden_at,
+            );
             n_frame += new_frame as u64;
             step
         };

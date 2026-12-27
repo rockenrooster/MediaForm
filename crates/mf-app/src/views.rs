@@ -86,11 +86,44 @@ fn content_top(c: &Ctx) -> f32 {
     }
 }
 
-/// A cover picture in BGRA with opaque alpha, `w * 4` bytes per row.
+/// A song's cover for the interface: no larger than it can show, and in halves of that down to a size for the backdrop.
+/// Each time it is drawn the next larger one is taken, so that it is never reduced by more than half on the way, which
+/// smooth scaling does without shimmer.
 pub struct Cover {
-    pub w: u32,
-    pub h: u32,
-    pub bgra: Vec<u8>,
+    /// Width, height and pixels (BGRA with opaque alpha, `w * 4` bytes a row), the largest first.
+    sizes: Vec<(u32, u32, Vec<u8>)>,
+    /// The size it came in.
+    pub full: (u32, u32),
+}
+
+impl Cover {
+    /// Made on a worker thread: a cover of 3000 × 3000 has 36 MB, and reducing it takes longer than a frame.
+    pub fn new((w, h, bgra): (u32, u32, Vec<u8>)) -> Cover {
+        // The longer side at most: 40 % of a 4K screen's height is 864, and a large mini player is about as high.
+        const LARGEST: u32 = 1024;
+        const SMALLEST: u32 = 128;
+        let mut sizes = vec![(w, h, bgra)];
+        let mut side = LARGEST;
+        while side >= SMALLEST {
+            let (w, h, px) = &sizes[sizes.len() - 1];
+            if (*w).max(*h) > side {
+                let (dw, dh) = cover_fit(*w, *h, side as f32);
+                let (dw, dh) = (dw as u32, dh as u32);
+                sizes.push((dw, dh, scale_bgra(px, *w, *h, dw, dh)));
+            }
+            side /= 2;
+        }
+        if w.max(h) > LARGEST {
+            sizes.remove(0);
+        }
+        Cover { sizes, full: (w, h) }
+    }
+
+    /// The smallest one that is at least `w` wide, or the largest there is.
+    fn at_least(&self, w: u32) -> &(u32, u32, Vec<u8>) {
+        let fits = self.sizes.iter().rev().find(|s| s.0 >= w);
+        fits.unwrap_or(&self.sizes[0])
+    }
 }
 
 pub const TOP_H: f32 = 32.0;
@@ -146,6 +179,36 @@ pub fn seek_track(c: &Ctx) -> Rect {
     let x0 = c.px(16.0) + label;
     let x1 = c.w - c.px(16.0) - label;
     rect(x0, bar_top + c.px(4.0), (x1 - x0).max(1.0), c.px(32.0))
+}
+
+/// The part of the bottom bar that the seek row is drawn in, with room for the focus ring.
+pub fn seek_strip(c: &Ctx) -> Rect {
+    let (t, room) = (seek_track(c), c.px(2.0));
+    rect(0.0, t.top - room, c.w, height(&t) + 2.0 * room)
+}
+
+/// What can be seen of the position: the elapsed and the remaining time in seconds, and the bar's end in half pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PositionLook(i64, i64, i32);
+
+pub fn position_look(c: &Ctx) -> PositionLook {
+    let (pos, duration) = (shown_position(c.st, c.ix), c.st.duration);
+    let part = if duration > 0.0 {
+        (pos / duration).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    // The mini player has only its line, as wide as the window.
+    let (w, elapsed, left) = if c.mini {
+        (c.w, 0, 0)
+    } else {
+        (
+            width(&seek_track(c)),
+            pos as i64,
+            (duration - pos).max(0.0) as i64,
+        )
+    };
+    PositionLook(elapsed, left, (part * w as f64 * 2.0).round() as i32)
 }
 
 /// Seconds at window x on the seek track.
@@ -922,6 +985,27 @@ pub fn draw_bottom_scrim(p: &Painter, c: &Ctx, w: f32, h: f32) {
     }
 }
 
+/// Everything `draw_top` reads, as one number: a layout seldom changes the title bar, and handing a redrawn surface to
+/// the compositor costs more than drawing it. What `draw_top` or `draw_banner` comes to read belongs in here.
+pub fn top_look(c: &Ctx) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    (c.title, c.m.dpi, c.w.to_bits(), c.fullscreen, c.maximized).hash(&mut h);
+    [c.accent.r, c.accent.g, c.accent.b, c.accent.a]
+        .map(f32::to_bits)
+        .hash(&mut h);
+    crate::gfx::contrast().map(|k| format!("{k:?}")).hash(&mut h);
+    if let Some(b) = c.banner {
+        (&b.version, b.progress.map(f64::to_bits), &b.error, b.notes).hash(&mut h);
+    }
+    for k in c.controls.iter().filter(|k| k.layer == LayerId::Top) {
+        let r = [k.rect.left, k.rect.top, k.rect.right, k.rect.bottom].map(f32::to_bits);
+        let state = (c.hovered(k.id), c.pressed(k.id), c.focused(k.id));
+        (k.id, r, k.enabled, state).hash(&mut h);
+    }
+    h.finish()
+}
+
 /// The top layer: title, caption buttons, over its scrim layer. Origin (0, 0), height TOP_SCRIM.
 pub fn draw_top(p: &Painter, c: &Ctx) {
     let w = c.w;
@@ -1101,7 +1185,8 @@ fn draw_banner(p: &Painter, c: &Ctx, b: &Banner) {
     }
 }
 
-/// The bottom layer: seek row, buttons, over its scrim layer. Origin (0, h - BOTTOM_SCRIM).
+/// The bottom layer: the buttons, over its scrim layer and under the seek row, which has a layer of its own. Origin
+/// (0, h - BOTTOM_SCRIM).
 pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
     let o = (0.0, oy);
     let w = c.w;
@@ -1139,7 +1224,6 @@ pub fn draw_bottom(p: &Painter, c: &Ctx, oy: f32) {
             DWRITE_TEXT_ALIGNMENT_LEADING,
         );
     }
-    draw_seek_row(p, c, oy);
     for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Bottom) {
         match ctl.id {
             Id::Seek | Id::TimeRight => {}
@@ -1385,7 +1469,7 @@ pub fn draw_photo_bar(p: &Painter, c: &Ctx, oy: f32) {
     }
 }
 
-/// Just the seek row (also redrawn alone by the position timer).
+/// The seek row, the only thing that changes while something plays. Origin (0, top of `seek_strip`).
 pub fn draw_seek_row(p: &Painter, c: &Ctx, oy: f32) {
     let Some(seek) = c.control(Id::Seek) else { return };
     let t = offset(&seek.rect, 0.0, -oy);
@@ -2054,7 +2138,7 @@ pub fn draw_seek_preview(
     let (tw, thh) = (t.w as f32, t.h as f32);
     let x = ((w - tw) / 2.0).round();
     let r = c.px(6.0);
-    p.bitmap_round(&t.bgra, t.w, t.h, t.w * 4, x, 0.0, r);
+    p.bitmap_round(&t.bgra, t.w, t.h, rect(x, 0.0, tw, thh), r);
     p.stroke_round(
         rect(x + 0.5, 0.5, tw - 1.0, thh - 1.0),
         r,
@@ -2090,6 +2174,26 @@ pub fn draw_mini(p: &Painter, c: &Ctx, hovered: bool) {
     };
     if hovered {
         p.fill(rect(0.0, 0.0, c.w, c.h), Color::black(0.45));
+        if c.st.kind == MediaKind::Audio && c.has_media {
+            // What plays, clear of the two buttons at the right.
+            let left = c.px(12.0);
+            let right = c.control(Id::MiniBack).map_or(c.w, |b| b.rect.left) - c.px(8.0);
+            let line = |y: f32, h: f32| rect(left, c.px(y), (right - left).max(0.0), c.px(h));
+            p.text(
+                c.title,
+                &c.f.body_strong,
+                line(6.0, 20.0),
+                tokens::TEXT,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            );
+            p.text(
+                &c.st.metadata.artist,
+                &c.f.caption,
+                line(26.0, 18.0),
+                tokens::TEXT2,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            );
+        }
         for ctl in c.controls.iter().filter(|k| k.layer == LayerId::Mini) {
             let r = ctl.rect;
             match ctl.id {
@@ -2266,6 +2370,9 @@ pub struct ArtLayout {
 }
 
 pub fn art_layout(c: &Ctx) -> ArtLayout {
+    if c.mini {
+        return mini_art_layout(c);
+    }
     let top = content_top(c);
     let avail_h = (c.h - top - c.px(BOTTOM_SCRIM)).max(c.px(96.0));
     let Some(cv) = c.cover else {
@@ -2289,7 +2396,7 @@ pub fn art_layout(c: &Ctx) -> ArtLayout {
         .min(avail_h - if below { c.px(110.0) } else { 0.0 })
         .max(c.px(64.0))
         .round();
-    let (cw, ch) = cover_fit(cv.w, cv.h, size);
+    let (cw, ch) = cover_fit(cv.full.0, cv.full.1, size);
     let text_h = c.px(40.0 + 6.0 + 26.0 + 24.0);
     let text_w = if below {
         (c.w - c.px(48.0)).max(c.px(120.0))
@@ -2323,8 +2430,37 @@ pub fn art_layout(c: &Ctx) -> ArtLayout {
     }
 }
 
-/// Area-average scaling of a BGRA picture (for drawing a large cover small without shimmer).
-pub fn scale_bgra(src: &[u8], w: u32, h: u32, dw: u32, dh: u32) -> Vec<u8> {
+/// The same in the mini player: the whole cover as large as the window allows; without one the note, with what plays
+/// under it.
+fn mini_art_layout(c: &Ctx) -> ArtLayout {
+    if let Some(cv) = c.cover {
+        let (w, h) = (cv.full.0.max(1) as f32, cv.full.1.max(1) as f32);
+        let s = (c.w / w).min(c.h / h);
+        let (w, h) = ((w * s).round().max(1.0), (h * s).round().max(1.0));
+        return ArtLayout {
+            rect: rect(((c.w - w) / 2.0).round(), ((c.h - h) / 2.0).round(), w, h),
+            cover: rect(0.0, 0.0, w, h),
+            text: rect(0.0, 0.0, 0.0, 0.0),
+            below: true,
+        };
+    }
+    let (note, gap, side) = (c.px(64.0), c.px(4.0), c.px(12.0));
+    let lines = if c.st.metadata.artist.is_empty() {
+        c.px(24.0)
+    } else {
+        c.px(24.0 + 18.0)
+    };
+    let top = ((c.h - note - gap - lines) / 2.0).round().max(0.0);
+    ArtLayout {
+        rect: rect(0.0, 0.0, c.w, c.h),
+        cover: rect(((c.w - note) / 2.0).round(), top, note, note),
+        text: rect(side, top + note + gap, (c.w - 2.0 * side).max(1.0), lines),
+        below: true,
+    }
+}
+
+/// Area-average scaling of a BGRA picture (for reducing a large cover without shimmer).
+fn scale_bgra(src: &[u8], w: u32, h: u32, dw: u32, dh: u32) -> Vec<u8> {
     let (dw, dh) = (dw.max(1), dh.max(1));
     let mut out = vec![0u8; (dw * dh * 4) as usize];
     for y in 0..dh {
@@ -2362,7 +2498,8 @@ pub fn scale_bgra(src: &[u8], w: u32, h: u32, dw: u32, dh: u32) -> Vec<u8> {
 /// it, blurred (radius 48 at full size), darkened by black 55%.
 pub fn draw_art_backdrop(p: &Painter, c: &Ctx, w: f32, h: f32) {
     if let Some(cv) = c.cover {
-        p.blurred_cover(&cv.bgra, cv.w, cv.h, rect(0.0, 0.0, w, h), 48.0 / 3.0 / 4.0);
+        let (sw, sh, small) = cv.at_least(0);
+        p.blurred_cover(small, *sw, *sh, rect(0.0, 0.0, w, h), 48.0 / 3.0 / 4.0);
         p.fill(rect(0.0, 0.0, w, h), Color::black(0.55));
     }
 }
@@ -2370,16 +2507,33 @@ pub fn draw_art_backdrop(p: &Painter, c: &Ctx, w: f32, h: f32) {
 /// The audio view's block: the cover with rounded corners and a shadow, and title, artist and album; or the
 /// placeholder glyph when the file has no cover.
 pub fn draw_art(p: &Painter, c: &Ctx, l: &ArtLayout) {
+    let md = &c.st.metadata;
     let Some(cv) = c.cover else {
-        p.icon(glyph::MUSIC, &c.f.icon96, l.cover, tokens::TEXT3);
+        let note = if c.mini { &c.f.icon64 } else { &c.f.icon96 };
+        p.icon(glyph::MUSIC, note, l.cover, tokens::TEXT3);
+        // In a normal window the title stands above the bar.
+        if c.mini {
+            let t = l.text;
+            let line = |y: f32, h: f32| rect(t.left, t.top + c.px(y), width(&t), c.px(h));
+            for (s, font, r, colour) in [
+                (c.title, &c.f.subtitle, line(0.0, 24.0), tokens::TEXT),
+                (&md.artist, &c.f.caption, line(24.0, 18.0), tokens::TEXT2),
+            ] {
+                p.text(s, font, r, colour, DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
+        }
         return;
     };
     let r = l.cover;
-    let (w, h) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
-    let small = scale_bgra(&cv.bgra, cv.w, cv.h, w, h);
-    p.shadow_round(r, c.px(8.0), c.px(16.0));
-    p.bitmap_round(&small, w, h, w * 4, r.left, r.top, c.px(8.0));
-    let md = &c.st.metadata;
+    let radius = if c.mini { 0.0 } else { c.px(8.0) };
+    if !c.mini {
+        p.shadow_round(r, radius, c.px(16.0));
+    }
+    let (w, h, px) = cv.at_least(width(&r) as u32);
+    p.bitmap_round(px, *w, *h, r, radius);
+    if c.mini {
+        return;
+    }
     let align = if l.below {
         DWRITE_TEXT_ALIGNMENT_CENTER
     } else {
@@ -2408,7 +2562,31 @@ pub fn draw_art(p: &Painter, c: &Ctx, l: &ArtLayout) {
 
 #[cfg(test)]
 mod tests {
-    use super::cover_fit;
+    use super::{Cover, cover_fit};
+
+    #[test]
+    fn a_cover_is_kept_no_larger_than_it_shows() {
+        let plain = |w: u32, h: u32| (w, h, [10, 20, 30, 255].repeat((w * h) as usize));
+        let sizes = |c: &Cover| c.sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>();
+        let large = Cover::new(plain(3000, 1500));
+        assert_eq!(large.full, (3000, 1500));
+        assert_eq!(sizes(&large), [(1024, 512), (512, 256), (256, 128), (128, 64)]);
+        for (_, _, px) in &large.sizes {
+            assert!(px.chunks(4).all(|p| p == [10, 20, 30, 255]));
+        }
+        // The next larger one, so that drawing it reduces by less than half.
+        assert_eq!(large.at_least(513).0, 1024);
+        assert_eq!(large.at_least(512).0, 512);
+        assert_eq!(large.at_least(288).0, 512);
+        assert_eq!(large.at_least(4000).0, 1024);
+        assert_eq!(large.at_least(0).0, 128);
+        // A small one stays as it came, and an upright one is measured by its height.
+        assert_eq!(sizes(&Cover::new(plain(100, 100))), [(100, 100)]);
+        assert_eq!(
+            sizes(&Cover::new(plain(300, 600))),
+            [(300, 600), (256, 512), (128, 256), (64, 128)]
+        );
+    }
 
     #[test]
     fn a_cover_keeps_its_shape() {

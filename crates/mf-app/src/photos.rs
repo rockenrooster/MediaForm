@@ -245,7 +245,16 @@ pub fn turn_file(path: &str, degrees: i64) -> windows::core::Result<()> {
         _ => return Ok(()),
     };
     let new = format!("{path}.turned");
-    let (from, to) = (mf_win::to_wide(path), mf_win::to_wide(&new));
+    let done = write_turned(path, &new, by).and_then(|()| Ok(std::fs::rename(&new, path)?));
+    if done.is_err() {
+        // Nor does anything stay behind.
+        let _ = std::fs::remove_file(&new);
+    }
+    done
+}
+
+fn write_turned(path: &str, new: &str, by: WICBitmapTransformOptions) -> windows::core::Result<()> {
+    let (from, to) = (mf_win::to_wide(path), mf_win::to_wide(new));
     // SAFETY: COM calls with live arguments on a thread of our own; the files are closed when the block ends.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -281,12 +290,8 @@ pub fn turn_file(path: &str, degrees: i64) -> windows::core::Result<()> {
         frame.SetPixelFormat(&mut format)?;
         frame.WriteSource(&turned, std::ptr::null())?;
         frame.Commit()?;
-        encoder.Commit()?;
+        encoder.Commit()
     }
-    std::fs::rename(&new, path).map_err(|e| {
-        let _ = std::fs::remove_file(&new);
-        windows::core::Error::from(e)
-    })
 }
 
 /// The largest size with this shape that fits the box, never larger than the picture itself.

@@ -79,7 +79,7 @@ try {
                 $Cases | ForEach-Object { (Get-ChildItem tests\ui -Filter "$_-*.json" | Select-Object -First 1).FullName }
             })
         # The whole suite runs side by side; the cases that measure say "alone" and follow one by one.
-        [string[]]$jobs = @(if ($Cases -contains "all") { "--jobs", "6" })
+        [string[]]$jobs = @(if ($Cases -contains "all") { "--jobs", "10" })
         Invoke-Step $Name { & $mfcheck ui run @jobs @paths }
     }
     function Add-CaseGate([string]$Id, [string]$Threshold, [string]$Name, [string[]]$Cases) {
