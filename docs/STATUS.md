@@ -4,7 +4,7 @@
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 done: MediaForm runs on its own engine,
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
-M7 done in its automated parts: v0.1.0.14 is published on GitHub with the installer, the portable zip and the signed
+M7 done in its automated parts: v0.1.0.15 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
 demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is built:
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
@@ -167,8 +167,10 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   sound, looks and motion, real monitors and a real shutdown of Windows (its messages were sent by hand), and that the
   pointer vanishes on the screen (test windows are off-screen). Known and left: two presses of N within about 20 ms can
   count as one; a queue of tens of thousands of files that are all gone keeps the window busy until it is through.
-- **JPEG XL and other picture formats** (DEC-070, the owner's request of 2026-12-27), built as v0.1.0.15 and **not yet
-  published** (waits for the owner's word). Release gate 5/5 (2026-12-27-release-008e204); case 118 is new. The owner was
+- **JPEG XL and other picture formats** (DEC-070, the owner's request of 2026-12-27), released in
+  v0.1.0.15 with the owner's word. The published manifest's signature verifies, its hash and size match the installer,
+  `releases/latest/download/` serves it, and the program in the published zip passes its self-check, JPEG XL included.
+  (Its build-info says "dirty", as v0.1.0.14's does: GitHub's build rewrites `THIRD-PARTY-NOTICES.md` with the same text.) Release gate 5/5 (2026-12-27-release-008e204); case 118 is new. The owner was
   using the PC, so everything ran on one processor: 111 of the 118 cases pass there, and case 51 when run alone. 32, 52, 53,
   55 and 56 miss their time limits on one processor, as v0.1.0.13 does under the same condition: rerun them when the PC
   is free. Case 117 (a damaged cover) failed 2 of 6 times there, but the cover was right each time: the program had gone
