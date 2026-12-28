@@ -53,7 +53,8 @@ project's signing key before they are installed.
   taskbar buttons.
 - **Music** shows its cover, title, artist and album.
 - **Photos:** a folder becomes a strip you can hold an arrow through at up to 20 photos a second; zoom, pan, turn and
-  slideshow. JPEG, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, icons and camera RAW, through Windows' own decoders.
+  slideshow. JPEG, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, icons and camera RAW through Windows' own decoders;
+  JPEG XL, JPEG 2000, Photoshop, Targa, OpenEXR, Radiance HDR, DDS, QOI and more through MediaForm's.
 
 <table>
   <tr>

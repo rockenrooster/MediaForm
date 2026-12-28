@@ -23,7 +23,7 @@ $root = Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
     $profileArgs = if ($Release) { @("--release") } else { @() }
-    & cargo build @profileArgs -p mf-app
+    & cargo build @profileArgs -p mf-app -p mf-jxl
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     $engine = Join-Path $root "engine\bin"
     if (-not (Test-Path (Join-Path $engine "libmpv-2.dll"))) { throw "The engine is missing: run scripts\fetch-engine.ps1 first." }

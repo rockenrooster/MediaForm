@@ -6,6 +6,7 @@ ffmpeg on PATH and, for HEIC, WIC's own HEIF encoder through `mfcheck photo-spik
 .DESCRIPTION
 - browse-jpeg\: 120 photo-like 24-MP JPEGs (6000x4000, 4:2:0, about 11 MB each, like a camera's).
 - browse-heic\: 24 12-MP HEICs made from the first JPEGs (only where Windows can encode HEIF).
+- formats\: one small picture in every format Windows decodes; more\: in the formats MediaForm decodes (DEC-070).
 Existing folders are kept unless -Force.
 #>
 [CmdletBinding()]
@@ -90,5 +91,74 @@ if (-not (Test-Path (Join-Path $formats "orient-8.jpg"))) {
     [IO.File]::WriteAllText((Join-Path $formats "not-a-photo.jpg"), "This is not a picture.")
     $whole = [IO.File]::ReadAllBytes((Join-Path $formats "baseline.jpg"))
     [IO.File]::WriteAllBytes((Join-Path $formats "cut-short.jpg"), $whole[0..([int]($whole.Length / 3))])
+}
+# more\: the same picture in the formats MediaForm decodes itself (DEC-070, case 118): JPEG XL and the engine's. ffmpeg
+# writes most of them; Photoshop's, a DXT1 texture and a cursor are written here byte by byte.
+$more = Join-Path $out "more"
+if ($Force -and (Test-Path $more)) { Remove-Item -Recurse -Force $more }
+if (-not (Test-Path (Join-Path $more "done"))) {
+    New-Item -ItemType Directory -Force $more | Out-Null
+    $base = "color=c=0x808080:s=600x400,drawbox=x=0:y=0:w=150:h=100:color=0xFF0000:t=fill"
+    $half = "format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(gt(X,299),0,255)'"
+    function MakeMore([string]$name, [string[]]$extra, [string]$vf = "", [string]$from = $base) {
+        $ffArgs = @("-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", $from)
+        if ($vf) { $ffArgs += @("-vf", $vf) }
+        & ffmpeg @ffArgs -frames:v 1 @extra (Join-Path $more $name)
+        if ($LASTEXITCODE -ne 0) { throw "ffmpeg could not make $name" }
+    }
+    $jxl = @("-c:v", "libjxl")
+    MakeMore "lossy.jxl" ($jxl + @("-pix_fmt", "rgb24"))
+    MakeMore "lossless.jxl" ($jxl + @("-distance", "0", "-pix_fmt", "rgb24"))
+    MakeMore "deep.jxl" ($jxl + @("-pix_fmt", "rgb48le"))
+    MakeMore "grey.jxl" ($jxl + @("-pix_fmt", "gray"))
+    MakeMore "see-through.jxl" ($jxl + @("-distance", "0", "-pix_fmt", "rgba")) $half
+    # Display P3 green, which is 107, 194, 26 in sRGB.
+    MakeMore "display-p3.jxl" ($jxl + @("-pix_fmt", "rgb24")) "setparams=color_primaries=smpte432:color_trc=iec61966-2-1:colorspace=gbr" "color=c=0x80C040:s=600x400,format=rgb24"
+    MakeMore "picture.tga" @("-pix_fmt", "bgr24")
+    MakeMore "see-through.tga" @("-pix_fmt", "bgra") $half
+    foreach ($e in "qoi", "ppm", "pam", "pcx", "sgi") { MakeMore "picture.$e" @("-pix_fmt", "rgb24") }
+    MakeMore "picture.pgm" @("-pix_fmt", "gray")
+    Copy-Item (Join-Path $more "picture.ppm") (Join-Path $more "picture.pnm")
+    MakeMore "picture.pbm" @("-pix_fmt", "monob") "" "color=c=black:s=600x400,drawbox=x=0:y=0:w=150:h=100:color=white:t=fill"
+    foreach ($e in "jp2", "j2k") { MakeMore "picture.$e" @("-c:v", "libopenjpeg", "-pix_fmt", "rgb24") }
+    # These hold light: half of white's is 188 on a screen.
+    foreach ($e in "exr", "hdr", "pfm") { MakeMore "light.$e" @("-pix_fmt", "gbrpf32le") }
+
+    $w = 600; $h = 400
+    # Photoshop: the header, three empty sections, then the flattened picture as raw planes.
+    $psd = [IO.MemoryStream]::new(); $bw = [IO.BinaryWriter]::new($psd)
+    $bw.Write([byte[]](0x38, 0x42, 0x50, 0x53, 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 1, 0x90, 0, 0, 2, 0x58, 0, 8, 0, 3))
+    $bw.Write([byte[]]::new(14))
+    foreach ($plane in 255, 0, 0) {
+        $line = [byte[]]::new($w); $top = [byte[]]::new($w)
+        [Array]::Fill($line, [byte]128); [Array]::Fill($top, [byte]128); [Array]::Fill($top, [byte]$plane, 0, 150)
+        for ($y = 0; $y -lt $h; $y++) { $bw.Write([byte[]]($y -lt 100 ? $top : $line)) }
+    }
+    $bw.Flush()
+    [IO.File]::WriteAllBytes((Join-Path $more "picture.psd"), $psd.ToArray())
+    # A DirectDraw texture, DXT1: one colour in each block of 4 x 4 (red is 148 pixels wide here).
+    $dds = [IO.MemoryStream]::new(); $bw = [IO.BinaryWriter]::new($dds)
+    $bw.Write([Text.Encoding]::ASCII.GetBytes("DDS "))
+    foreach ($v in 124, 0x81007, $h, $w, ($w * $h / 2), 0, 0) { $bw.Write([int]$v) }
+    $bw.Write([byte[]]::new(44))
+    $bw.Write([int]32); $bw.Write([int]4); $bw.Write([Text.Encoding]::ASCII.GetBytes("DXT1")); $bw.Write([byte[]]::new(20))
+    $bw.Write([int]0x1000); $bw.Write([byte[]]::new(16))
+    $red = [byte[]](0x00, 0xF8, 0, 0, 0, 0, 0, 0); $grey = [byte[]](0x10, 0x84, 0, 0, 0, 0, 0, 0)
+    for ($y = 0; $y -lt $h / 4; $y++) { for ($x = 0; $x -lt $w / 4; $x++) { $bw.Write([byte[]]($y -lt 25 -and $x -lt 37 ? $red : $grey)) } }
+    $bw.Flush()
+    [IO.File]::WriteAllBytes((Join-Path $more "picture.dds"), $dds.ToArray())
+    # A cursor is an icon that says 2 and names its hot spot.
+    $cur = [IO.File]::ReadAllBytes((Join-Path $out "formats\picture.ico"))
+    $cur[2] = 2; foreach ($i in 10..13) { $cur[$i] = 0 }
+    [IO.File]::WriteAllBytes((Join-Path $more "picture.cur"), $cur)
+
+    # Files that are not what their names say, and damaged ones.
+    Copy-Item (Join-Path $more "lossy.jxl") (Join-Path $more "really-jxl.jpg")
+    Copy-Item (Join-Path $out "formats\baseline.jpg") (Join-Path $more "really-jpeg.jxl")
+    Copy-Item (Join-Path $out "formats\baseline.jpg") (Join-Path $more "really-jpeg.tga")
+    foreach ($e in "jxl", "tga", "exr") { [IO.File]::WriteAllText((Join-Path $more "text.$e"), "This is not a picture.") }
+    $whole = [IO.File]::ReadAllBytes((Join-Path $more "lossy.jxl"))
+    [IO.File]::WriteAllBytes((Join-Path $more "cut-short.jxl"), $whole[0..([int]($whole.Length / 3))])
+    Set-Content (Join-Path $more "done") "made by make-photos.ps1"
 }
 Get-ChildItem $out -Directory | ForEach-Object { "{0}: {1} files" -f $_.Name, (Get-ChildItem $_.FullName -File).Count }

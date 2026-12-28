@@ -1082,3 +1082,27 @@ Memory levels off in every activity. At rest after 180 songs with covers it is 1
 a window with a cover 180 where it was 559. The update drill passes 10 of 10. Two rows of the robustness test had stopped
 working when folders could be opened: their pipe had no file type, so it was looked at as a folder first, which used up
 its one connection. It has one now, and 9 of 9 pass.
+
+**DEC-070 — JPEG XL and other picture formats.** The owner, 2026-12-27: "please support jpegxl and other image format". WIC
+decodes none of them. Windows 11 26H2 lists a "Microsoft JPEG XL Decoder" in `windowscodecs.dll`, but it is an entry
+without a decoder behind it: every test file fails with "component not found" until a Store extension is installed.
+
+- *JPEG XL* is decoded by the `jxl` crate 0.8.0 (jxl-rs, BSD-3-Clause; the decoder of Chrome and Firefox). This is the one
+  exception to D17's "no image crates", whose reason (Windows has it already) does not hold here. It replaces nothing.
+  Inside MediaForm.exe it would cost 1.1 to 2.0 MB, past B14's 1.5 MB, so it is a file of its own, `mf_jxl.dll` (2.3 MB),
+  loaded with the first such picture: the program grows by 16 KB and start-up does not touch the DLL. The DLL is built
+  to unwind, so a damaged file that trips the decoder is an error sentence; the program itself aborts on a panic.
+  Measured on one core, 24 MP: 3.7 s without SIMD, 2.4 s with SSE4.2, 0.91 s with AVX2, 0.71 s with AVX2 and the decoder's
+  crates optimised for speed, which is what ships. A picture uses up to four threads. The engine was not rebuilt with
+  libjxl: a new engine is a full corpus run and a release of its own.
+- *Everything else* the pinned engine already decodes. Each picture gets a core without window or sound (3 ms to start),
+  and `screenshot-raw` gives its pixels with their alpha. OpenEXR, Radiance HDR and PFM come as stored, linear light: they
+  are taken in 16 bits and given the sRGB curve, half of white becoming 188; brighter than white is white.
+- *Left out:* SVG (a renderer of its own; Direct2D's knows no text), DPX and other formats with a tone curve of their own, and the
+  RAW extensions that mostly mean something else (`raw`, `cap`, `ptx`, `eip`, `ari`). CMYK JPEG XL gives an error sentence. A
+  JPEG XL file cut short gives one too. No camera RAW file is here to try the 15 added extensions with; they are the ones
+  Windows' RAW decoder names.
+- *Checked:* case 118 (31 files by their pixels, wrong names, text files, a cut one), 96 damaged files browsed one by one, HDR,
+  animated and 24-MP pictures; a 24-MP JPEG XL equals libjxl's decoding by 60 dB.
+- *Seen and not changed:* the same `windowscodecs.dll` lists a RAW decoder, so `decoder_installed` may say yes on a PC
+  without the Raw Image Extension, and the plain sentence shows instead of the one that names it.

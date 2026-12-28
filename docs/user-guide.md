@@ -44,8 +44,8 @@ Files without a picture show their cover (or a music note) with title, artist an
 
 ## Photos
 
-Open a photo (JPEG, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, icons, camera RAW) and the photos of its folder become
-a strip in name order; open several and exactly those are the strip. **Left** and **Right** (or the bar's arrows)
+Open a photo (JPEG, JPEG XL, PNG, HEIC, WebP, AVIF, TIFF, BMP, JPEG XR, JPEG 2000, Photoshop, Targa, OpenEXR, Radiance
+HDR, DDS, QOI, PCX, PPM, icons, camera RAW) and the photos of its folder become a strip in name order; open several and exactly those are the strip. **Left** and **Right** (or the bar's arrows)
 move one photo, **Home** and **End** to the ends; hold an arrow and they run past like a film, up to 20 a second.
 
 - **Zoom:** the mouse wheel zooms around the pointer, **+** and **−** around the middle, **1** shows actual pixels,
@@ -59,7 +59,8 @@ move one photo, **Home** and **End** to the ends; hold an arrow and they run pas
 The bar hides after a moment, as over a film; move the mouse to bring it back.
 
 HEIC (iPhone photos), AVIF and camera RAW need free Microsoft Store extensions that Windows usually has; when one is
-missing, MediaForm says which and offers its Store page. Animated GIFs play like short videos.
+missing, MediaForm says which and offers its Store page. JPEG XL needs nothing. Of an animated JPEG XL the first picture
+shows, and of a Photoshop file the flattened picture it holds. Animated GIFs play like short videos.
 
 ## Mini player
 

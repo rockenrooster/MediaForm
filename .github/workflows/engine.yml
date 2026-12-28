@@ -59,7 +59,7 @@ jobs:
       - name: MediaForm starts on the new engine
         shell: pwsh
         run: |
-          cargo build --release -p mf-app
+          cargo build --release -p mf-app -p mf-jxl
           $zip = Get-ChildItem engine-zips -Filter "*-win64.zip" | Select-Object -First 1
           Expand-Archive $zip.FullName -DestinationPath engine-new
           Copy-Item engine-new\libmpv-2.dll target\release\

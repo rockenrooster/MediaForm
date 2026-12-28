@@ -31,6 +31,9 @@ thumbnail strips. Animated GIF and animated WebP keep playing through the engine
 
 ### 3.1 No engine
 
+Except for the formats only the engine can decode (§4, DEC-070): each such picture gets a core of its own, without a
+window or sound, for the few milliseconds it takes (`stills.rs`). The player's own core never sees a photo.
+
 Still images do not go through mpv: a file load there costs a demuxer, a decoder and often a video-chain restart per
 picture, and it cannot decode a JPEG at a fraction of its size. Photos are decoded by WIC (Windows Imaging Component,
 already used for covers, PLAN D17: no image crate) on worker threads and shown by the interface.
@@ -100,6 +103,9 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
 - `gif` and `webp` are looked at when opened: more than one frame goes to the engine (a film), one frame is a photo.
 - HEIC/HEIF need Microsoft's "HEIF Image Extensions" and "HEVC Video Extensions"; AVIF needs "AV1 Video Extension";
   RAW needs "Raw Image Extension". All are WIC codecs from the Microsoft Store; MediaForm installs nothing.
+- Formats Windows has no decoder for (owner, 2026-12-27, DEC-070) are decoded by MediaForm: `jxl` by `mf_jxl.dll`; `jp2
+  j2k tga qoi dds exr hdr ppm pgm pbm pnm pcx` by the engine, and, opened but not registered, `psd pam pfm sgi j2c jpc
+  jpf jpx`. `cur` and 15 more camera RAW extensions go to Windows' decoders. SVG is not among them.
 - Registration and its exact removal follow `plans/03-platform-release.md` §4 (a `MediaForm.Image` ProgID next to the
   video and audio ones); G7.3 covers it again.
 
@@ -107,7 +113,7 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
 
 `tools\corpus\make-photos.ps1` makes `tools\corpus\out\photos\formats\` with the ffmpeg on PATH (JPEG, PNG 8- and
 16-bit, BMP, TIFF, WebP lossy and lossless, AVIF, an icon) and WIC's own encoders through `mfcheck photo-convert`
-(HEIC, JPEG XR), the same picture stored turned for each EXIF orientation 1–8 (the APP1 block written by the script),
+(HEIC, JPEG XR), the formats MediaForm decodes itself in `more\` (case 118), the same picture stored turned for each EXIF orientation 1–8 (the APP1 block written by the script),
 a text file named `.jpg` and a JPEG cut short. Each picture is grey with a red block in its top-left corner, so
 orientation and colour are checked from pixels of the composed window (case 58). Not covered: progressive JPEG
 (ffmpeg writes baseline only), camera RAW (nothing here writes it), and the missing-codec sentence (every codec is

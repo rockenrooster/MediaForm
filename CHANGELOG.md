@@ -4,6 +4,11 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+- **JPEG XL pictures** (`.jxl`) open as photos, with nothing to install: MediaForm brings its own decoder. Transparency, wide colours and turned pictures are right; of an animated one the first picture shows.
+- **More picture formats** open as photos too: JPEG 2000, Photoshop, Targa, OpenEXR, Radiance HDR, DDS textures, QOI, PCX, SGI, PPM and its relatives, and cursors. They can be browsed, zoomed, turned and copied as every other photo.
+- **More camera RAW files:** Canon CRW, Nikon NRW, Sony SR2 and SRF, Hasselblad 3FR and FFF, Phase One IIQ, Leica RWL, Kodak, Mamiya, Minolta, Epson, Leaf and Sigma.
+- A JPEG XL picture whose name ends in another photo type, such as `.jpg`, is recognised and shown.
+
 ## 0.1.0.14 - 2026-12-27
 
 ### Your place and your settings

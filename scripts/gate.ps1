@@ -34,7 +34,7 @@ try {
     $started = Get-Date
 
     Write-Host "building the release build" -ForegroundColor DarkGray
-    & cargo build --release -p mf-app -p mf-check 2>&1 | Select-Object -Last 1 | Write-Host
+    & cargo build --release -p mf-app -p mf-jxl -p mf-check 2>&1 | Select-Object -Last 1 | Write-Host
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 
     $gates = [System.Collections.Generic.List[object]]::new()
@@ -191,7 +191,7 @@ try {
 
             Add-CaseGate "G1.3" "natural-order folder queue; queue ends; several files open as exactly that set; 10-minute file resumes within 1 s, 2-minute file does not" "ui-g1.3" @("04", "16", "25", "26", "27", "28") | Out-Null
 
-            & cargo build -p mf-app 2>&1 | Select-Object -Last 1 | Write-Host
+            & cargo build -p mf-app -p mf-jxl 2>&1 | Select-Object -Last 1 | Write-Host
             $d = Invoke-Step "debug-every-file" { & $mfcheck ui soak --every --exe (Join-Path $build "debug\MediaForm.exe") }
             Add-Gate "G1.4" "debug build opens every corpus file; the blocking-call assertion (plans/01-engine.md 6.4) never fires" (Get-Line $d '(PASS|FAIL) (every file|soak)') (V ($d.Exit -eq 0))
         }

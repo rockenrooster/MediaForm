@@ -57,6 +57,8 @@ Name: "filetypes"; Description: "Offer MediaForm for video and audio files (you 
 [Files]
 Source: "{#SourceDir}\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
+; The JPEG XL decoder (DEC-070).
+Source: "{#SourceDir}\mf_jxl.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\build-info.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion

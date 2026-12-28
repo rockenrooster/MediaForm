@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/mf-engine", "crates/mf-core", "crates/mf-win", "crates/mf-app", "crates/mf-check"]
+members = ["crates/mf-engine", "crates/mf-core", "crates/mf-win", "crates/mf-app", "crates/mf-check", "crates/mf-jxl"]
 
 [workspace.package]
 edition = "2024"
@@ -34,6 +34,19 @@ codegen-units = 1
 panic = "abort"
 strip = true
 debug = false
+
+# The JPEG XL decoder is all arithmetic: optimised for speed, a 24-MP picture takes 22 % less time for 0.45 MB (DEC-070).
+[profile.release.package.jxl]
+opt-level = 3
+[profile.release.package.jxl_simd]
+opt-level = 3
+[profile.release.package.jxl_transforms]
+opt-level = 3
+
+# mf_jxl.dll as it is shipped (scripts\build.ps1): a panic in the decoder unwinds to `mf_jxl_decode`, which reports it.
+[profile.jxl]
+inherits = "release"
+panic = "unwind"
 
 [profile.dev]
 panic = "abort"

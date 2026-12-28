@@ -1,0 +1,16 @@
+[package]
+name = "mf-jxl"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "mf_jxl.dll: the JPEG XL decoder (the jxl crate) behind two C functions. MediaForm.exe loads it when the first such picture is opened."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jxl = { version = "=0.8.0", default-features = false, features = ["avx"] }
+
+[lints]
+workspace = true

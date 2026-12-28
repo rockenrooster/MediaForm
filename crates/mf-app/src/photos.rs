@@ -383,9 +383,127 @@ fn bits_per_pixel(f: &IWICImagingFactory, fmt: &GUID) -> windows::core::Result<u
     }
 }
 
-/// Decodes one photo for a `bw`×`bh` box (§3.2): scaled inside the decoder when it can, else decoded whole into
-/// memory and scaled from there; turned as its EXIF says; colour-managed to sRGB; premultiplied BGRA.
+/// `source` with its colours in sRGB, 32-bit BGRA with the alpha not multiplied in.
+fn in_srgb(
+    f: &IWICImagingFactory,
+    source: &IWICBitmapSource,
+    profile: &IWICColorContext,
+) -> windows::core::Result<IWICBitmapSource> {
+    // SAFETY: COM calls on live objects.
+    unsafe {
+        let srgb = f.CreateColorContext()?;
+        srgb.InitializeFromExifColorSpace(1)?;
+        let bgra = f.CreateFormatConverter()?;
+        bgra.Initialize(
+            source,
+            &GUID_WICPixelFormat32bppBGRA,
+            WICBitmapDitherTypeNone,
+            None,
+            0.0,
+            WICBitmapPaletteTypeCustom,
+        )?;
+        let t = f.CreateColorTransformer()?;
+        t.Initialize(&bgra, profile, &srgb, &GUID_WICPixelFormat32bppBGRA)?;
+        t.cast()
+    }
+}
+
+/// `source` as premultiplied BGRA.
+fn premultiplied(
+    f: &IWICImagingFactory,
+    source: &IWICBitmapSource,
+) -> windows::core::Result<IWICBitmapSource> {
+    // SAFETY: COM calls on live objects.
+    unsafe {
+        let conv = f.CreateFormatConverter()?;
+        conv.Initialize(
+            source,
+            &GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapDitherTypeNone,
+            None,
+            0.0,
+            WICBitmapPaletteTypeCustom,
+        )?;
+        conv.cast()
+    }
+}
+
+/// The size and the pixels of a 32-bit `source`.
+fn pixels(source: &IWICBitmapSource) -> windows::core::Result<(u32, u32, Vec<u8>)> {
+    let (mut w, mut h) = (0u32, 0u32);
+    // SAFETY: the buffer is sized from what the source reports.
+    unsafe {
+        source.GetSize(&mut w, &mut h)?;
+        let mut bgra = vec![0u8; w as usize * h as usize * 4];
+        source.CopyPixels(std::ptr::null(), w * 4, &mut bgra)?;
+        Ok((w, h, bgra))
+    }
+}
+
+/// Decodes one photo for a `bw`×`bh` box: with MediaForm's own decoders the types Windows has none for (stills.rs), with
+/// Windows' the others, and whichever can read it when a file is not what its name says.
 pub fn decode(f: &IWICImagingFactory, path: &str, q: Quality, bw: u32, bh: u32) -> Result<Picture, String> {
+    if crate::stills::ours(path) {
+        return decode_ours(f, path, q, bw, bh).or_else(|e| decode_wic(f, path, q, bw, bh).map_err(|_| e));
+    }
+    decode_wic(f, path, q, bw, bh).or_else(|e| {
+        if crate::stills::looks_like_jxl(path) {
+            decode_ours(f, path, q, bw, bh)
+        } else {
+            Err(e)
+        }
+    })
+}
+
+/// A photo decoded whole by stills.rs, already turned the way it is shown: scaled, in sRGB, premultiplied.
+fn decode_ours(f: &IWICImagingFactory, path: &str, q: Quality, bw: u32, bh: u32) -> Result<Picture, String> {
+    let still = crate::stills::decode(f, path)?;
+    let run = || -> windows::core::Result<Picture> {
+        let (mut src_w, mut src_h) = (0u32, 0u32);
+        // SAFETY: COM calls on live objects; the profile is copied by WIC.
+        unsafe {
+            still.bitmap.GetSize(&mut src_w, &mut src_h)?;
+            let profile = (!still.icc.is_empty())
+                .then(|| {
+                    let c = f.CreateColorContext()?;
+                    c.InitializeFromMemory(&still.icc)?;
+                    Ok::<_, windows::core::Error>(c)
+                })
+                .and_then(Result::ok);
+            let mut source: IWICBitmapSource = still.bitmap.cast()?;
+            if profile.is_none() {
+                source = premultiplied(f, &source)?;
+            }
+            let (tw, th) = fit(src_w, src_h, bw, bh);
+            let (dw, dh) = match q {
+                Quality::Full => (tw, th),
+                Quality::Quick => ((tw / 4).max(1), (th / 4).max(1)),
+            };
+            if (dw, dh) != (src_w, src_h) {
+                let s = f.CreateBitmapScaler()?;
+                s.Initialize(&source, dw, dh, WICBitmapInterpolationModeFant)?;
+                source = s.cast()?;
+            }
+            if let Some(p) = profile {
+                source = premultiplied(f, &in_srgb(f, &source, &p).unwrap_or(source))?;
+            }
+            let (w, h, bgra) = pixels(&source)?;
+            Ok(Picture {
+                w,
+                h,
+                bgra,
+                src_w,
+                src_h,
+                decode_ms: 0.0,
+            })
+        }
+    };
+    run().map_err(|e| format!("This photo could not be read ({e})."))
+}
+
+/// Decodes one photo for a `bw`×`bh` box with Windows' decoders (§3.2): scaled inside the decoder when it can, else
+/// decoded whole into memory and scaled from there; turned as its EXIF says; colour-managed to sRGB; premultiplied BGRA.
+fn decode_wic(f: &IWICImagingFactory, path: &str, q: Quality, bw: u32, bh: u32) -> Result<Picture, String> {
     let wide = mf_win::to_wide(path);
     let words = |e: windows::core::Error| describe(f, path, &e);
     // SAFETY: COM calls on live objects created here; buffers are sized from the sizes the codec reports.
@@ -486,41 +604,13 @@ pub fn decode(f: &IWICImagingFactory, path: &str, q: Quality, bw: u32, bh: u32) 
         // Colour: an embedded profile (Display P3, Adobe RGB, …) becomes sRGB; failures leave the colours as stored.
         mark("scaled-setup");
         if let Some(profile) = embedded_profile(f, &frame) {
-            let converted = (|| -> windows::core::Result<IWICBitmapSource> {
-                let srgb = f.CreateColorContext()?;
-                srgb.InitializeFromExifColorSpace(1)?;
-                let bgra = f.CreateFormatConverter()?;
-                bgra.Initialize(
-                    &source,
-                    &GUID_WICPixelFormat32bppBGRA,
-                    WICBitmapDitherTypeNone,
-                    None,
-                    0.0,
-                    WICBitmapPaletteTypeCustom,
-                )?;
-                let t = f.CreateColorTransformer()?;
-                t.Initialize(&bgra, &profile, &srgb, &GUID_WICPixelFormat32bppBGRA)?;
-                t.cast()
-            })();
-            if let Ok(c) = converted {
+            if let Ok(c) = in_srgb(f, &source, &profile) {
                 source = c;
             }
         }
         mark("colour");
-        let conv = f.CreateFormatConverter().map_err(words)?;
-        conv.Initialize(
-            &source,
-            &GUID_WICPixelFormat32bppPBGRA,
-            WICBitmapDitherTypeNone,
-            None,
-            0.0,
-            WICBitmapPaletteTypeCustom,
-        )
-        .map_err(words)?;
-        let (mut ow, mut oh) = (0u32, 0u32);
-        conv.GetSize(&mut ow, &mut oh).map_err(words)?;
-        let mut bgra = vec![0u8; (ow * oh * 4) as usize];
-        conv.CopyPixels(std::ptr::null(), ow * 4, &mut bgra)
+        let (ow, oh, bgra) = premultiplied(f, &source)
+            .and_then(|s| pixels(&s))
             .map_err(words)?;
         mark("pixels");
         // Development instances: where a decode's time goes (`MEDIAFORM_DEV_PHOTO_TIMING`).
@@ -589,9 +679,7 @@ pub fn describe(f: &IWICImagingFactory, path: &str, e: &windows::core::Error) ->
             "heic" | "heif" | "hif" => Some("HEIF Image Extensions and HEVC Video Extensions"),
             "avif" => Some("AV1 Video Extension"),
             "webp" => Some("Webp Image Extensions"),
-            "dng" | "cr2" | "cr3" | "nef" | "arw" | "orf" | "rw2" | "raf" | "pef" | "srw" => {
-                Some("Raw Image Extension")
-            }
+            _ if mf_core::filetypes::is_raw(path) => Some("Raw Image Extension"),
             _ => None,
         };
         if let Some(n) = need.filter(|_| !decoder_installed(f, &ext)) {

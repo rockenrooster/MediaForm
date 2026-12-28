@@ -27,12 +27,23 @@ pub const AUDIO: &[&str] = &[
 /// Still pictures, registered (plans/05-photos.md §4). GIF is not here: GIFs are films and play in the engine.
 pub const IMAGE: &[&str] = &[
     "jpg", "jpeg", "jpe", "jfif", "png", "bmp", "dib", "tif", "tiff", "webp", "heic", "heif", "hif", "avif",
-    "jxr", "wdp", "ico",
+    "jxr", "wdp", "ico", "cur", "jxl", "jp2", "j2k", "tga", "qoi", "dds", "exr", "hdr", "ppm", "pgm", "pbm",
+    "pnm", "pcx",
 ];
 
-/// Camera RAW: shown when chosen or dropped (Windows' Raw Image Extension decodes them), never registered.
+/// Shown when chosen or dropped, never registered: camera RAW (Windows' Raw Image Extension decodes them), and pictures
+/// whose better home is the program that made them. Left out of the extensions Windows' RAW decoder names are those
+/// that mostly mean something else (`raw`, `cap`, `ptx`, `eip`, `ari`).
 pub const RAW: &[&str] = &[
-    "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef", "srw",
+    "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "sr2", "srf", "orf", "ori", "rw2", "rwl", "raf", "pef",
+    "srw", "3fr", "fff", "erf", "kdc", "dcr", "k25", "mef", "mos", "iiq", "mrw", "x3f", "psd", "pam", "pfm",
+    "sgi", "j2c", "jpc", "jpf", "jpx",
+];
+
+/// The pictures above that Windows cannot decode and the engine can (DEC-070).
+pub const BY_ENGINE: &[&str] = &[
+    "jp2", "j2k", "j2c", "jpc", "jpf", "jpx", "tga", "qoi", "dds", "exr", "hdr", "pfm", "ppm", "pgm", "pbm",
+    "pnm", "pam", "pcx", "sgi", "psd",
 ];
 
 pub const SUBTITLES: &[&str] = &["srt", "ass", "ssa", "sub", "vtt", "sup", "idx"];
@@ -61,6 +72,20 @@ pub fn kind_of(path: &str) -> Option<Kind> {
 /// A still picture for the photo view.
 pub fn is_photo(path: &str) -> bool {
     kind_of(path) == Some(Kind::Image)
+}
+
+/// A picture for the engine's decoders.
+pub fn by_engine(path: &str) -> bool {
+    BY_ENGINE.contains(&ext(path).as_str())
+}
+
+/// A camera RAW file, for Windows' Raw Image Extension.
+pub fn is_raw(path: &str) -> bool {
+    RAW.contains(&ext(path).as_str()) && !by_engine(path)
+}
+
+pub fn is_jxl(path: &str) -> bool {
+    ext(path) == "jxl"
 }
 
 pub fn is_subtitle(path: &str) -> bool {
@@ -308,6 +333,15 @@ mod tests {
         assert!(is_subtitle("x.SRT"));
         assert!(dialog_pattern(&[Kind::Audio]).starts_with("*.mp3;"));
         assert!(dialog_pattern(&[Kind::Image]).contains("*.heic;"));
+        assert_eq!(kind_of("a.JXL"), Some(Kind::Image));
+        assert!(is_jxl("a.JXL") && !by_engine("a.jxl") && by_engine("b.Tga") && !by_engine("c.jpg"));
+        // Whatever the engine decodes is a photo, and no extension is in two lists.
+        assert!(BY_ENGINE.iter().all(|e| IMAGE.contains(e) || RAW.contains(e)));
+        let mut all: Vec<&str> = [VIDEO, AUDIO, IMAGE, RAW, SUBTITLES].concat();
+        let n = all.len();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), n);
     }
 
     #[test]

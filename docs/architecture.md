@@ -11,6 +11,7 @@ where things are.
 | `mf-core` | Engine options, the `Player` session, the pure `PlayerState` reducer, settings, resume policy, logs, natural order, power policy, the updater's logic and trust checks | No `unsafe`, no window |
 | `mf-win` | Windows helpers for both programs: the video device and off-screen target, wide strings, CNG (SHA-256, RSA), WinHTTP | `unsafe` underneath, safe to call |
 | `mf-app` | `MediaForm.exe`: the window, composition, the interface, Windows integration | One `App` on the UI thread |
+| `mf-jxl` | `mf_jxl.dll`: the `jxl` crate behind two C functions, loaded with the first JPEG XL picture (`stills.rs`, DEC-070) | Built to unwind (`--profile jxl`), so a damaged file is an error and not a crash |
 | `mf-check` | `mfcheck.exe`: doctor, corpus oracles, fuzz, first-frame probe, the off-screen interface runner, smtc-probe | Never touches the owner's desktop or speakers |
 
 ## Threads

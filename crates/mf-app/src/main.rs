@@ -14,6 +14,7 @@ mod photos;
 mod platform;
 mod selection;
 mod smtc;
+mod stills;
 mod taskbar;
 mod thumbs;
 mod ui;
@@ -151,7 +152,8 @@ fn print_out(text: &str) {
     let _ = out.flush();
 }
 
-/// `--self-check`: the engine next to the program loads, starts and stops (used by scripts\build.ps1).
+/// `--self-check`: the engine next to the program loads, starts and stops, and the JPEG XL decoder beside it decodes a
+/// picture (used by scripts\build.ps1).
 fn self_check() -> i32 {
     let dir = std::env::current_exe()
         .ok()
@@ -163,6 +165,10 @@ fn self_check() -> i32 {
             print_out(&format!("self-check: {e}"));
             return 1;
         }
+    }
+    if let Err(e) = stills::self_check() {
+        print_out(&format!("self-check: {e}"));
+        return 1;
     }
     let tmp = std::env::temp_dir();
     let mut cfg = mf_core::EngineConfig::new(tmp.clone(), tmp.clone(), tmp);

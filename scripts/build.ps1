@@ -37,8 +37,12 @@ if (-not $SkipBuild) {
     $remap = @("$($env:USERPROFILE)=home", "$root=mediaform", "$cargoHome=cargo") | ForEach-Object { "'--remap-path-prefix=$_'" }
     & cargo build --release -p mf-app --target-dir $distTarget --config "target.x86_64-pc-windows-msvc.rustflags=[$($remap -join ', ')]"
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+    # The JPEG XL decoder in a profile of its own, whose panics unwind to its caller (DEC-070).
+    & cargo build --profile jxl -p mf-jxl --target-dir $distTarget --config "target.x86_64-pc-windows-msvc.rustflags=[$($remap -join ', ')]"
+    if ($LASTEXITCODE -ne 0) { throw "cargo build of mf_jxl.dll failed" }
 }
 $exe = Join-Path $distTarget "release\MediaForm.exe"
+$jxl = Join-Path $distTarget "jxl\mf_jxl.dll"
 
 # The C runtime must be linked statically: no vcruntime, msvcp or universal-CRT imports (PLAN §3).
 function Get-PeImports([string]$path) {
@@ -70,11 +74,11 @@ function Get-PeImports([string]$path) {
     return $names
 }
 $imports = Get-PeImports $exe
-$crt = $imports | Where-Object { $_ -match '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' }
-if ($crt) { throw "MediaForm.exe imports the C runtime dynamically: $($crt -join ', ')" }
+$crt = @($imports) + @(Get-PeImports $jxl) | Where-Object { $_ -match '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' }
+if ($crt) { throw "MediaForm.exe or mf_jxl.dll imports the C runtime dynamically: $($crt -join ', ')" }
 
-# THIRD-PARTY-NOTICES.md (plans/03-platform-release.md §14): the crates linked into MediaForm.exe, from cargo
-# metadata (normal dependencies of mf-app; procedural macros only run at build time and are left out), then the
+# THIRD-PARTY-NOTICES.md (plans/03-platform-release.md §14): the crates linked into MediaForm.exe and
+# mf_jxl.dll, from cargo metadata (normal dependencies of mf-app and mf-jxl; procedural macros only run at build time and are left out), then the
 # engine's section, kept by hand: it must name the locked engine. The engine's per-library notices are made by its own
 # build (engine\build\package.py) and ship beside it as THIRD-PARTY-ENGINE.txt (DEC-050).
 function Write-Notices([string]$path) {
@@ -85,7 +89,7 @@ function Write-Notices([string]$path) {
     $isMacro = { param($p) @($p.targets | Where-Object { $_.kind -contains "proc-macro" }).Count -gt 0 }
     $seen = @{}
     $queue = [System.Collections.Generic.Queue[string]]::new()
-    $queue.Enqueue(($meta.packages | Where-Object name -eq "mf-app").id)
+    foreach ($ours in "mf-app", "mf-jxl") { $queue.Enqueue(($meta.packages | Where-Object name -eq $ours).id) }
     while ($queue.Count -gt 0) {
         foreach ($d in $nodes[$queue.Dequeue()].deps) {
             $normal = @($d.dep_kinds | Where-Object { $null -eq $_.kind -and ($null -eq $_.target -or $_.target -match 'windows') }).Count -gt 0
@@ -98,9 +102,15 @@ function Write-Notices([string]$path) {
     if (-not $engine.Contains($lock.name)) { throw "THIRD-PARTY-NOTICES.md's engine section does not name the locked engine $($lock.name)." }
     $lines = @("# Third-party notices", "",
         "MediaForm's own code is under the MIT licence (``LICENSE.txt``). MediaForm.exe is written in Rust and links the Rust",
-        "standard library (MIT or Apache-2.0) and these crates statically; this list is made by ``scripts\build.ps1`` from the",
-        "dependency graph.", "", "| Crate | Version | Licence |", "|---|---|---|")
+        "standard library (MIT or Apache-2.0) and these crates statically, as does its JPEG XL decoder ``mf_jxl.dll``; this list",
+        "is made by ``scripts\build.ps1`` from the dependency graph.", "", "| Crate | Version | Licence |", "|---|---|---|")
     $lines += $crates | ForEach-Object { "| ``$($_.name)`` | $($_.version) | $($_.license) |" }
+    # The BSD licence asks for its text beside the program.
+    $jxlCrate = $crates | Where-Object name -eq "jxl"
+    $licence = Get-Content (Join-Path (Split-Path $jxlCrate.manifest_path) "LICENSE") -Raw
+    $lines += @("", "## The JPEG XL decoder: ``mf_jxl.dll``", "",
+        "``mf_jxl.dll`` is a thin layer of MediaForm's own over the ``jxl`` crates (jxl-rs, https://github.com/libjxl/jxl-rs),",
+        "which are under this licence:", "", "``````text", ($licence -replace "`r", "").TrimEnd(), "``````")
     $lines += @("", $engine.TrimEnd())
     Set-Content $path -Value ($lines -join "`n") -Encoding utf8NoBOM
 }
@@ -111,6 +121,7 @@ Remove-Item $dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item $exe $dist
 Copy-Item $dll $dist
+Copy-Item $jxl $dist
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $dist "LICENSE.txt")
 Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") $dist
 # The engine's licence and per-library notices, when its lock lists them (the own build does; DEC-050).
@@ -140,7 +151,7 @@ $info = [ordered]@{
 }
 $info | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $dist "build-info.json") -Encoding utf8NoBOM
 
-# The program loads the engine from its own folder and starts a core.
+# The program loads the engine from its own folder and starts a core, and its JPEG XL decoder decodes a picture.
 $p = Start-Process (Join-Path $dist "MediaForm.exe") -ArgumentList "--self-check" -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { throw "MediaForm.exe --self-check failed with exit code $($p.ExitCode)" }
 
