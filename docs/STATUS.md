@@ -168,7 +168,7 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   pointer vanishes on the screen (test windows are off-screen). Known and left: two presses of N within about 20 ms can
   count as one; a queue of tens of thousands of files that are all gone keeps the window busy until it is through.
 - **JPEG XL and other picture formats** (DEC-070, the owner's request of 2026-12-27), built as v0.1.0.15 and **not yet
-  published** (waits for the owner's word). Release gate 5/5 (2026-12-27-release-6836568); case 118 is new. The owner was
+  published** (waits for the owner's word). Release gate 5/5 (2026-12-27-release-008e204); case 118 is new. The owner was
   using the PC, so everything ran on one processor: 111 of the 118 cases pass there, and case 51 when run alone. 32, 52, 53,
   55 and 56 miss their time limits on one processor, as v0.1.0.13 does under the same condition: rerun them when the PC
   is free. Case 117 (a damaged cover) failed 2 of 6 times there, but the cover was right each time: the program had gone
