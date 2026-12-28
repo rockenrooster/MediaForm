@@ -1102,7 +1102,7 @@ without a decoder behind it: every test file fails with "component not found" un
   RAW extensions that mostly mean something else (`raw`, `cap`, `ptx`, `eip`, `ari`). CMYK JPEG XL gives an error sentence. A
   JPEG XL file cut short gives one too. No camera RAW file is here to try the 15 added extensions with; they are the ones
   Windows' RAW decoder names.
-- *Checked:* case 118 (31 files by their pixels, wrong names, text files, a cut one), 96 damaged files browsed one by one, HDR,
+- *Checked:* case 118 (34 files: 30 by their pixels, three of these stored turned and three under a wrong name; three texts and a cut one), 96 damaged files browsed one by one, HDR,
   animated and 24-MP pictures; a 24-MP JPEG XL equals libjxl's decoding by 60 dB.
 - *Seen and not changed:* the same `windowscodecs.dll` lists a RAW decoder, so `decoder_installed` may say yes on a PC
   without the Raw Image Extension, and the plain sentence shows instead of the one that names it.

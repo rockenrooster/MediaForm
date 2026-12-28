@@ -152,6 +152,25 @@ if (-not (Test-Path (Join-Path $more "done"))) {
     $cur[2] = 2; foreach ($i in 10..13) { $cur[$i] = 0 }
     [IO.File]::WriteAllBytes((Join-Path $more "picture.cur"), $cur)
 
+    # JPEG XL stored turned, 400 x 600 (ffmpeg drops the turn). Its header is the signature (2 bytes), the size (30 bits here),
+    # then "all default" and "default transform" (2 bits); in their place comes a full one that names the turn.
+    foreach ($o in 5, 6, 8) {
+        $plain = Join-Path $more "_plain.jxl"
+        & ffmpeg -hide_banner -loglevel error -y -noautorotate -i (Join-Path $out "formats\orient-$o.jpg") -c:v libjxl $plain
+        if ($LASTEXITCODE -ne 0) { throw "ffmpeg could not make turned-$o.jxl" }
+        $b = [IO.File]::ReadAllBytes($plain); Remove-Item $plain
+        $bits = @(foreach ($i in 0..31) { ($b[2 + ($i -shr 3)] -shr ($i -band 7)) -band 1 })
+        if (-not ($bits[30] -and $bits[31])) { throw "turned-$o.jxl: ffmpeg wrote another header than expected" }
+        $turnBits = @(foreach ($i in 0..2) { (($o - 1) -shr $i) -band 1 })
+        # Not all default, extra fields, the turn; no other size, preview or animation; 8 bits, 16-bit buffers do, no extra
+        # channels, XYB, default colours, default tones, no extensions; the default transform.
+        $bits = $bits[0..29] + @(0, 1) + $turnBits + @(0, 0, 0) + @(0, 0, 0) + @(1) + @(0, 0) + @(1, 1, 1) + @(0, 0) + @(1)
+        while ($bits.Count % 8) { $bits += 0 }
+        $head = [byte[]]::new($bits.Count / 8)
+        for ($i = 0; $i -lt $bits.Count; $i++) { $head[$i -shr 3] = $head[$i -shr 3] -bor ($bits[$i] -shl ($i -band 7)) }
+        [IO.File]::WriteAllBytes((Join-Path $more "turned-$o.jxl"), [byte[]]($b[0..1] + $head + $b[6..($b.Length - 1)]))
+    }
+
     # Files that are not what their names say, and damaged ones.
     Copy-Item (Join-Path $more "lossy.jxl") (Join-Path $more "really-jxl.jpg")
     Copy-Item (Join-Path $out "formats\baseline.jpg") (Join-Path $more "really-jpeg.jxl")
