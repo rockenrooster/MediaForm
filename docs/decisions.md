@@ -1107,3 +1107,13 @@ without a decoder behind it: every test file fails with "component not found" un
   animated and 24-MP pictures; a 24-MP JPEG XL equals libjxl's decoding by 60 dB.
 - *Seen and not changed:* the same `windowscodecs.dll` lists a RAW decoder, so `decoder_installed` may say yes on a PC
   without the Raw Image Extension, and the plain sentence shows instead of the one that names it.
+
+**DEC-071 — The start view no longer comes between while the first film opens.** Case 117 failed 2 of 6 times on one processor
+and was taken for a rest of the damaged-cover fault of DEC-069. It was not: in 40 runs the cover was right each time, and what
+the case counts (how often the engine's picture came to show) had risen before the song came, while the film started. The
+engine first says that it is idle and has no file, because it has not taken up the one it was given; MediaForm took that for
+"nothing is on its way" and hid the picture until the film's name arrived. "Nothing is open" now needs a file that has started
+and ended since the last open (`PlayerState::nothing_open`, with a unit test). On one processor the start view came between in 12
+of 68 starts before and in none of 68 after, the builds taking turns. Opening from an empty window was not affected (27 of 27
+in both builds). Case 117 now also says that the film has the window from the start; case 119 checks that the start view
+does come back when the queue is emptied, files that were only added included.

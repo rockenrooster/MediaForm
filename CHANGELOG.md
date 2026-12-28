@@ -10,6 +10,7 @@ All notable changes to MediaForm are documented here. Each version's section is 
 - **More picture formats** open as photos too: JPEG 2000, Photoshop, Targa, OpenEXR, Radiance HDR, DDS textures, QOI, PCX, SGI, PPM and its relatives, and cursors. They can be browsed, zoomed, turned and copied as every other photo.
 - **More camera RAW files:** Canon CRW, Nikon NRW, Sony SR2 and SRF, Hasselblad 3FR and FFF, Phase One IIQ, Leica RWL, Kodak, Mamiya, Minolta, Epson, Leaf and Sigma.
 - A JPEG XL picture whose name ends in another photo type, such as `.jpg`, is recognised and shown.
+- A film that MediaForm is started with has the window from the first moment. On a slow or busy PC MediaForm could go back to the start view while the film was still opening.
 
 ## 0.1.0.14 - 2026-12-27
 

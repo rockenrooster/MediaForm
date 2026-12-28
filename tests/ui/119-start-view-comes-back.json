@@ -1,0 +1,11 @@
+{ "launch": { "args": [], "size": [1000, 600], "settings": { "queue_folder": false } }, "steps": [
+  { "wait": { "phase": "Idle", "renderer": true, "controls.openfile": { "not": null } }, "timeout": 8000 }, { "expect": { "engine_picture_shows": 0 } },
+  { "drop": ["{corpus}/ui/ten-minutes.mp4"] }, { "wait": { "phase": "Playing", "kind": "Video", "controls.openfile": null }, "timeout": 8000 }, { "sleep": 200 },
+  { "expect": { "engine_picture_shows": 1 }, "why": "the film's picture takes the window once; the start view does not come between" },
+  { "drop": ["{corpus}/tracks/cover.mp3", "{corpus}/video/h264.mp4"], "append": true }, { "wait": { "queue": 3, "queue_pos": 0 }, "timeout": 5000 },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "key": "End" }, { "wait": { "focus": "sheetrow2" } }, { "key": "Delete" }, { "wait": { "queue": 2 } }, { "key": "Delete" }, { "wait": { "queue": 1 } }, { "key": "Delete" }, { "wait": { "queue": 0, "phase": "Idle" }, "timeout": 5000 }, { "key": "Esc" },
+  { "wait": { "sheet": null, "controls.openfile": { "not": null } }, "timeout": 3000, "why": "what was added has gone with what played: nothing is on its way" }, { "shot": "nothing-open" },
+  { "drop": ["{corpus}/video/h264.mp4", "{corpus}/ui/ten-minutes.mp4"] }, { "wait": { "phase": "Playing", "queue": 2, "controls.openfile": null }, "timeout": 8000 }, { "sleep": 200 }, { "expect": { "engine_picture_shows": 2 } },
+  { "key": "Q" }, { "wait": { "sheet": "Queue" } }, { "key": "End" }, { "wait": { "focus": "sheetrow1" } }, { "key": "Delete" }, { "wait": { "queue": 1 } }, { "key": "Delete" }, { "wait": { "queue": 0, "phase": "Idle" }, "timeout": 5000 }, { "key": "Esc" },
+  { "wait": { "sheet": null, "controls.openfile": { "not": null } }, "timeout": 3000 }
+] }

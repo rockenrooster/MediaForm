@@ -1,5 +1,6 @@
 { "launch": { "args": ["{corpus}/ui/ten-minutes.mp4"], "size": [1000, 600], "settings": { "queue_folder": false } }, "steps": [
   { "wait": { "phase": "Playing", "renderer": true, "video_frames_presented": { "min": 5 } }, "timeout": 8000 },
+  { "expect": { "engine_picture_shows": 0 }, "why": "the film has the window from the start; on a busy PC the start view came between" },
   { "drop": ["{corpus}/ui/damaged-cover.mp3"] }, { "wait": { "kind": "Audio", "phase": "Playing", "title": "Corpus Title" }, "timeout": 5000 }, { "sleep": 1200 }, { "shot": "after-a-film" },
   { "expect": { "cover": null, "cover_drawn": null, "engine_picture_shows": 0 }, "why": "a song whose cover cannot be read shows the note; it got the last frame of the film before as its cover" },
   { "drop": ["{corpus}/tracks/cover-wide.mp3"] }, { "wait": { "cover": [640, 360] }, "timeout": 5000 },

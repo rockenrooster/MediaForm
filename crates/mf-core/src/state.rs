@@ -140,6 +140,8 @@ pub struct PlayerState {
     /// `path` is that of the file that started last. The engine tells it a little later, on a busy PC even after the file
     /// has loaded; until then it is the path of the file before.
     pub path_told: bool,
+    /// A file has started and not ended yet.
+    pub file_open: bool,
     pub media_title: String,
     pub kind: MediaKind,
     pub duration: f64,
@@ -259,6 +261,12 @@ impl PlayerState {
     pub fn queue_finished(&self) -> bool {
         let n = self.queue.len();
         self.phase == Phase::Ended && n > 1 && self.queue_pos.is_none_or(|p| p + 1 >= n)
+    }
+
+    /// Nothing is open, and what was opened after the file of number `since` is over. Until the engine takes a file up it
+    /// says that it is idle, which is no news of that file: taken for it, the start view came between on a busy PC.
+    pub fn nothing_open(&self, since: u64) -> bool {
+        self.phase == Phase::Idle && self.path.is_empty() && !self.file_open && self.file_serial > since
     }
 
     /// This file is sound with a cover. Not before its own tracks are known: they are forgotten when a file starts, while
@@ -400,6 +408,7 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             s.last_sub = None;
             s.metadata = Metadata::default();
             s.file_serial += 1;
+            s.file_open = true;
             s.path_told = false;
             s.started = false;
             s.phase = Phase::Loading;
@@ -424,6 +433,7 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             entry_id,
             ..
         } => {
+            s.file_open = false;
             s.error = Some((*error, *entry_id));
             s.phase = Phase::Failed;
             s.ended_at_eof = false;
@@ -433,6 +443,7 @@ pub fn reduce(s: &mut PlayerState, ev: &Event) -> Vec<Effect> {
             });
         }
         Event::EndFile { reason, entry_id, .. } => {
+            s.file_open = false;
             s.ended_at_eof = *reason == EndReason::Eof;
             if s.ended_at_eof {
                 fx.push(Effect::PlayedToEnd { entry_id: *entry_id });
@@ -877,5 +888,35 @@ mod tests {
         reduce(&mut s, &prop(Prop::TrackList, tracks));
         assert_eq!(s.kind, MediaKind::Audio);
         assert_eq!(s.tracks[1].label(), "English · FLAC 5.1");
+    }
+
+    #[test]
+    fn idle_before_a_file_starts_is_not_the_end_of_it() {
+        let mut s = PlayerState::new();
+        // What the engine says first, before it has taken up the file it was given.
+        reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(true)));
+        reduce(&mut s, &prop(Prop::Path, Node::None));
+        assert!(s.phase == Phase::Idle && !s.nothing_open(0));
+        // The file has started; that the engine is not idle any more comes later.
+        reduce(&mut s, &Event::StartFile { entry_id: 1 });
+        reduce(&mut s, &prop(Prop::Pause, Node::Flag(false)));
+        assert!(s.phase == Phase::Idle && !s.nothing_open(0));
+        reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(false)));
+        reduce(&mut s, &prop(Prop::Path, Node::String("C:\\a.mp4".into())));
+        assert!(!s.nothing_open(0));
+        // It was stopped: now nothing is open, unless another was given to the engine meanwhile.
+        reduce(
+            &mut s,
+            &Event::EndFile {
+                reason: EndReason::Stop,
+                error: 0,
+                entry_id: 1,
+                insert_id: 0,
+                insert_count: 0,
+            },
+        );
+        reduce(&mut s, &prop(Prop::Path, Node::None));
+        reduce(&mut s, &prop(Prop::IdleActive, Node::Flag(true)));
+        assert!(s.nothing_open(0) && !s.nothing_open(1));
     }
 }

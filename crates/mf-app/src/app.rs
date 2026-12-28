@@ -383,7 +383,9 @@ pub struct App {
     spinner_phase: f32,
     dirty_all: bool,
     window_ms: f64,
+    /// When the engine was given what was opened last, until that is over; and the number of the last file before it.
     loadfile_at: Option<Instant>,
+    loadfile_after: u64,
     first_frame_logged: bool,
     swapchain_attached: bool,
     offscreen: bool,
@@ -1985,7 +1987,12 @@ impl App {
                     match what {
                         Some(Reply::Screenshot(_)) => self.toast("The screenshot could not be saved"),
                         Some(Reply::Copy(_)) => self.toast("The picture could not be copied"),
-                        Some(Reply::List(n, _)) => self.list_read(n, false),
+                        Some(Reply::List(n, _)) => {
+                            // Nothing of it starts.
+                            self.loadfile_at = None;
+                            relayout = true;
+                            self.list_read(n, false);
+                        }
                         Some(Reply::Subtitles(file)) => self.next_subtitles(file),
                         Some(Reply::Cover(file)) if file == self.state.file_serial => {
                             self.cover_failed = true;
@@ -2101,8 +2108,9 @@ impl App {
             relayout = true;
         }
         self.compute_title();
-        if self.state.phase == Phase::Idle && self.state.path.is_empty() {
+        if self.loadfile_at.is_some() && self.state.nothing_open(self.loadfile_after) {
             self.loadfile_at = None;
+            relayout = true;
         }
         if self.state.seeking || self.state.buffering {
             self.set_spinner(true);
@@ -3682,6 +3690,10 @@ impl App {
             None => self.pending_open = open,
         }
         self.loadfile_at = Some(Instant::now());
+        // Added to what plays, it is over with that.
+        if mode == OpenMode::Replace || !self.state.file_open {
+            self.loadfile_after = self.state.file_serial;
+        }
         self.relayout();
     }
 
@@ -6989,6 +7001,7 @@ pub fn run(args: Args) -> i32 {
         dirty_all: true,
         window_ms: 0.0,
         loadfile_at: None,
+        loadfile_after: 0,
         first_frame_logged: !has_file,
         swapchain_attached: false,
         offscreen,
