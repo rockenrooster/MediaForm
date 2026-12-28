@@ -1089,11 +1089,12 @@ without a decoder behind it: every test file fails with "component not found" un
 
 - *JPEG XL* is decoded by the `jxl` crate 0.8.0 (jxl-rs, BSD-3-Clause; the decoder of Chrome and Firefox). This is the one
   exception to D17's "no image crates", whose reason (Windows has it already) does not hold here. It replaces nothing.
-  Inside MediaForm.exe it would cost 1.1 to 2.0 MB, past B14's 1.5 MB, so it is a file of its own, `mf_jxl.dll` (2.3 MB),
+  Inside MediaForm.exe it would cost 1.1 to 2.0 MB, past B14's 1.5 MB, so it is a file of its own, `mf_jxl.dll` (2.6 MB),
   loaded with the first such picture: the program grows by 16 KB and start-up does not touch the DLL. The DLL is built
   to unwind, so a damaged file that trips the decoder is an error sentence; the program itself aborts on a panic.
   Measured on one core, 24 MP: 3.7 s without SIMD, 2.4 s with SSE4.2, 0.91 s with AVX2, 0.71 s with AVX2 and the decoder's
-  crates optimised for speed, which is what ships. A picture uses up to four threads. The engine was not rebuilt with
+  crates optimised for speed, which is what ships. A picture uses up to four threads. Browsing a folder of 24-MP ones peaks at 790 MB of
+  private memory, four being decoded at a time, and rests at 84 MB. The engine was not rebuilt with
   libjxl: a new engine is a full corpus run and a release of its own.
 - *Everything else* the pinned engine already decodes. Each picture gets a core without window or sound (3 ms to start),
   and `screenshot-raw` gives its pixels with their alpha. OpenEXR, Radiance HDR and PFM come as stored, linear light: they

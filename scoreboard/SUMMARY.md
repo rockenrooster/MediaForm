@@ -1,5 +1,6 @@
 # Gate runs (newest first)
 
+- 2026-12-27 21:09 release at 6836568 (first run): 5 passed, 0 failed, 0 owner -> [2026-12-27-release-6836568](2026-12-27-release-6836568/summary.md)
 - 2026-12-27 01:48 release at 6428a66 (first run): 5 passed, 0 failed, 0 owner -> [2026-12-27-release-6428a66](2026-12-27-release-6428a66/summary.md)
 - 2026-12-21 15:52 release at 44173ca (first run): 5 passed, 0 failed, 0 owner -> [2026-12-21-release-44173ca](2026-12-21-release-44173ca/summary.md)
 - 2026-12-17 08:43 update drill (G7.1) at f938d87 with the drill identity of DEC-067 (first run): 10 passed, 0 failed, 0 owner -> [2026-12-17-update-drill-f938d87](2026-12-17-update-drill-f938d87/summary.md)

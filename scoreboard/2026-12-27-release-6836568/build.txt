@@ -1,0 +1,70 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling windows-link v0.101.0
+   Compiling syn v2.0.119
+   Compiling windows-interface v0.101.0
+   Compiling windows-implement v0.101.0
+   Compiling windows-strings v0.101.0
+   Compiling windows-result v0.101.0
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.17
+   Compiling serde_core v1.0.229
+   Compiling cc v1.13.0
+   Compiling windows-core v0.101.0
+   Compiling libc v0.2.191
+   Compiling vswhom-sys v0.1.3
+   Compiling windows-link v0.2.1
+   Compiling winnow v1.0.5
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling windows-sys v0.61.2
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling cfg-if v1.0.5
+   Compiling semver v1.0.28
+   Compiling zmij v1.0.23
+   Compiling rustc_version v0.4.1
+   Compiling winreg v0.56.0
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling vswhom v0.1.0
+   Compiling windows-time v0.101.0
+   Compiling windows-threading v0.101.0
+   Compiling syn v3.0.10
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.157
+   Compiling serde_derive v1.0.229
+   Compiling windows-future v0.101.0
+   Compiling windows-reference v0.101.0
+   Compiling embed-resource v3.0.12
+   Compiling windows-collections v0.101.0
+   Compiling windows-numerics v0.101.0
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.4
+   Compiling mf-engine v0.0.0 (<repo>\crates\mf-engine)
+   Compiling windows v0.101.0
+   Compiling mf-app v0.0.0 (<repo>\crates\mf-app)
+   Compiling mf-core v0.0.0 (<repo>\crates\mf-core)
+   Compiling mf-win v0.0.0 (<repo>\crates\mf-win)
+    Finished `release` profile [optimized] target(s) in 1m 55s
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling autocfg v1.5.2
+   Compiling num-traits v0.2.19
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling thiserror v2.0.26
+   Compiling thiserror-impl v2.0.26
+   Compiling jxl_simd v0.8.0
+   Compiling jxl_transforms v0.8.0
+   Compiling num-derive v0.4.2
+   Compiling jxl_macros v0.8.0
+   Compiling byteorder v1.5.1
+   Compiling array-init v2.1.0
+   Compiling jxl v0.8.0
+   Compiling mf-jxl v0.0.0 (<repo>\crates\mf-jxl)
+    Finished `jxl` profile [optimized] target(s) in 1m 36s
+dist\win-x64 ready: MediaForm.exe 1.13 MB (budget B14 1.5 MB), version 0.1.0.15, commit 6836568349
+zip: <repo>\dist\MediaForm-0.1.0.15-windows-x64.zip (22.6 MB)
+installer: <repo>\dist\MediaForm-Setup.exe (17.9 MB)

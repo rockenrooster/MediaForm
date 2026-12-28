@@ -167,6 +167,13 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   sound, looks and motion, real monitors and a real shutdown of Windows (its messages were sent by hand), and that the
   pointer vanishes on the screen (test windows are off-screen). Known and left: two presses of N within about 20 ms can
   count as one; a queue of tens of thousands of files that are all gone keeps the window busy until it is through.
+- **JPEG XL and other picture formats** (DEC-070, the owner's request of 2026-12-27), built as v0.1.0.15 and **not yet
+  published** (waits for the owner's word). Release gate 5/5 (2026-12-27-release-6836568); case 118 is new. The owner was
+  using the PC, so everything ran on one processor: 111 of the 118 cases pass there, and case 51 when run alone. 32, 52, 53,
+  55 and 56 miss their time limits on one processor, as v0.1.0.13 does under the same condition: rerun them when the PC
+  is free. **Case 117 failed 2 of 6 times there** (the film's last picture as the cover of a song whose cover is
+  damaged); its code is unchanged since v0.1.0.14, so a rest of that fault is left on a very slow PC. *Not checked:* camera RAW files
+  of the 15 added types (none here), looks, the installer on a PC without MediaForm.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.
