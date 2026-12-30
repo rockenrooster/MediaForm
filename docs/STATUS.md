@@ -177,12 +177,14 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   back to the start view while its first film opened (DEC-071). Fixed; 117 passes 20 of 20 and all 113 cases without
   the five speed cases pass on one processor. Case 119 is new. *Not checked:* camera RAW files
   of the 15 added types (none here), looks, the installer on a PC without MediaForm.
-- **Thumbnails in Explorer** (DEC-072, the owner's request of 2026-12-30), built and not yet released: `mf_thumbs.dll` for
+- **Thumbnails in Explorer** (DEC-072, the owner's request of 2026-12-30), v0.1.0.16: `mf_thumbs.dll` for
   JPEG XL and the types the engine decodes. `mfcheck thumbs` 32 of 32 by their pixels (28 pictures, 4 that are none);
   through Explorer's own service, registered for a moment on this PC, a `.jxl` and a `.tga` had no thumbnail before and the
   right one after. Registration round trip clean over 107 keys (G4.3), update drill 11/11, with the library held by another process
   during the update and the uninstall. *Not checked:* how they look in an Explorer window, the installer test (G7.3) on
-  a PC without MediaForm.
+  a PC without MediaForm. Release gate 5/5 (2026-12-30-release-7b1d435). 115 of the 119 interface cases pass on a PC 80 to
+  98 % busy with other work; 90 passed 6 of 6 afterwards, and the speed cases 32, 53 and 56 miss their limits on v0.1.0.15
+  just as on this version (three alternating runs each): rerun them when the PC is free.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.

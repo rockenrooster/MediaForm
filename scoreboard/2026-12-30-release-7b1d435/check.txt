@@ -1,0 +1,242 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+    Checking windows-link v0.101.0
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.229
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.17
+    Checking windows-strings v0.101.0
+    Checking windows-result v0.101.0
+   Compiling serde_json v1.0.157
+   Compiling cc v1.13.0
+   Compiling libc v0.2.191
+   Compiling autocfg v1.5.2
+    Checking windows-threading v0.101.0
+   Compiling windows-link v0.2.1
+   Compiling winnow v1.0.5
+   Compiling thiserror v2.0.26
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling windows-sys v0.61.2
+   Compiling num-traits v0.2.19
+   Compiling semver v1.0.28
+   Compiling cfg-if v1.0.5
+   Compiling toml_writer v1.2.0+spec-1.1.0
+    Checking mf-engine v0.0.0 (<repo>\crates\mf-engine)
+   Compiling winreg v0.56.0
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling rustc_version v0.4.1
+    Checking itoa v1.0.19
+    Checking memchr v2.8.4
+   Compiling mf-check v0.0.0 (<repo>\crates\mf-check)
+    Checking jxl_simd v0.8.0
+    Checking jxl_transforms v0.8.0
+    Checking array-init v2.1.0
+    Checking byteorder v1.5.1
+   Compiling vswhom-sys v0.1.3
+   Compiling serde_derive v1.0.229
+   Compiling thiserror-impl v2.0.26
+   Compiling vswhom v0.1.0
+   Compiling embed-resource v3.0.12
+   Compiling windows-interface v0.101.0
+   Compiling windows-implement v0.101.0
+   Compiling num-derive v0.4.2
+   Compiling jxl_macros v0.8.0
+   Compiling mf-app v0.0.0 (<repo>\crates\mf-app)
+    Checking mf-core v0.0.0 (<repo>\crates\mf-core)
+    Checking jxl v0.8.0
+    Checking windows-core v0.101.0
+    Checking windows-time v0.101.0
+    Checking windows-collections v0.101.0
+    Checking windows-numerics v0.101.0
+    Checking windows-future v0.101.0
+    Checking windows-reference v0.101.0
+    Checking windows v0.101.0
+    Checking mf-jxl v0.0.0 (<repo>\crates\mf-jxl)
+    Checking mf-win v0.0.0 (<repo>\crates\mf-win)
+    Checking mf-thumbs v0.0.0 (<repo>\crates\mf-thumbs)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 31s
+   Compiling windows-link v0.101.0
+   Compiling mf-engine v0.0.0 (<repo>\crates\mf-engine)
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.4
+   Compiling jxl_simd v0.8.0
+   Compiling num-traits v0.2.19
+   Compiling thiserror v2.0.26
+   Compiling mf-app v0.0.0 (<repo>\crates\mf-app)
+   Compiling windows-strings v0.101.0
+   Compiling windows-result v0.101.0
+   Compiling windows-threading v0.101.0
+   Compiling windows-core v0.101.0
+   Compiling jxl_transforms v0.8.0
+   Compiling byteorder v1.5.1
+   Compiling array-init v2.1.0
+   Compiling mf-check v0.0.0 (<repo>\crates\mf-check)
+   Compiling windows-time v0.101.0
+   Compiling windows-collections v0.101.0
+   Compiling windows-numerics v0.101.0
+   Compiling windows-future v0.101.0
+   Compiling windows-reference v0.101.0
+   Compiling jxl v0.8.0
+   Compiling windows v0.101.0
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.157
+   Compiling mf-core v0.0.0 (<repo>\crates\mf-core)
+   Compiling mf-jxl v0.0.0 (<repo>\crates\mf-jxl)
+   Compiling mf-win v0.0.0 (<repo>\crates\mf-win)
+   Compiling mf-thumbs v0.0.0 (<repo>\crates\mf-thumbs)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 57s
+     Running unittests src\main.rs (S:\Temp\rust-target\MediaForm\debug\deps\MediaForm-d58f31943a7e36dd.exe)
+
+running 26 tests
+test photos::tests::exif_turns ... ok
+test app::tests::a_slow_selection_is_one_set ... ok
+test photos::tests::placement_turns_about_the_centre ... ok
+test photos::tests::fit_keeps_shape_and_never_enlarges ... ok
+test selection::tests::explorer_answers_in_time ... ignored
+test photos::tests::a_picture_is_turned_clockwise ... ok
+test photos::tests::steps_stop_at_the_ends ... ok
+test photos::tests::the_photo_opened_alone_stays_when_its_folder_arrives ... ok
+test photos::tests::zoom_keeps_the_point_under_the_pointer_and_pan_stays_inside ... ok
+test photos::tests::jobs_go_ahead_in_the_direction_of_travel_and_skip_what_is_held ... ok
+test photos::tests::the_cache_lets_the_oldest_go_but_never_the_current_photo ... ok
+test views::tests::a_cover_keeps_its_shape ... ok
+test selection::tests::a_file_alone_in_its_selection_is_a_double_click ... ok
+test win::tests::every_edge_resizes_and_keeps_the_aspect ... ok
+test win::tests::the_mini_player_keeps_its_corner_and_takes_the_pictures_shape ... ok
+test platform::tests::a_picture_for_the_clipboard ... ok
+test dev::tests::marks_count_from_the_start_of_the_process ... ok
+test stills::tests::light_becomes_screen_values ... ok
+test selection::tests::folder_urls_become_paths ... ok
+test photos::tests::a_held_arrow_steps_only_onto_ready_photos_and_not_faster_than_the_cap ... ok
+test stills::tests::jpeg_xl_by_its_first_bytes ... ok
+test tests::a_library_planted_in_the_current_directory_is_not_loaded ... ok
+test platform::tests::shortcuts_lead_to_their_files ... ok
+test win::tests::a_maximised_window_comes_back_as_it_was_through_every_mode ... ok
+test views::tests::a_cover_is_kept_no_larger_than_it_shows ... ok
+test instance::tests::a_launch_takes_over_from_a_window_that_is_closing ... ok
+
+test result: ok. 25 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.19s
+
+     Running unittests src\main.rs (S:\Temp\rust-target\MediaForm\debug\deps\mfcheck-c924da60f08610e5.exe)
+
+running 3 tests
+test firstframe::tests::command_lines_quote_what_the_c_runtime_would_split ... ok
+test updatehost::tests::paths_stay_under_the_root ... ok
+     Running unittests src\lib.rs (S:\Temp\rust-target\MediaForm\debug\deps\mf_core-5094c0c5c2574441.exe)
+test wav::tests::finds_a_tone ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 41 tests
+test options::tests::a_missing_switch_off_option_is_not_fatal ... ok
+test power::tests::minimised_video_and_audio_keep_only_the_system_awake ... ok
+test paths::tests::a_path_has_one_form ... ok
+test power::tests::nothing_while_paused_ended_idle_or_showing_a_picture ... ok
+test paths::tests::dev_suffix ... ok
+test options::tests::musts_come_first_and_settings_apply ... ok
+test state::tests::a_video_is_not_taken_for_sound_while_its_tracks_are_being_chosen ... ok
+test state::tests::idle_before_a_file_starts_is_not_the_end_of_it ... ok
+test power::tests::playing_video_keeps_the_display_on ... ok
+test state::tests::failure_is_reported_and_sticky_while_idle ... ok
+test state::tests::load_play_pause_end ... ok
+test format::tests::codecs ... ok
+test state::tests::subtitles_come_back_as_they_were_shown_last ... ok
+test state::tests::tracks_and_kind ... ok
+test update::tests::timestamps ... ok
+test update::tests::the_release_page_comes_from_the_signed_tag ... ok
+test update::tests::a_tampered_download_is_refused ... ok
+test filetypes::tests::a_set_is_sorted_by_kind ... ok
+test filetypes::tests::classify ... ok
+test resume::tests::a_playing_film_keeps_its_entry_up_to_date ... ok
+test update::tests::the_current_release_is_installable_but_no_downgrade_is_offered ... ok
+test update::tests::server_problems_become_sentences_and_other_tags_are_ignored ... ok
+test resume::tests::policy_table ... ok
+test update::tests::a_newer_signed_release_is_offered_and_downloads ... ok
+test filetypes::tests::photos_beside_a_photo ... ok
+test settings::tests::round_trip_and_tolerance ... ok
+test settings::tests::windows_side_by_side_keep_each_others_changes ... ok
+test errors::tests::wording ... ok
+test natural::tests::folders_first_by_their_names ... ok
+test state::tests::a_path_is_the_new_files_only_once_it_is_told ... ok
+test state::tests::a_turned_picture_has_its_sides_swapped ... ok
+test errors::tests::a_download_under_way_is_told_from_a_damaged_file ... ok
+test format::tests::times ... ok
+test natural::tests::digits_by_value_and_case_ignored ... ok
+test format::tests::speeds ... ok
+test state::tests::a_failure_names_the_file_of_its_queue_entry ... ok
+test state::tests::a_file_that_follows_one_played_to_its_end_started_by_itself ... ok
+test update::tests::versions_and_tags ... ok
+test update::tests::untrusted_metadata_is_reported_but_never_offered ... ok
+test filetypes::tests::a_folder_becomes_what_its_whole_tree_plays ... ok
+test natural::tests::the_order_is_what_it_always_was ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.49s
+
+     Running unittests src\lib.rs (S:\Temp\rust-target\MediaForm\debug\deps\mf_engine-b56f65c0846d4251.exe)
+
+running 2 tests
+test node::tests::accessors ... ok
+test node::tests::raw_round_trip_without_engine ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running unittests src\lib.rs (S:\Temp\rust-target\MediaForm\debug\deps\mf_jxl-84be3f28f1064c9a.exe)
+
+running 3 tests
+test tests::the_c_functions_give_and_take_back ... ok
+test tests::pictures ... ok
+     Running unittests src\lib.rs (S:\Temp\rust-target\MediaForm\debug\deps\mf_thumbs-5958007249f81402.exe)
+test tests::damaged_files_are_errors ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 2 tests
+test tests::only_whole_pictures_that_fit ... ok
+test tests::the_type_of_a_name ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src\lib.rs (S:\Temp\rust-target\MediaForm\debug\deps\mf_win-e02efcc737376e30.exe)
+
+running 8 tests
+test churn::device_churn ... ignored
+test crypto::tests::base64_decodes_and_rejects_garbage ... ok
+test wide::tests::round_trip_and_terminator ... ok
+test crypto::tests::malformed_keys_and_pem_fail_closed ... ok
+test http::tests::plain_http_only_for_the_drill_on_loopback ... ok
+test http::tests::cracks_https_urls_and_refuses_everything_else ... ok
+test crypto::tests::sha256_matches_known_vectors ... ok
+test crypto::tests::signatures_verify_and_tampering_is_detected ... ok
+
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+   Doc-tests mf_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mf_engine
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mf_win
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+privacy scan: clean
+check: all passed
