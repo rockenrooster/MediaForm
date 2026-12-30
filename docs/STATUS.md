@@ -4,7 +4,7 @@
 re-verifications (M3, M4 at 248a1cb; M2 at c520dc3; M5 at f7d0dd8); each also has a gate only the owner can judge (the
 demos and looks), and is declared done when the owner has judged it. M6 done: MediaForm runs on its own engine,
 revision 2 (2026-12-10-M6-0f2ad0c 5/5, G6.2b accepted; DEC-051), published as the release `engine-0.42.0-mf2`;
-M7 done in its automated parts: v0.1.0.15 is published on GitHub with the installer, the portable zip and the signed
+M7 done in its automated parts: v0.1.0.16 is published on GitHub with the installer, the portable zip and the signed
 update manifest. What remains needs the owner: the gates M1–M5 re-run on the own engine (when the PC is free), the
 demos and looks, and the robustness rows that need hands. M9 (photos, the owner's request of 2026-12-11, DEC-057) is built:
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
@@ -177,7 +177,9 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   back to the start view while its first film opened (DEC-071). Fixed; 117 passes 20 of 20 and all 113 cases without
   the five speed cases pass on one processor. Case 119 is new. *Not checked:* camera RAW files
   of the 15 added types (none here), looks, the installer on a PC without MediaForm.
-- **Thumbnails in Explorer** (DEC-072, the owner's request of 2026-12-30), v0.1.0.16: `mf_thumbs.dll` for
+- **Thumbnails in Explorer** (DEC-072, the owner's request of 2026-12-30), released in v0.1.0.16 with the
+  owner's word; the published manifest's signature verifies, its hash and size match the installer, and the program in the
+  published zip passes its self-check and `mfcheck thumbs`: `mf_thumbs.dll` for
   JPEG XL and the types the engine decodes. `mfcheck thumbs` 32 of 32 by their pixels (28 pictures, 4 that are none);
   through Explorer's own service, registered for a moment on this PC, a `.jxl` and a `.tga` had no thumbnail before and the
   right one after. Registration round trip clean over 107 keys (G4.3), update drill 11/11, with the library held by another process
