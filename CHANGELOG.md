@@ -4,6 +4,8 @@ All notable changes to MediaForm are documented here. Each version's section is 
 
 ## Unreleased
 
+## 0.1.0.16 - 2026-12-30
+
 - **Thumbnails in Explorer** for the pictures Windows cannot show by itself: JPEG XL, Photoshop, Targa, JPEG 2000, OpenEXR, Radiance HDR, DDS, QOI, PCX, SGI, PPM and its relatives. They come with the file types (Settings → **Register MediaForm for media files**, or the installer's option) and go with them. A type that another program already draws is left to it.
 
 ## 0.1.0.15 - 2026-12-27
