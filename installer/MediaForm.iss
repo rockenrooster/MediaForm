@@ -59,6 +59,8 @@ Source: "{#SourceDir}\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; The JPEG XL decoder (DEC-070).
 Source: "{#SourceDir}\mf_jxl.dll"; DestDir: "{app}"; Flags: ignoreversion
+; Explorer's thumbnails (DEC-072). Windows' host process may still hold the one that is replaced.
+Source: "{#SourceDir}\mf_thumbs.dll"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: SetThumbnailsAside
 Source: "{#SourceDir}\build-info.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -85,6 +87,24 @@ Filename: "{app}\{#ExeName}"; Description: "Start {#AppName}"; Flags: nowait pos
 Filename: "{app}\{#ExeName}"; Flags: nowait skipifnotsilent; Check: LaunchAfterSilentInstall
 
 [Code]
+{ A library that is loaded cannot be deleted or replaced, but it can be moved: out of the way, to the folder for temporary
+  files, from where the next setup or uninstall deletes it. }
+procedure SetThumbnailsAside;
+var
+  Old: String;
+begin
+  DelTree(ExpandConstant('{%TEMP}\MediaForm-thumbs-*.tmp'), False, True, False);
+  Old := ExpandConstant('{app}\mf_thumbs.dll');
+  if FileExists(Old) and not DeleteFile(Old) then
+    RenameFile(Old, ExpandConstant('{%TEMP}\MediaForm-thumbs-') + GetDateTimeString('yyyymmddhhnnss', #0, #0) + '.tmp');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    SetThumbnailsAside;
+end;
+
 function LaunchAfterSilentInstall: Boolean;
 var
   I: Integer;

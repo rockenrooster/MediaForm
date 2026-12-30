@@ -142,6 +142,14 @@ function Publish([string]$Version, [string]$Installer, [switch]$TamperManifest, 
 }
 
 function Clear-DrillData { foreach ($d in $roaming, $local) { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue } }
+# Explorer's host process may hold the thumbnail library while it is replaced or removed (DEC-072): a process that does.
+$thumbs = Join-Path $appDir "mf_thumbs.dll"
+$holders = [System.Collections.Generic.List[object]]::new()
+function Test-ThumbsHeld { try { [IO.File]::Open($thumbs, "Open", "ReadWrite", "None").Dispose(); $false } catch { $true } }
+function Start-ThumbsHolder {
+    $holders.Add((Start-Process pwsh -ArgumentList "-NoProfile", "-Command", "`"[void][Runtime.InteropServices.NativeLibrary]::Load('$thumbs'); Start-Sleep 600`"" -PassThru -WindowStyle Hidden))
+    Wait-Until { Test-ThumbsHeld } 20
+}
 $envNames = "MEDIAFORM_DEV", "MEDIAFORM_DEV_OFFSCREEN", "MEDIAFORM_DEV_UPDATE_URL", "MEDIAFORM_DEV_UPDATE_KEY", "MEDIAFORM_BUILD_VERSION", "MEDIAFORM_ENGINE_DIR"
 $savedEnv = @{}; foreach ($n in $envNames) { $savedEnv[$n] = [Environment]::GetEnvironmentVariable($n) }
 
@@ -269,6 +277,7 @@ try {
     Send-Command $pr 6 120000 # SEEK to 120 s
     Wait-Until { $st = Get-State $pr; $st -and $st.position -ge 119 } 10 | Out-Null
     $oldPid = $pr.Id
+    $held = Start-ThumbsHolder
     $t0 = Get-Date
     Send-Command $pr 100 # msg::DEV_UPDATE_NOW: check, download, install, quit
     $relaunched = Wait-Until { @(Get-DrillProcesses | Where-Object { $_.Id -ne $oldPid }).Count -gt 0 -and $pr.HasExited } 60
@@ -280,6 +289,9 @@ try {
     $version = (& (Join-Path $appDir "MediaForm.exe") --version 2>&1 | Out-String).Trim()
     $continued = $state -and ([string]$state.title) -eq "playing-b" -and [math]::Abs([double]$state.position - 120) -le 5
     Report "1 update N to N+1" ($relaunched -and $version -eq "MediaForm $versionN1" -and $seconds -lt 60) ("relaunched: {0}; --version: {1}; {2:N1} s from the request to the continued picture" -f $relaunched, $version, $seconds)
+    # The library in the program folder is a new file, which nobody holds; then it is held again for the uninstall below.
+    $fresh = (Test-Path $thumbs) -and -not (Test-ThumbsHeld) -and -not $holders[0].HasExited
+    Report "9 thumbnail library in use" ($held -and $fresh -and (Start-ThumbsHolder)) "held during the update: $held; replaced all the same: $fresh"
     $resumeAfter = @(Get-ChildItem $watch -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name)=$((Get-FileHash $_.FullName).Hash)" })
     $settingsAfter = Get-Content $settings -Raw | ConvertFrom-Json
     $resumeKept = @($resumeBefore | Where-Object { $resumeAfter -notcontains $_ }).Count -eq 0 -and $resumeBefore.Count -gt 0
@@ -290,13 +302,16 @@ finally {
     Stop-DrillApps
     $unins = Join-Path $appDir "unins000.exe"
     if (Test-Path $unins) { Start-Process $unins -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait | Out-Null; Wait-Until { -not (Test-Path (Join-Path $appDir "MediaForm.exe")) } 15 | Out-Null }
+    $thumbsLeft = Test-Path $thumbs # while a process still holds it
+    foreach ($h in $holders) { if (-not $h.HasExited) { $h.Kill(); $h.WaitForExit(5000) | Out-Null } }
+    Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "MediaForm-thumbs-*.tmp") -Force -ErrorAction SilentlyContinue
     Stop-Host
     foreach ($n in $envNames) { [Environment]::SetEnvironmentVariable($n, $savedEnv[$n]) }
     Clear-DrillData
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
     Pop-Location
 }
-Report "clean-up" (-not (Test-Path $uninstallKey) -and -not (Test-Path $appDir)) "uninstall entry removed: $(-not (Test-Path $uninstallKey)); program folder removed: $(-not (Test-Path $appDir))"
+Report "clean-up" (-not (Test-Path $uninstallKey) -and -not (Test-Path $appDir) -and -not $thumbsLeft) "thumbnail library removed while in use: $(-not $thumbsLeft); uninstall entry removed: $(-not (Test-Path $uninstallKey)); program folder removed: $(-not (Test-Path $appDir))"
 $installedAfter = Get-InstalledState
 Report "installed copy untouched" ($installedAfter -eq $installedBefore) "before: $installedBefore; after: $installedAfter"
 $out = Join-Path $root "scoreboard\local\update-drill.txt"

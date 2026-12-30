@@ -46,6 +46,11 @@ pub const BY_ENGINE: &[&str] = &[
     "pnm", "pam", "pcx", "sgi", "psd",
 ];
 
+/// The types whose thumbnails in Explorer MediaForm draws (DEC-072): those that Windows cannot decode.
+pub fn own_thumbnails() -> impl Iterator<Item = &'static str> {
+    std::iter::once("jxl").chain(BY_ENGINE.iter().copied())
+}
+
 pub const SUBTITLES: &[&str] = &["srt", "ass", "ssa", "sub", "vtt", "sup", "idx"];
 
 fn ext(path: &str) -> String {

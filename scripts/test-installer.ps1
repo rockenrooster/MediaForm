@@ -30,9 +30,12 @@ if (-not (Test-Path $setup)) { throw "dist\MediaForm-Setup.exe is missing (scrip
 $src = Get-Content (Join-Path $root "crates\mf-core\src\filetypes.rs") -Raw
 function Get-List([string]$name) { ([regex]::Match($src, "pub const $name`: &\[&str\] = &\[(.*?)\];", "Singleline").Groups[1].Value -split ',' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }) }
 $exts = @(Get-List "VIDEO") + @(Get-List "AUDIO") + @(Get-List "IMAGE")
+# Explorer's thumbnails are registered for these, some of which MediaForm does not register to open (DEC-072).
+$exts = @($exts + @(Get-List "BY_ENGINE") | Select-Object -Unique)
+$thumbsClass = "Software\Classes\CLSID\{6B0E6C52-7D0B-4C0E-9A57-3F1D8E24B9C6}"
 $keys = @("Software\Classes\MediaForm.Video", "Software\Classes\MediaForm.Audio", "Software\Classes\MediaForm.Image", "Software\Classes\Applications\MediaForm.exe",
     "Software\MediaForm", "Software\RegisteredApplications", "Software\Microsoft\Windows\CurrentVersion\App Paths\MediaForm.exe",
-    "Software\Classes\AppUserModelId\MediaForm.App") + @($exts | ForEach-Object { "Software\Classes\.$_" })
+    "Software\Classes\AppUserModelId\MediaForm.App", $thumbsClass) + @($exts | ForEach-Object { "Software\Classes\.$_" })
 $userChoice = $exts | ForEach-Object { "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.$_" }
 function Get-Snapshot([string[]]$list) {
     $snap = [ordered]@{}
@@ -65,7 +68,7 @@ function Invoke-Setup([string[]]$Arguments) {
 # Every file the build put in dist\win-x64's top level (the program, the engine, notices, build-info.json), plus the
 # uninstaller; at least the program and the engine.
 $expected = @(Get-ChildItem (Join-Path $root "dist\win-x64") -File | ForEach-Object Name) + @("unins000.dat", "unins000.exe") | Sort-Object
-foreach ($must in "MediaForm.exe", "libmpv-2.dll", "mf_jxl.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.md") { if ($expected -notcontains $must) { throw "dist\win-x64 has no $($must): run scripts\build.ps1 -Installer first." } }
+foreach ($must in "MediaForm.exe", "libmpv-2.dll", "mf_jxl.dll", "mf_thumbs.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.md") { if ($expected -notcontains $must) { throw "dist\win-x64 has no $($must): run scripts\build.ps1 -Installer first." } }
 
 # The owner's data folder is compared before and after; if it does not exist, a marker stands in for it.
 $createdData = -not (Test-Path $data)

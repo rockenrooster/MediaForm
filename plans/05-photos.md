@@ -106,6 +106,8 @@ already used for covers, PLAN D17: no image crate) on worker threads and shown b
 - Formats Windows has no decoder for (owner, 2026-12-27, DEC-070) are decoded by MediaForm: `jxl` by `mf_jxl.dll`; `jp2
   j2k tga qoi dds exr hdr ppm pgm pbm pnm pcx` by the engine, and, opened but not registered, `psd pam pfm sgi j2c jpc
   jpf jpx`. `cur` and 15 more camera RAW extensions go to Windows' decoders. SVG is not among them.
+- Thumbnails in Explorer (owner, 2026-12-30, DEC-072) for `jxl` and the engine's types, `psd` and the others that are not
+  registered included: `mf_thumbs.dll`, registered per user with the file types, only where no other program has a handler.
 - Registration and its exact removal follow `plans/03-platform-release.md` §4 (a `MediaForm.Image` ProgID next to the
   video and audio ones); G7.3 covers it again.
 

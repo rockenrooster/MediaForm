@@ -201,12 +201,17 @@ fn worker(s: Arc<Shared>) {
 
 /// A photo in all its pixels (`Cmd::CopyPicture`), on a worker thread of its own.
 pub fn decode_whole(path: &str) -> Option<Picture> {
+    decode_alone(path, u32::MAX)
+}
+
+/// A photo that fits a square of `side` pixels, decoded on this thread, which has not used COM yet.
+pub fn decode_alone(path: &str, side: u32) -> Option<Picture> {
     // SAFETY: COM for WIC on this short-lived thread, and a plain factory creation on it.
     let factory: IWICImagingFactory = unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?
     };
-    decode(&factory, path, Quality::Full, u32::MAX, u32::MAX).ok()
+    decode(&factory, path, Quality::Full, side, side).ok()
 }
 
 /// A frame of a film turned clockwise by a quarter, a half or three quarters: its width, height and pixels then. The

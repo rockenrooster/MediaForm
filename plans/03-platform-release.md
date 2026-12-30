@@ -115,7 +115,7 @@ Follow the owner's pattern (`build-and-release.md` in the `csharp-to-rust` skill
 
 ### 5.3 Command-line surface of `MediaForm.exe`
 
-`MediaForm.exe [--append] [paths…]`, `--version`, `--self-check`, `--register`, `--unregister`, and for development instances only `--gallery`, `--dump`. The switches that print attach to the parent console. Unknown switches starting with `--` are an error with exit code 2; everything else is a path, including names that begin with a single dash.
+`MediaForm.exe [--append] [paths…]`, `--version`, `--self-check`, `--register`, `--unregister`, `--thumbnail <file> <size>` (for `mf_thumbs.dll`, DEC-072), and for development instances only `--gallery`, `--dump`. The switches that print attach to the parent console. Unknown switches starting with `--` are an error with exit code 2; everything else is a path, including names that begin with a single dash.
 
 `--self-check` prints `ok` or `FAIL` per named check and exits non-zero on any failure: data folders writable; settings round trip; engine found, loads, version accepted; D3D11 device (hardware, else WARP, reported); render context creation; composition device; text and icon fonts present.
 

@@ -28,9 +28,12 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $src = Get-Content (Join-Path $root "crates\mf-core\src\filetypes.rs") -Raw
 function Get-List([string]$name) { ([regex]::Match($src, "pub const $name`: &\[&str\] = &\[(.*?)\];", "Singleline").Groups[1].Value -split ',' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }) }
 $exts = @(Get-List "VIDEO") + @(Get-List "AUDIO") + @(Get-List "IMAGE")
+# Explorer's thumbnails are registered for these, some of which MediaForm does not register to open (DEC-072).
+$exts = @($exts + @(Get-List "BY_ENGINE") | Select-Object -Unique)
+$thumbsClass = "Software\Classes\CLSID\{6B0E6C52-7D0B-4C0E-9A57-3F1D8E24B9C6}"
 $keys = @("Software\Classes\MediaForm.Video", "Software\Classes\MediaForm.Audio", "Software\Classes\MediaForm.Image", "Software\Classes\Applications\MediaForm.exe",
     "Software\MediaForm", "Software\RegisteredApplications", "Software\Microsoft\Windows\CurrentVersion\App Paths\MediaForm.exe",
-    "Software\Classes\AppUserModelId\MediaForm.App")
+    "Software\Classes\AppUserModelId\MediaForm.App", $thumbsClass)
 $keys += $exts | ForEach-Object { "Software\Classes\.$_" }
 $userChoice = $exts | ForEach-Object { "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.$_" }
 
@@ -72,6 +75,14 @@ foreach ($e in "mkv", "flac", "jpg") {
 }
 $cmd = (Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\Software\Classes\MediaForm.Video\shell\open\command" -ErrorAction SilentlyContinue).'(default)'
 if ($cmd -notlike "*MediaForm.exe*") { $failures += "MediaForm.Video has no open command" }
+# Beside mf_thumbs.dll, .jxl has MediaForm's thumbnail handler and .jpg still has Windows'.
+if (Test-Path (Join-Path (Split-Path $Exe) "mf_thumbs.dll")) {
+    $handler = { param($e) (Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\Software\Classes\.$e\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}" -ErrorAction SilentlyContinue).'(default)' }
+    $server = (Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\$thumbsClass\InprocServer32" -ErrorAction SilentlyContinue).'(default)'
+    if ((& $handler "jxl") -ne (Split-Path $thumbsClass -Leaf)) { $failures += ".jxl has no thumbnail handler" }
+    if ((& $handler "jpg") -eq (Split-Path $thumbsClass -Leaf)) { $failures += ".jpg lost Windows' thumbnails" }
+    if (-not $server -or -not (Test-Path $server)) { $failures += "the thumbnail handler's library is not registered" }
+}
 $app = (Get-ItemProperty -LiteralPath "Registry::HKEY_CURRENT_USER\Software\RegisteredApplications" -ErrorAction SilentlyContinue).MediaForm
 if (-not $app) { $failures += "RegisteredApplications has no MediaForm entry" }
 "registered: " + $(if ($failures) { $failures -join '; ' } else { "MediaForm offered for .mkv, .flac and .jpg; capabilities registered" })

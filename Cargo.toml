@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/mf-engine", "crates/mf-core", "crates/mf-win", "crates/mf-app", "crates/mf-check", "crates/mf-jxl"]
+members = ["crates/mf-engine", "crates/mf-core", "crates/mf-win", "crates/mf-app", "crates/mf-check", "crates/mf-jxl", "crates/mf-thumbs"]
 
 [workspace.package]
 edition = "2024"

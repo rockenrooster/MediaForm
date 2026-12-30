@@ -1,0 +1,27 @@
+[package]
+name = "mf-thumbs"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "mf_thumbs.dll: Explorer's thumbnails for the pictures Windows has no decoder for. It holds no decoder: MediaForm.exe --thumbnail makes the picture."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+windows-core.workspace = true
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+]
+
+[lints]
+workspace = true

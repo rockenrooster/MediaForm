@@ -185,6 +185,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mf-thumbs"
+version = "0.0.0"
+dependencies = [
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "mf-win"
 version = "0.0.0"
 dependencies = [

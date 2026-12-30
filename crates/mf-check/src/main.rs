@@ -10,6 +10,7 @@ mod photospike;
 mod play;
 mod shot;
 mod smtc_probe;
+mod thumbs;
 mod ui;
 mod updatehost;
 mod util;
@@ -36,6 +37,8 @@ commands:
   ui soak (--minutes N | --opens N | --every) [--exe <path>]   long runs; --every opens each corpus file once
   fuzz --seconds N --seed S   random engine commands; invariants of plans/04-quality.md 5.1
   smtc-probe                  the media overlay session of an off-screen instance
+  thumbs [--dir <folder of MediaForm.exe and mf_thumbs.dll>]   Explorer's thumbnails, every type MediaForm draws
+  thumbs --shell <file>...    the thumbnails Explorer has for these files on this PC
   update-host --root <dir> [--port N] [--throttle bytes/s] [--log file]   the update drill's release host";
 
 fn main() {
@@ -62,6 +65,17 @@ fn main() {
         Some("ui") if rest.get(1).map(String::as_str) == Some("soak") => ui::soak(&rest[2..]),
         Some("ui") => ui::run(&rest[1..], json.as_deref()),
         Some("smtc-probe") => smtc_probe::run(&ui::repo_root()),
+        Some("thumbs") if rest.get(1).map(String::as_str) == Some("--shell") => {
+            let files: Vec<PathBuf> = rest[2..].iter().map(PathBuf::from).collect();
+            thumbs::shell(&files)
+        }
+        Some("thumbs") => {
+            let dir = flag_value(&rest, "--dir")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| util::built_app().parent().map(PathBuf::from).unwrap_or_default());
+            let corpus = corpus::find_corpus_dir(flag_value(&rest, "--corpus").map(std::path::Path::new));
+            thumbs::run(&dir, &corpus)
+        }
         Some("update-host") => match flag_value(&rest, "--root") {
             Some(root) => updatehost::run(
                 std::path::Path::new(root),

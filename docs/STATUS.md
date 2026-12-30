@@ -10,7 +10,7 @@ demos and looks, and the robustness rows that need hands. M9 (photos, the owner'
 the photo view, browsing, zoom, pan, turn, slideshow, formats and registration (M9.1–M9.4); its measured gates are
 in the scoreboard (2026-12-11-M9-922331e), it shipped in v0.1.0.5, and the registration test (G9.6) and the looks
 (G9.7) wait for the owner.
-**Updated:** 2026-12-27
+**Updated:** 2026-12-30
 
 The scoreboard (`scoreboard\SUMMARY.md`) lists every gate run; each entry has a `summary.md` with the gate, threshold,
 measured value and verdict. `scripts\gate.ps1 <Mn>` makes them; `scripts\reverify.ps1 <Mn>` re-runs one from a clean
@@ -177,6 +177,12 @@ the floor's 51.4 and 80.9 (DEC-034); B9 0 and 0 frames dropped; B10 worst flush 
   back to the start view while its first film opened (DEC-071). Fixed; 117 passes 20 of 20 and all 113 cases without
   the five speed cases pass on one processor. Case 119 is new. *Not checked:* camera RAW files
   of the 15 added types (none here), looks, the installer on a PC without MediaForm.
+- **Thumbnails in Explorer** (DEC-072, the owner's request of 2026-12-30), built and not yet released: `mf_thumbs.dll` for
+  JPEG XL and the types the engine decodes. `mfcheck thumbs` 32 of 32 by their pixels (28 pictures, 4 that are none);
+  through Explorer's own service, registered for a moment on this PC, a `.jxl` and a `.tga` had no thumbnail before and the
+  right one after. Registration round trip clean over 107 keys (G4.3), update drill 11/11, with the library held by another process
+  during the update and the uninstall. *Not checked:* how they look in an Explorer window, the installer test (G7.3) on
+  a PC without MediaForm.
 - **Case 14 failed once** (2026-12-13, then passed 3/3): its Q closed the app with exit code 0. The app reads Ctrl from
   the real keyboard (`GetKeyState`) and Ctrl+Q closes, so a Ctrl pressed on the PC during a run is the likely cause;
   not confirmed. Keep the keyboard free during UI runs.

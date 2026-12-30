@@ -62,6 +62,9 @@ HEIC (iPhone photos), AVIF and camera RAW need free Microsoft Store extensions t
 missing, MediaForm says which and offers its Store page. JPEG XL needs nothing. Of an animated JPEG XL the first picture
 shows, and of a Photoshop file the flattened picture it holds. Animated GIFs play like short videos.
 
+Explorer shows thumbnails of the pictures Windows cannot read by itself (JPEG XL, Photoshop, Targa, OpenEXR and the like)
+once MediaForm is registered for media files. If another program already makes them for a type, that one stays.
+
 ## Mini player
 
 **Ctrl+M** or the mini-player button: a small window that stays on top. Move it by dragging; double-click or press

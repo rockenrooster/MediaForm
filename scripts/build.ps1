@@ -35,7 +35,7 @@ if (-not $SkipBuild) {
     $env:CARGO_INCREMENTAL = "0"
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
     $remap = @("$($env:USERPROFILE)=home", "$root=mediaform", "$cargoHome=cargo") | ForEach-Object { "'--remap-path-prefix=$_'" }
-    & cargo build --release -p mf-app --target-dir $distTarget --config "target.x86_64-pc-windows-msvc.rustflags=[$($remap -join ', ')]"
+    & cargo build --release -p mf-app -p mf-thumbs --target-dir $distTarget --config "target.x86_64-pc-windows-msvc.rustflags=[$($remap -join ', ')]"
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     # The JPEG XL decoder in a profile of its own, whose panics unwind to its caller (DEC-070).
     & cargo build --profile jxl -p mf-jxl --target-dir $distTarget --config "target.x86_64-pc-windows-msvc.rustflags=[$($remap -join ', ')]"
@@ -43,6 +43,8 @@ if (-not $SkipBuild) {
 }
 $exe = Join-Path $distTarget "release\MediaForm.exe"
 $jxl = Join-Path $distTarget "jxl\mf_jxl.dll"
+# Explorer's thumbnail handler (DEC-072).
+$thumbs = Join-Path $distTarget "release\mf_thumbs.dll"
 
 # The C runtime must be linked statically: no vcruntime, msvcp or universal-CRT imports (PLAN §3).
 function Get-PeImports([string]$path) {
@@ -74,11 +76,11 @@ function Get-PeImports([string]$path) {
     return $names
 }
 $imports = Get-PeImports $exe
-$crt = @($imports) + @(Get-PeImports $jxl) | Where-Object { $_ -match '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' }
-if ($crt) { throw "MediaForm.exe or mf_jxl.dll imports the C runtime dynamically: $($crt -join ', ')" }
+$crt = @($imports) + @(Get-PeImports $jxl) + @(Get-PeImports $thumbs) | Where-Object { $_ -match '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' }
+if ($crt) { throw "MediaForm.exe, mf_jxl.dll or mf_thumbs.dll imports the C runtime dynamically: $($crt -join ', ')" }
 
-# THIRD-PARTY-NOTICES.md (plans/03-platform-release.md §14): the crates linked into MediaForm.exe and
-# mf_jxl.dll, from cargo metadata (normal dependencies of mf-app and mf-jxl; procedural macros only run at build time and are left out), then the
+# THIRD-PARTY-NOTICES.md (plans/03-platform-release.md §14): the crates linked into MediaForm.exe,
+# mf_jxl.dll and mf_thumbs.dll, from cargo metadata (normal dependencies of mf-app, mf-jxl and mf-thumbs; procedural macros only run at build time and are left out), then the
 # engine's section, kept by hand: it must name the locked engine. The engine's per-library notices are made by its own
 # build (engine\build\package.py) and ship beside it as THIRD-PARTY-ENGINE.txt (DEC-050).
 function Write-Notices([string]$path) {
@@ -89,7 +91,7 @@ function Write-Notices([string]$path) {
     $isMacro = { param($p) @($p.targets | Where-Object { $_.kind -contains "proc-macro" }).Count -gt 0 }
     $seen = @{}
     $queue = [System.Collections.Generic.Queue[string]]::new()
-    foreach ($ours in "mf-app", "mf-jxl") { $queue.Enqueue(($meta.packages | Where-Object name -eq $ours).id) }
+    foreach ($ours in "mf-app", "mf-jxl", "mf-thumbs") { $queue.Enqueue(($meta.packages | Where-Object name -eq $ours).id) }
     while ($queue.Count -gt 0) {
         foreach ($d in $nodes[$queue.Dequeue()].deps) {
             $normal = @($d.dep_kinds | Where-Object { $null -eq $_.kind -and ($null -eq $_.target -or $_.target -match 'windows') }).Count -gt 0
@@ -122,6 +124,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item $exe $dist
 Copy-Item $dll $dist
 Copy-Item $jxl $dist
+Copy-Item $thumbs $dist
 Copy-Item (Join-Path $root "LICENSE") (Join-Path $dist "LICENSE.txt")
 Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") $dist
 # The engine's licence and per-library notices, when its lock lists them (the own build does; DEC-050).
@@ -154,6 +157,13 @@ $info | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $dist "build-info.json"
 # The program loads the engine from its own folder and starts a core, and its JPEG XL decoder decodes a picture.
 $p = Start-Process (Join-Path $dist "MediaForm.exe") -ArgumentList "--self-check" -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { throw "MediaForm.exe --self-check failed with exit code $($p.ExitCode)" }
+
+# The thumbnail mode that mf_thumbs.dll uses gives the 96 x 64 test picture: 12 bytes of head and its pixels (DEC-072).
+$raw = Join-Path $root "dist\thumbnail-check.bin"
+$p = Start-Process (Join-Path $dist "MediaForm.exe") -ArgumentList "--thumbnail", "`"$(Join-Path $root "crates\mf-jxl\testdata\srgb.jxl")`"", "256" -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $raw
+$size = (Get-Item $raw).Length
+Remove-Item $raw
+if ($p.ExitCode -ne 0 -or $size -ne 12 + 96 * 64 * 4) { throw "MediaForm.exe --thumbnail failed: exit code $($p.ExitCode), $size bytes" }
 
 $exeMB = [math]::Round((Get-Item (Join-Path $dist "MediaForm.exe")).Length / 1MB, 2)
 "dist\win-x64 ready: MediaForm.exe $exeMB MB (budget B14 1.5 MB), version $version, commit $($commit.Substring(0, 10))$(if ($dirty) { ' (dirty)' })"

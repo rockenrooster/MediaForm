@@ -552,6 +552,52 @@ fn exe_path() -> String {
         .unwrap_or_default()
 }
 
+/// The class of mf_thumbs.dll (crates\mf-thumbs), Explorer's name for thumbnail handlers, and Windows' own handler for photos.
+const THUMBNAILS_CLSID: &str = "{6B0E6C52-7D0B-4C0E-9A57-3F1D8E24B9C6}";
+const THUMBNAIL_HANDLER: &str = "{e357fccd-a995-4576-b01f-234630154e96}";
+const WINDOWS_PHOTOS: &str = "{C7657C4A-9F68-40fa-A4DF-96BC08EB3551}";
+
+fn thumbnail_key(e: &str) -> String {
+    format!("Software\\Classes\\.{e}\\ShellEx\\{THUMBNAIL_HANDLER}")
+}
+
+/// MediaForm may draw the thumbnails of `.e`: no other program does. Windows names its photo handler for JPEG XL, which
+/// draws nothing without a Store extension, so that one does not count.
+fn thumbnails_free(e: &str) -> bool {
+    [format!(".{e}"), format!("SystemFileAssociations\\.{e}")]
+        .iter()
+        .filter_map(|k| {
+            reg_string(
+                HKEY_CLASSES_ROOT,
+                &format!("{k}\\ShellEx\\{THUMBNAIL_HANDLER}"),
+                "",
+            )
+        })
+        .all(|h| {
+            h.is_empty()
+                || h.eq_ignore_ascii_case(THUMBNAILS_CLSID)
+                || (e == "jxl" && h.eq_ignore_ascii_case(WINDOWS_PHOTOS))
+        })
+}
+
+/// Explorer's thumbnails for the pictures Windows cannot decode (DEC-072).
+fn register_thumbnails(reg: &mut Reg, exe: &str) -> bool {
+    let dll = Path::new(exe).with_file_name("mf_thumbs.dll");
+    if !dll.is_file() {
+        mf_core::log::warn("mf_thumbs.dll is missing: no thumbnails in Explorer");
+        return true;
+    }
+    let class = format!("Software\\Classes\\CLSID\\{THUMBNAILS_CLSID}");
+    let server = format!("{class}\\InprocServer32");
+    let mut ok = reg.set(&class, None, "MediaForm thumbnails");
+    ok &= reg.set(&server, None, &dll.to_string_lossy());
+    ok &= reg.set(&server, Some("ThreadingModel"), "Both");
+    for e in filetypes::own_thumbnails().filter(|e| thumbnails_free(e)) {
+        ok &= reg.set(&thumbnail_key(e), None, THUMBNAILS_CLSID);
+    }
+    ok
+}
+
 /// Registers MediaForm for every type in the table, per user. Returns a sentence for the interface.
 pub fn register() -> String {
     let exe = exe_path();
@@ -604,6 +650,7 @@ pub fn register() -> String {
             );
         }
     }
+    ok &= register_thumbnails(&mut reg, &exe);
     ok &= reg.set("Software\\RegisteredApplications", Some("MediaForm"), &caps);
     ok &= reg.set(
         "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\MediaForm.exe",
@@ -657,6 +704,13 @@ pub fn unregister() -> String {
             delete_value(&format!("Software\\Classes\\.{e}\\OpenWithProgids"), progid);
         }
     }
+    for e in filetypes::own_thumbnails() {
+        let key = thumbnail_key(e);
+        if reg_string(HKEY_CURRENT_USER, &key, "").is_some_and(|h| h.eq_ignore_ascii_case(THUMBNAILS_CLSID)) {
+            delete_value(&key, "");
+        }
+    }
+    delete_tree(&format!("Software\\Classes\\CLSID\\{THUMBNAILS_CLSID}"));
     delete_value("Software\\RegisteredApplications", "MediaForm");
     delete_tree("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\MediaForm.exe");
     delete_tree("Software\\Classes\\AppUserModelId\\MediaForm.App");

@@ -25,10 +25,13 @@ mod win;
 
 use mf_core::{Paths, Settings};
 
-/// `MediaForm.exe [--append] [paths…]`, `--register`, `--unregister` (plans/03-platform-release.md §5.1).
+/// `MediaForm.exe [--append] [paths…]`, `--register`, `--unregister`, `--thumbnail <file> <size>` (plans/03-platform-release.md §5.1).
 /// Unknown switches are an error (exit code 2); anything else is a path, even with a single leading dash.
 fn main() {
     harden_process();
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--thumbnail") {
+        std::process::exit(thumbnail());
+    }
     let mut files = Vec::new();
     let mut append = false;
     let mut action = None;
@@ -150,6 +153,32 @@ fn print_out(text: &str) {
     let mut out = std::io::stdout();
     let _ = writeln!(out, "{text}");
     let _ = out.flush();
+}
+
+/// `--thumbnail <file> <size>`, for mf_thumbs.dll (DEC-072): writes the picture, no larger than `size` either way, to the
+/// output as "MFT1", its width and height (32 bits, little-endian) and its rows of premultiplied BGRA. Opens no window.
+fn thumbnail() -> i32 {
+    use std::io::Write;
+    let args: Vec<String> = std::env::args_os()
+        .skip(2)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let [file, size] = args.as_slice() else {
+        return 2;
+    };
+    let Some(size) = size.parse().ok().filter(|s| (1..=4096).contains(s)) else {
+        return 2;
+    };
+    let Some(p) = photos::decode_alone(file, size) else {
+        return 1;
+    };
+    let head = [&b"MFT1"[..], &p.w.to_le_bytes(), &p.h.to_le_bytes()].concat();
+    let mut out = std::io::stdout().lock();
+    let written = out
+        .write_all(&head)
+        .and_then(|()| out.write_all(&p.bgra))
+        .and_then(|()| out.flush());
+    i32::from(written.is_err())
 }
 
 /// `--self-check`: the engine next to the program loads, starts and stops, and the JPEG XL decoder beside it decodes a

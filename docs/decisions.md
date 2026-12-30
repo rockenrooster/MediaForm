@@ -1117,3 +1117,20 @@ and ended since the last open (`PlayerState::nothing_open`, with a unit test). O
 of 68 starts before and in none of 68 after, the builds taking turns. Opening from an empty window was not affected (27 of 27
 in both builds). Case 117 now also says that the film has the window from the start; case 119 checks that the start view
 does come back when the queue is emptied, files that were only added included.
+
+**DEC-072 — Thumbnails in Explorer for the pictures Windows cannot decode.** The owner, 2026-12-30: ".jxl does not show
+thumbnails in explorer, can you fix that". Windows names its photo handler for `.jxl`, but that one draws what WIC decodes, and
+WIC's JPEG XL entry has no decoder behind it (DEC-070); for `.psd`, `.tga`, `.exr` and the others there is no handler at all.
+
+- *A handler of MediaForm's own*, `mf_thumbs.dll` (0.3 MB; `crates\mf-thumbs`, no new outside crate), for `jxl` and the types
+  the engine decodes (`filetypes::own_thumbnails`), those included that MediaForm does not register to open: a thumbnail
+  changes no default program. Windows loads it into an isolated host process and gives it a stream.
+- *The picture is made by `MediaForm.exe --thumbnail <file> <size>`*, a process of its own without a window, with the photo
+  view's decoders, colours and turning. So a damaged file ends only that process, and neither the engine (45 MB) nor
+  the JPEG XL decoder stays loaded in Windows' host, where they would stop an update from replacing them. The stream is
+  copied to a temporary file first, up to 1 GB; a picture has 20 s.
+- *Registered with the file types*, per user, and removed with them exactly. A type for which another program has a
+  handler is left alone; for `.jxl`, Windows' own does not count.
+- *Updates:* the host may hold `mf_thumbs.dll` itself for some seconds (5 s measured). The installer and the uninstaller
+  move a file that is in use to the temporary folder; the update drill's row 9 and its clean-up hold it on purpose.
+- *A portable copy* that is replaced by hand gets the thumbnails with the next "Register MediaForm for media files".

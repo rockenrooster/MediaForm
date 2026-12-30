@@ -39,7 +39,7 @@ From the DevFolder's `CLAUDE.md` (one level up on the development PC): small foc
 
 ## Repository map (created in milestone M0)
 
-`crates/mf-engine` (libmpv loader and FFI), `crates/mf-core` (player state, queue, settings, updater), `crates/mf-app` (`MediaForm.exe`: window, composition, UI kit, views, Windows integration), `crates/mf-check` (`mfcheck.exe`, headless checks), `engine/` (lock, vendored headers, build recipe; `bin/` and `cache/` git-ignored), `assets/`, `installer/`, `scripts/`, `tools/` (corpus generator, measuring scripts), `tests/ui/`, `scoreboard/` (`local/` git-ignored), `docs/`, `keys/` (git-ignored).
+`crates/mf-engine` (libmpv loader and FFI), `crates/mf-core` (player state, queue, settings, updater), `crates/mf-app` (`MediaForm.exe`: window, composition, UI kit, views, Windows integration), `crates/mf-thumbs` (`mf_thumbs.dll`, Explorer's thumbnails), `crates/mf-check` (`mfcheck.exe`, headless checks), `engine/` (lock, vendored headers, build recipe; `bin/` and `cache/` git-ignored), `assets/`, `installer/`, `scripts/`, `tools/` (corpus generator, measuring scripts), `tests/ui/`, `scoreboard/` (`local/` git-ignored), `docs/`, `keys/` (git-ignored).
 
 ## Commands (once M0 has created them)
 
@@ -50,6 +50,7 @@ scripts\dev.ps1                   # build and run a development instance
 scripts\gate.ps1 M1               # a milestone's full gate run, written to scoreboard\
 cargo run -p mf-check -- doctor   # engine and graphics facts, start-up timing breakdown
 cargo run -p mf-check -- corpus   # every test file through every oracle
+cargo run -p mf-check -- thumbs   # Explorer thumbnails, every type MediaForm draws (build mf-app, mf-jxl, mf-thumbs first)
 scripts\build.ps1 -Zip            # dist\win-x64 and the portable zip
 scripts\update-drill.ps1          # G7.1; scripts\test-installer.ps1 G7.3; scripts\test-robustness.ps1 G7.6
 ```
